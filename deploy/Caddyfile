@@ -1,0 +1,4 @@
+app.unclemisha.ru {
+    encode zstd gzip
+    reverse_proxy editor:8088
+}

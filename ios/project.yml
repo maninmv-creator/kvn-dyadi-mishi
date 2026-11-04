@@ -35,7 +35,7 @@ targets:
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UIAppFonts: [onest.ttf]
-        ConfigURL: ''
+        ConfigURL: https://app.unclemisha.ru/v1/config
         AppStoreURL: ''
         AppGroupIdentifier: group.ru.unclemisha.kvn
         TelegramBotUsername: Uncle_Misha_M_bot

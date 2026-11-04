@@ -35,7 +35,7 @@ open UncleMishaVPN.xcodeproj
 
 Для подписанной сборки задайте свою DEVELOPMENT_TEAM в project.yml, зарегистрируйте App Group group.ru.unclemisha.kvn и два Bundle ID: ru.unclemisha.kvn.ios и ru.unclemisha.kvn.ios.PacketTunnel. Для обоих targets настройте Network Extensions и App Groups. Если эти идентификаторы заняты, замените их согласованно в project.yml и коде значений по умолчанию.
 
-После развёртывания отдельного редактора задайте ConfigURL в project.yml, например https://ваш-домен/v1/config. Пока адрес пустой, используются встроенные настройки STEALTHNET. После публикации в App Store заполните AppStoreURL. На iOS обновления распространяются средствами Apple, а не установкой APK/MSI.
+ConfigURL в project.yml уже указывает на отдельный редактор https://app.unclemisha.ru/v1/config. При его недоступности используются встроенные настройки STEALTHNET. После публикации в App Store заполните AppStoreURL. На iOS обновления распространяются средствами Apple, а не установкой APK/MSI.
 
 Публикация VPN-сервиса в App Store требует аккаунта Apple Developer организации и прохождения проверки Apple: https://developer.apple.com/app-store/review/guidelines/#vpn-apps .
 
@@ -49,4 +49,4 @@ open UncleMishaVPN.xcodeproj
 
 Объявления редактора проверяются только при активном приложении. Мгновенные уведомления в фоне потребуют APNs и серверной интеграции. Напоминания об окончании подписки планируются локально из последнего полученного срока и могут устареть, если пользователь изменил подписку, не открывая приложение.
 
-Данные текущего сервера прочитаны для настройки оформления. Развёртывание редактора отложено до предоставления отдельного VPS.
+Данные сервера STEALTHNET прочитаны для настройки оформления. Сам STEALTHNET не переносился. Редактор приложения размещён отдельно на https://app.unclemisha.ru.

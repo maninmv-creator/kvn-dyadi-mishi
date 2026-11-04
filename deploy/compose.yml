@@ -1,0 +1,44 @@
+name: kvn-app
+services:
+  editor:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
+      DEPLOY_TOKEN: ${DEPLOY_TOKEN:?Set DEPLOY_TOKEN}
+      GITHUB_REPO: ${GITHUB_REPO:-maninmv-creator/kvn-dyadi-mishi}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_BRANCH: main
+    volumes:
+      - editor-data:/data
+    mem_limit: 256m
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8088/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging:
+      options: {max-size: 5m, max-file: '3'}
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      editor:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      options: {max-size: 5m, max-file: '3'}
+volumes:
+  editor-data:
+  caddy-data:
+  caddy-config:
