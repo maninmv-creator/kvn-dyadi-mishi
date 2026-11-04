@@ -135,7 +135,8 @@ fun main() = application {
                     }
                     !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     else -> BrandBackground(model.backgroundUrl, config.backgroundDim) {
-                        val cyber = config.backgroundUrl.isEmpty()
+                        // Shared Compose cyber animation is also used on Windows home.
+                        val cyber = (loggedIn && tab == 0) || config.backgroundUrl.isEmpty()
                         if (cyber) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
                         CyberTheme(cyber) {
                         Scaffold(
