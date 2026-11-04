@@ -3,8 +3,8 @@
   "version": 0,
   "brand": {
     "appName": "КВН от дяди Миши",
-    "logoUrl": "",
-    "backgroundUrl": "https://unclemisha.ru/branding/app-background.png",
+    "logoUrl": "https://app.unclemisha.ru/media/0cce4923d7a82e2e726aaa8bc0526444.jpg",
+    "backgroundUrl": "https://app.unclemisha.ru/media/516533617b25eab5607bcb9f4f82b41c.png",
     "backgroundDim": 20,
     "colors": {
       "primary": "#d6a363",
@@ -67,9 +67,9 @@
     "description": "КВН от дяди Миши — подключение к сервису, личный кабинет, подписки и поддержка.",
     "siteUrl": "https://unclemisha.ru",
     "contactUrl": "https://t.me/ManinMiha",
-    "privacyUrl": "",
+    "privacyUrl": "https://telegra.ph/Politika-konfidencialnosti-07-22-69",
     "privacyText": "",
-    "offerUrl": "",
+    "offerUrl": "https://telegra.ph/Polzovatelskoe-soglashenie-07-22-36",
     "offerText": ""
   },
   "api": {
