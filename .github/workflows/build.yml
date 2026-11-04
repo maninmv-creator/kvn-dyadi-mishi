@@ -65,6 +65,17 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
+      - name: Проверить ключ для обновления установленного приложения
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "${KEYSTORE_PATH:-}" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Нет полного набора release-ключей. Нельзя выпускать обновление поверх установленного приложения."
+            exit 1
+          fi
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
       - name: Собрать APK
         working-directory: android
         env:
@@ -80,6 +91,7 @@ jobs:
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
           bash ./gradlew --no-daemon --stacktrace :core:coreChecks :app:assembleDebug "${ARGS[@]}"
           bash ./gradlew --no-daemon --stacktrace :app:assembleRelease "${ARGS[@]}"
+          test -s app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: apk
