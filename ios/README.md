@@ -8,7 +8,7 @@
 
 - App — интерфейс, HTTPS-запросы к https://unclemisha.ru/api, Keychain для токенов и ссылки подписки, WKWebView для кабинета.
 - Shared — модели API, JSON/base64/ссылки подписки.
-- PacketTunnel — NEPacketTunnelProvider и XrayBridge из SwiftyXrayKit 2.0.0 (зафиксированная зависимость; бинарный компонент проверяется SwiftPM по checksum upstream).
+- PacketTunnel — NEPacketTunnelProvider и XrayBridge из SwiftyXrayKit 2.0.0 (исходники обёртки закреплены в Vendor вместе с Apache-лицензией; бинарный компонент проверяется SwiftPM по checksum upstream). Для совместимости с Xcode 16.4 выбран режим языка Swift 5; подробнее Vendor/SwiftyXrayKit/UPSTREAM.md.
 - Resources — логотип, баннер, фон, Onest и начальная конфигурация.
 - Config — Info.plist и entitlements создаются XcodeGen из project.yml.
 
