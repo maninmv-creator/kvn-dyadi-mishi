@@ -96,7 +96,7 @@ class XrayVpnService : VpnService() {
         val epoch = commandEpoch.next()
         scope.launch {
             lifecycle.withLock {
-                if (epoch != commandEpoch.current()) return@withLock
+                if (!commandEpoch.isCurrent(epoch)) return@withLock
                 if (intent?.action == ACTION_STOP) {
                     teardown()
                     finish(TunnelState.Disconnected, epoch, startId)
@@ -112,7 +112,7 @@ class XrayVpnService : VpnService() {
         val epoch = commandEpoch.next()
         scope.launch {
             lifecycle.withLock {
-                if (epoch != commandEpoch.current()) return@withLock
+                if (!commandEpoch.isCurrent(epoch)) return@withLock
                 teardown()
                 finish(TunnelState.Disconnected, epoch, null)
             }
@@ -142,7 +142,7 @@ class XrayVpnService : VpnService() {
             tun = descriptor
             val core = controller ?: Libv2ray.newCoreController(callback).also { controller = it }
             core.startLoop(Json.write(session["xray"]), descriptor.fd)
-            if (epoch == commandEpoch.current()) {
+            if (commandEpoch.isCurrent(epoch)) {
                 Tunnel.set(TunnelState.Connected(name))
             } else {
                 teardown()
@@ -160,7 +160,7 @@ class XrayVpnService : VpnService() {
     }
 
     private fun finish(state: TunnelState, epoch: Long, startId: Int?) {
-        if (epoch != commandEpoch.current()) return
+        if (!commandEpoch.isCurrent(epoch)) return
         Tunnel.set(state)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         if (startId == null) stopSelf() else stopSelfResult(startId)
