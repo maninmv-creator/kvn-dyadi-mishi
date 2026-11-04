@@ -16,3 +16,9 @@ android/desktop/resources/windows/*.dat
 !.env.example
 *.p12
 *.mobileprovision
+
+# Генерируемый iOS-проект и базы маршрутизации
+ios/*.xcodeproj/
+ios/PacketTunnel/Resources/*.dat
+ios/build/
+*.xcuserstate

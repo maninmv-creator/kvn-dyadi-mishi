@@ -1,0 +1,34 @@
+name: ios-check
+on:
+  push:
+    paths: ['ios/**', 'shared/default-config.json', '.github/workflows/ios.yml']
+  workflow_dispatch:
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Подготовить общую конфигурацию
+        run: cp shared/default-config.json ios/Resources/default-config.json
+      - name: Проверить модели, ключи и разбор подписки
+        run: |
+          swiftc ios/Shared/Models.swift ios/Tests/main.swift -o "$RUNNER_TEMP/ios-model-checks"
+          "$RUNNER_TEMP/ios-model-checks"
+      - name: Установить XcodeGen
+        run: brew install xcodegen
+      - name: Подготовить базы маршрутизации
+        run: |
+          for name in geoip.dat geosite.dat; do
+            curl -fsSL --retry 3 -o "ios/PacketTunnel/Resources/$name" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$name"
+          done
+      - name: Создать Xcode-проект
+        working-directory: ios
+        run: xcodegen generate
+      - name: Проверить сборку приложения и VPN-расширения без подписи
+        working-directory: ios
+        run: |
+          xcodebuild -project UncleMishaVPN.xcodeproj -scheme UncleMishaVPN \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build

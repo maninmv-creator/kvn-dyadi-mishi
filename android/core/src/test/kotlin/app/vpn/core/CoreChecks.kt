@@ -98,7 +98,7 @@ fun main(args: Array<String>) {
     eq("заголовок interval", meta.updateIntervalHours, 12)
 
     val rc = RemoteConfig.parse(File(fixtures.parentFile, "default-config.json").readText())
-    eq("конфиг редактора", rc.appName to rc.color("primary"), "My VPN" to "#2F7BFF")
+    eq("конфиг редактора", rc.appName to rc.color("primary"), "КВН от дяди Миши" to "#d6a363")
     eq("пустой конфиг даёт значения по умолчанию", RemoteConfig.parse("{}").text("connect"), "Подключить")
 
     val settings = ExpirySettings(listOf(7, 3, 1), true)
