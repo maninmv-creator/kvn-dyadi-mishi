@@ -28,6 +28,7 @@ import app.vpn.core.int
 import app.vpn.core.str
 import app.vpn.core.strings
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,6 +80,7 @@ object Tunnel {
 class XrayVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycle = Mutex()
+    private val commandEpoch = AtomicLong()
     private var tun: ParcelFileDescriptor? = null
     private var controller: CoreController? = null
 
@@ -92,19 +94,34 @@ class XrayVpnService : VpnService() {
         createChannel()
         // Android требует вызвать startForeground сразу, в том числе при запуске только ради остановки.
         startInForeground(getString(R.string.app_name))
-        if (intent?.action == ACTION_STOP) {
-            scope.launch { lifecycle.withLock { teardown() }; finish(TunnelState.Disconnected) }
-        } else {
-            scope.launch { lifecycle.withLock { startTunnel() } }
+        val epoch = commandEpoch.incrementAndGet()
+        scope.launch {
+            lifecycle.withLock {
+                if (epoch != commandEpoch.get()) return@withLock
+                if (intent?.action == ACTION_STOP) {
+                    teardown()
+                    finish(TunnelState.Disconnected, epoch, startId)
+                } else {
+                    startTunnel(epoch, startId)
+                }
+            }
         }
         return START_NOT_STICKY
     }
 
     override fun onRevoke() {
-        scope.launch { lifecycle.withLock { teardown() }; finish(TunnelState.Disconnected) }
+        val epoch = commandEpoch.incrementAndGet()
+        scope.launch {
+            lifecycle.withLock {
+                if (epoch != commandEpoch.get()) return@withLock
+                teardown()
+                finish(TunnelState.Disconnected, epoch, null)
+            }
+        }
     }
 
     override fun onDestroy() {
+        commandEpoch.incrementAndGet()
         // Если система остановила сервис, туннель всё равно нужно закрыть.
         runCatching { controller?.stopLoop() }
         runCatching { tun?.close() }
@@ -114,7 +131,7 @@ class XrayVpnService : VpnService() {
         super.onDestroy()
     }
 
-    private fun startTunnel() {
+    private fun startTunnel(epoch: Long, startId: Int) {
         try {
             teardown()
             val raw = (application as VpnApp).store.get(KEY_SESSION) ?: throw IllegalStateException("Сервер не выбран. Откройте приложение.")
@@ -126,10 +143,14 @@ class XrayVpnService : VpnService() {
             tun = descriptor
             val core = controller ?: Libv2ray.newCoreController(callback).also { controller = it }
             core.startLoop(Json.write(session["xray"]), descriptor.fd)
-            Tunnel.set(TunnelState.Connected(name))
+            if (epoch == commandEpoch.get()) {
+                Tunnel.set(TunnelState.Connected(name))
+            } else {
+                teardown()
+            }
         } catch (e: Exception) {
             teardown()
-            finish(TunnelState.Failed(e.message ?: "Не удалось подключиться."))
+            finish(TunnelState.Failed(e.message ?: "Не удалось подключиться."), epoch, startId)
         }
     }
 
@@ -139,10 +160,11 @@ class XrayVpnService : VpnService() {
         tun = null
     }
 
-    private fun finish(state: TunnelState) {
+    private fun finish(state: TunnelState, epoch: Long, startId: Int?) {
+        if (epoch != commandEpoch.get()) return
         Tunnel.set(state)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (startId == null) stopSelf() else stopSelfResult(startId)
     }
 
     private fun buildInterface(session: Map<String, Any?>): ParcelFileDescriptor? {
