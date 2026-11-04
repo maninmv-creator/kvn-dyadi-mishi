@@ -1,0 +1,105 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.compose") version "1.8.2"
+}
+
+fun prop(name: String) = providers.gradleProperty(name).get()
+fun escaped(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+// Работа с ботами и экраны кабинета общие с Android: файлы берутся оттуда при сборке.
+val sharedSources by tasks.registering(Sync::class) {
+    from("../app/src/main/java") {
+        include(
+            "app/vpn/client/data/CabinetBackend.kt",
+            "app/vpn/client/data/BedolagaBackend.kt",
+            "app/vpn/client/data/StealthnetBackend.kt",
+            "app/vpn/client/data/Cabinet.kt",
+            "app/vpn/client/data/PostsClient.kt",
+            "app/vpn/client/ui/BrandComponents.kt",
+            "app/vpn/client/ui/NewsScreen.kt",
+            "app/vpn/client/ui/DevicesSection.kt",
+            "app/vpn/client/ui/AboutScreen.kt",
+            "app/vpn/client/ui/CabinetScreen.kt",
+            "app/vpn/client/ui/LoginScreen.kt",
+            "app/vpn/client/ui/SupportScreen.kt",
+            "app/vpn/client/ui/HomeSpace.kt",
+            "app/vpn/client/ui/UpdatesScreen.kt",
+        )
+    }
+    into(layout.buildDirectory.dir("generated/shared"))
+}
+
+val buildInfo by tasks.registering {
+    val file = layout.buildDirectory.file("generated/info/app/vpn/client/BuildInfo.kt")
+    val configUrl = prop("CONFIG_URL")
+    val appName = prop("APP_NAME")
+    val userAgent = prop("SUBSCRIPTION_USER_AGENT")
+    val versionCode = prop("VERSION_CODE")
+    val versionName = prop("VERSION_NAME")
+    inputs.property("values", listOf(configUrl, appName, userAgent, versionCode, versionName))
+    outputs.file(file)
+    doLast {
+        file.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(
+                "package app.vpn.client\n\nobject BuildInfo {\n" +
+                    "    const val CONFIG_URL = ${escaped(configUrl)}\n" +
+                    "    const val APP_NAME = ${escaped(appName)}\n" +
+                    "    const val SUBSCRIPTION_USER_AGENT = ${escaped(userAgent)}\n" +
+                    "    const val VERSION_CODE = ${versionCode}L\n" +
+                    "    const val VERSION_NAME = ${escaped(versionName)}\n}\n",
+            )
+        }
+    }
+}
+
+val defaultConfig by tasks.registering(Copy::class) {
+    from(rootProject.file("../shared/default-config.json"))
+    from(rootProject.file("app/src/main/assets/cabinet_bridge.js"))
+    into(layout.buildDirectory.dir("generated/res"))
+}
+
+sourceSets["main"].resources.srcDir(defaultConfig.map { it.destinationDir })
+kotlin.sourceSets["main"].kotlin.srcDir(sharedSources.map { it.destinationDir })
+kotlin.sourceSets["main"].kotlin.srcDir(buildInfo.map { layout.buildDirectory.dir("generated/info").get() })
+
+dependencies {
+    implementation(project(":core"))
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.foundation)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("net.java.dev.jna:jna-platform:5.17.0")
+}
+
+compose.desktop {
+    application {
+        mainClass = "app.vpn.client.MainKt"
+        nativeDistributions {
+            targetFormats(TargetFormat.Msi)
+            packageName = prop("APP_NAME")
+            packageVersion = prop("VERSION_NAME")
+            vendor = prop("APP_NAME")
+            includeAllModules = true
+            appResourcesRootDir.set(layout.projectDirectory.dir("resources"))
+            windows {
+                iconFile.set(layout.projectDirectory.file("icon.ico"))
+                menu = true
+                shortcut = true
+                perUserInstall = false
+                // Не меняйте: по этому номеру Windows понимает, что новая версия заменяет старую.
+                upgradeUuid = "c93297b6-fdec-46c2-abc2-75e3701271be"
+            }
+        }
+    }
+}

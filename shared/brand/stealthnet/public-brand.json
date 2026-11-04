@@ -1,0 +1,57 @@
+{
+  "publicConfig": {
+    "serviceName": "КВН от дяди Миши",
+    "logo": "https://unclemisha.ru/branding/app-logo.jpg",
+    "logoBot": "https://unclemisha.ru/branding/bot-banner.png",
+    "favicon": "https://unclemisha.ru/branding/app-logo.jpg",
+    "ogImage": "https://unclemisha.ru/branding/bot-banner.png",
+    "publicAppUrl": "https://unclemisha.ru",
+    "supportLink": "https://t.me/ManinMiha",
+    "agreementLink": "https://telegra.ph/Polzovatelskoe-soglashenie-07-22-36",
+    "offerLink": "https://telegra.ph/Politika-konfidencialnosti-07-22-69",
+    "telegramBotUsername": "Uncle_Misha_M_bot",
+    "cabinetDesign": "modern",
+    "themeAccent": "blue",
+    "themeMode": "system",
+    "ticketsEnabled": true,
+    "smtpConfigured": true,
+    "skipEmailVerification": false
+  },
+  "design": {
+    "design": {
+      "version": 1,
+      "enabled": true,
+      "name": "Дядя Миша · Медный медведь",
+      "mode": "dark",
+      "light": {
+        "background": "#f6efe6",
+        "surface": "#fffaf3",
+        "text": "#24170e",
+        "muted": "#78634d",
+        "border": "#d8c4a8",
+        "accent": "#8b5528",
+        "onAccent": "#ffffff"
+      },
+      "dark": {
+        "background": "#100d0a",
+        "surface": "#1b140e",
+        "text": "#f4eadc",
+        "muted": "#baa58b",
+        "border": "#493320",
+        "accent": "#d6a363",
+        "onAccent": "#160e07"
+      },
+      "font": "onest",
+      "fontSize": 14,
+      "radius": 18,
+      "buttonRadius": 13,
+      "inputRadius": 12,
+      "density": "comfortable",
+      "width": 1440,
+      "buttons": "solid",
+      "cards": "bordered",
+      "motion": "normal"
+    },
+    "publishedAt": "2026-10-30T13:06:00.811Z"
+  }
+}

@@ -1,0 +1,601 @@
+package app.vpn.client.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.vpn.client.VpnApp
+import app.vpn.client.data.ApiException
+import app.vpn.client.data.LoadedSubscription
+import app.vpn.client.notify.AdminPostNotifications
+import app.vpn.client.vpn.Tunnel
+import app.vpn.core.Json
+import app.vpn.core.asList
+import app.vpn.core.PingConfig
+import app.vpn.core.Speed
+import libv2ray.Libv2ray
+import app.vpn.core.SpeedSampler
+import app.vpn.core.NewsItem
+import app.vpn.core.NewsMapper
+import kotlinx.coroutines.delay
+import app.vpn.core.AppUpdate
+import java.io.File
+import app.vpn.client.vpn.TunnelState
+import app.vpn.client.vpn.XrayVpnService
+import app.vpn.core.Balance
+import app.vpn.core.DeviceInfo
+import app.vpn.core.LegalDocs
+import app.vpn.core.DeviceOffer
+import app.vpn.core.PaymentMethod
+import app.vpn.core.PurchaseOptions
+import app.vpn.core.ServerNode
+import app.vpn.core.ServerPing
+import app.vpn.core.Subscription
+import app.vpn.core.SupportTicket
+import app.vpn.core.SupportTicketDetail
+import app.vpn.core.Tariff
+import app.vpn.core.TariffPeriod
+import app.vpn.core.TrialInfo
+import app.vpn.core.SubscriptionMeta
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+
+data class UiState(
+    val configReady: Boolean = false,
+    val configFailed: Boolean = false,
+    val rouletteEnabled: Boolean = false,
+    val subscriptionsLoaded: Boolean = false,
+    val installedApps: List<InstalledApp> = emptyList(),
+    val bypassApps: Set<String> = emptySet(),
+    val speed: Speed? = null,
+    val refreshing: Boolean = false,
+    val busy: Boolean = false,
+    val telegramWaiting: Boolean = false,
+    val subscriptions: List<Subscription> = emptyList(),
+    val selectedSubscriptionId: String? = null,
+    val nodes: List<ServerNode> = emptyList(),
+    val selectedNodeId: String? = null,
+    val skippedNodes: Int = 0,
+    val meta: SubscriptionMeta? = null,
+    val fromCache: Boolean = false,
+    val balance: Balance? = null,
+    val options: PurchaseOptions? = null,
+    val methods: List<PaymentMethod> = emptyList(),
+    val trial: TrialInfo? = null,
+    val pings: Map<String, Long?> = emptyMap(),
+    val pinging: Set<String> = emptySet(),
+    val openCabinet: Boolean = false,
+    val openNewsTab: Boolean = false,
+    val verificationSent: Boolean = false,
+    val news: List<NewsItem> = emptyList(),
+    val newsLoading: Boolean = false,
+    val openNews: NewsItem? = null,
+    val tickets: List<SupportTicket> = emptyList(),
+    val openTicket: SupportTicketDetail? = null,
+    val supportLoading: Boolean = false,
+    val supportError: String? = null,
+    val update: AppUpdate? = null,
+    val updateChecking: Boolean = false,
+    val updateCheckFailed: String? = null,
+    val updateCheckedAt: Long? = null,
+    val openUpdatesTab: Boolean = false,
+    val updateProgress: Int? = null,
+    val updateFile: File? = null,
+    val updateError: String? = null,
+    val coreVersion: String? = null,
+    val legal: LegalDocs? = null,
+    val devices: List<DeviceInfo> = emptyList(),
+    val deviceOffers: List<DeviceOffer> = emptyList(),
+    val devicesLoading: Boolean = false,
+    val devicesError: String? = null,
+    val currentHwid: String? = null,
+    val subscriptionUpdatedAt: Long? = null,
+    val message: String? = null,
+    val paymentUrl: String? = null,
+) {
+    val subscription: Subscription? get() = subscriptions.firstOrNull { it.id == selectedSubscriptionId }
+    val selectedNode: ServerNode? get() = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as VpnApp
+    val config = app.config.current
+    val loggedIn = app.cabinet.loggedIn
+    val tunnel: StateFlow<TunnelState> = Tunnel.state
+
+    private val _state = MutableStateFlow(UiState(selectedNodeId = app.store.get(KEY_NODE), selectedSubscriptionId = app.store.get(KEY_SUB)))
+    val state: StateFlow<UiState> = _state
+
+    private var telegramJob: Job? = null
+    private var lastRefresh = 0L
+
+    init {
+        // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
+        app.subscriptions.cached()?.takeIf { loggedIn.value }?.let { c ->
+            _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped) }
+        }
+        val savedBypass = app.store.get(XrayVpnService.KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty()
+        _state.update { it.copy(bypassApps = savedBypass) }
+        loadConfig()
+        checkUpdate()
+        viewModelScope.launch {
+            // Ядро работает внутри приложения, поэтому весь трафик VPN виден в счётчиках самого приложения.
+            val sampler = SpeedSampler()
+            val uid = android.os.Process.myUid()
+            while (true) {
+                delay(1000)
+                val rx = android.net.TrafficStats.getUidRxBytes(uid)
+                val tx = android.net.TrafficStats.getUidTxBytes(uid)
+                if (tunnel.value is TunnelState.Connected && rx >= 0 && tx >= 0) {
+                    val speed = sampler.add(rx, tx, System.currentTimeMillis())
+                    _state.update { it.copy(speed = speed) }
+                } else {
+                    sampler.reset()
+                    if (_state.value.speed != null) _state.update { it.copy(speed = null) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                app.posts.fetch()?.let { posts -> app.posts.takeUnseen(posts).forEach { AdminPostNotifications.show(app, it) } }
+                // Запросы с неровным шагом: строго регулярное обращение к одному домену само по себе заметно.
+                delay(POST_POLL_MIN_MS + kotlin.random.Random.nextLong(POST_POLL_MIN_MS))
+            }
+        }
+        viewModelScope.launch {
+            val version = withContext(Dispatchers.IO) { runCatching { Libv2ray.checkVersionX() }.getOrNull() }
+            _state.update { it.copy(coreVersion = version) }
+        }
+    }
+
+    fun loadConfig() {
+        _state.update { it.copy(configFailed = false) }
+        viewModelScope.launch {
+            val ok = app.config.refresh()
+            app.cabinet.syncBackend()
+            val usable = ok || app.config.hasPublishedConfig
+            _state.update { it.copy(configReady = usable, configFailed = !usable) }
+            if (usable && loggedIn.value) refresh()
+        }
+    }
+
+    /** Ошибка связи не сбрасывает уже найденное обновление: обязательное останется обязательным. */
+    fun checkUpdate() {
+        if (_state.value.updateChecking) return
+        viewModelScope.launch {
+            _state.update { it.copy(updateChecking = true, updateCheckFailed = null) }
+            try {
+                val found = app.updates.fetch()
+                _state.update { it.copy(update = found, updateCheckedAt = System.currentTimeMillis()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(updateCheckFailed = errorText(e)) }
+            } finally {
+                _state.update { it.copy(updateChecking = false) }
+            }
+        }
+    }
+
+    fun requestUpdates() = _state.update { it.copy(openUpdatesTab = true) }
+    fun consumeOpenUpdates() = _state.update { it.copy(openUpdatesTab = false) }
+
+    /** Скачивает сборку один раз: после возврата из настроек установка продолжается без повторной загрузки. */
+    fun installUpdate(install: (File) -> Unit) {
+        val s = _state.value
+        val update = s.update ?: return
+        s.updateFile?.takeIf { it.exists() }?.let { install(it); return }
+        if (s.updateProgress != null) return
+        viewModelScope.launch {
+            _state.update { it.copy(updateProgress = 0, updateError = null) }
+            try {
+                val file = app.updates.download(update) { p -> _state.update { it.copy(updateProgress = p) } }
+                _state.update { it.copy(updateFile = file) }
+                install(file)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(updateError = errorText(e)) }
+            } finally {
+                _state.update { it.copy(updateProgress = null) }
+            }
+        }
+    }
+
+    fun onResume() {
+        if (_state.value.configReady && System.currentTimeMillis() - lastRefresh > 30_000) {
+            checkUpdate()
+            if (loggedIn.value) refresh() else lastRefresh = System.currentTimeMillis()
+        }
+    }
+
+    fun consumeMessage() = _state.update { it.copy(message = null) }
+    fun consumePaymentUrl() = _state.update { it.copy(paymentUrl = null) }
+    private fun show(message: String) = _state.update { it.copy(message = message) }
+
+    fun refresh() {
+        lastRefresh = System.currentTimeMillis()
+        viewModelScope.launch {
+            _state.update { it.copy(refreshing = true) }
+            try {
+                val subs = app.cabinet.subscriptions()
+                val current = _state.value.selectedSubscriptionId
+                val selected = subs.firstOrNull { it.id == current } ?: subs.firstOrNull { it.isUsable } ?: subs.firstOrNull()
+                _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true) }
+                app.expiry.remember(subs)
+                app.expiry.check()
+                if (selected == null) clearNodes() else loadNodes(selected)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val direct = if ((e as? ApiException)?.status == 401) null else app.subscriptions.savedUrl()?.let { url ->
+                    quiet { app.subscriptions.load(url, config.value.subscriptionUserAgent) }?.takeUnless { it.fromCache }
+                }
+                if (direct != null) applyLoaded(direct) else {
+                    useCachedNodes()
+                    show(errorText(e))
+                }
+            } finally {
+                _state.update { it.copy(refreshing = false) }
+            }
+            loadCabinet()
+        }
+    }
+
+    private suspend fun loadNodes(sub: Subscription) {
+        val url = sub.subscriptionUrl ?: app.cabinet.connectionUrl(sub) ?: throw ApiException(0, "Бот не вернул ссылку на подписку.")
+        if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
+        applyLoaded(app.subscriptions.load(url, config.value.subscriptionUserAgent))
+    }
+
+    private fun applyLoaded(loaded: LoadedSubscription) {
+        val before = _state.value.selectedNode
+        _state.update {
+            it.copy(
+                nodes = loaded.parsed.nodes, skippedNodes = loaded.parsed.skipped, meta = loaded.meta.takeUnless { _ -> loaded.fromCache } ?: it.meta,
+                fromCache = loaded.fromCache, subscriptionUpdatedAt = if (loaded.fromCache) it.subscriptionUpdatedAt else System.currentTimeMillis(),
+            )
+        }
+        // Если панель сменила настройки подключённого сервера, старый туннель перестал бы работать.
+        val after = _state.value.selectedNode
+        if (tunnel.value is TunnelState.Connected && before != null && after != null && (before.outbound != after.outbound || before.profile != after.profile)) connect()
+    }
+
+    private fun clearNodes() {
+        app.subscriptions.clear()
+        _state.update { it.copy(nodes = emptyList(), skippedNodes = 0, meta = null, fromCache = false) }
+    }
+
+    private fun useCachedNodes() {
+        val cached = app.subscriptions.cached() ?: return
+        _state.update { it.copy(nodes = cached.parsed.nodes, skippedNodes = cached.parsed.skipped, fromCache = true) }
+    }
+
+    /** Каждый раздел кабинета загружается отдельно: ошибка в одном не должна прятать остальные. */
+    private suspend fun loadCabinet() {
+        val balance = quiet { app.cabinet.balance() }
+        val options = quiet { app.cabinet.purchaseOptions() }
+        val methods = quiet { app.cabinet.paymentMethods() }
+        val trial = quiet { app.cabinet.trialInfo() }
+        val legal = quiet { app.cabinet.legalDocs() }
+        val roulette = quiet { app.cabinet.rouletteEnabled() } ?: false
+        _state.update { it.copy(rouletteEnabled = roulette, balance = balance ?: it.balance, options = options ?: it.options, methods = methods ?: it.methods, trial = trial, legal = legal ?: it.legal) }
+        loadDevices()
+    }
+
+    private suspend fun <T> quiet(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun errorText(e: Exception) = (e as? ApiException)?.message ?: "Что-то пошло не так. Попробуйте ещё раз."
+
+    private fun action(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true) }
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(errorText(e))
+            } finally {
+                _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun loginEmail(email: String, password: String) = action {
+        app.cabinet.loginEmail(email.trim(), password)
+        refresh()
+    }
+
+    fun loginKey(key: String) = action {
+        app.cabinet.loginKey(key)
+        refresh()
+    }
+
+    fun register(email: String, password: String) = action {
+        _state.update { it.copy(verificationSent = false) }
+        val signedIn = app.cabinet.register(email.trim(), password)
+        if (signedIn) refresh() else _state.update { it.copy(verificationSent = true) }
+    }
+
+    fun loadNews() {
+        viewModelScope.launch {
+            _state.update { it.copy(newsLoading = true) }
+            val posts = app.posts.fetch().orEmpty()
+            val bot = quiet { app.cabinet.news() }.orEmpty()
+            _state.update { it.copy(news = NewsMapper.merge(posts, bot), newsLoading = false) }
+        }
+    }
+
+    fun openNews(item: NewsItem) {
+        _state.update { it.copy(openNews = item) }
+        val slug = item.slug
+        if (item.body == null && slug != null) {
+            viewModelScope.launch {
+                val body = quiet { app.cabinet.newsBody(slug) } ?: "Не удалось загрузить новость."
+                _state.update { s -> if (s.openNews?.id == item.id) s.copy(openNews = item.copy(body = body)) else s }
+            }
+        }
+    }
+
+    fun closeNews() = _state.update { it.copy(openNews = null) }
+
+    fun requestNews() = _state.update { it.copy(openNewsTab = true) }
+    fun consumeOpenNews() = _state.update { it.copy(openNewsTab = false) }
+
+    fun loadDevices() {
+        val sub = _state.value.subscription ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(devicesLoading = true, devicesError = null, currentHwid = app.subscriptions.hwid) }
+            try {
+                val list = app.cabinet.devices(sub)
+                val offers = quiet { app.cabinet.deviceOffers(sub) }.orEmpty()
+                _state.update { it.copy(devices = list, deviceOffers = offers) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(devicesError = errorText(e)) }
+            } finally {
+                _state.update { it.copy(devicesLoading = false) }
+            }
+        }
+    }
+
+    fun deleteDevice(device: DeviceInfo) = action {
+        val sub = _state.value.subscription ?: return@action
+        app.cabinet.deleteDevice(sub, device.hwid)
+        show("Устройство удалено.")
+        loadDevices()
+    }
+
+    fun buyDevices(offer: DeviceOffer) = action {
+        val sub = _state.value.subscription ?: return@action
+        show(app.cabinet.buyDevices(sub, offer))
+        refresh()
+        loadDevices()
+    }
+
+    fun loginTelegram(openLink: (String) -> Unit) {
+        telegramJob?.cancel()
+        telegramJob = viewModelScope.launch {
+            _state.update { it.copy(telegramWaiting = true) }
+            try {
+                val login = app.cabinet.requestTelegramLogin()
+                openLink(login.url)
+                app.cabinet.awaitTelegramLogin(login)
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(errorText(e))
+            } finally {
+                _state.update { it.copy(telegramWaiting = false) }
+            }
+        }
+    }
+
+    fun cancelTelegram() {
+        telegramJob?.cancel()
+    }
+
+    suspend fun webCabinetToken(): String? = quiet { app.cabinet.webSessionToken() }
+
+    fun loadInstalledApps() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { runCatching { InstalledApps.list(app) }.getOrDefault(emptyList()) }
+            _state.update { it.copy(installedApps = list) }
+        }
+    }
+
+    private var bypassApply: Job? = null
+
+    /** Выбор хранится на устройстве. Подключение обновляется не сразу, чтобы несколько переключений дали один перезапуск. */
+    fun toggleBypass(packageName: String) {
+        val now = _state.value.bypassApps.let { if (packageName in it) it - packageName else it + packageName }
+        app.store.put(XrayVpnService.KEY_BYPASS, Json.write(now.toList()))
+        _state.update { it.copy(bypassApps = now) }
+        bypassApply?.cancel()
+        bypassApply = viewModelScope.launch {
+            delay(1200)
+            if (tunnel.value is TunnelState.Connected) connect()
+        }
+    }
+
+    fun logout() {
+        Tunnel.stop(app)
+        WebCabinet.clearData()
+        app.cabinet.logout()
+        app.subscriptions.clear()
+        app.expiry.clear()
+        app.store.put(XrayVpnService.KEY_SESSION, null)
+        app.store.put(KEY_NODE, null)
+        app.store.put(KEY_SUB, null)
+        _state.value = UiState(configReady = true, bypassApps = _state.value.bypassApps)
+    }
+
+    fun selectSubscription(id: String) {
+        app.store.put(KEY_SUB, id)
+        _state.update { it.copy(selectedSubscriptionId = id) }
+        refresh()
+    }
+
+    fun selectNode(node: ServerNode) {
+        app.store.put(KEY_NODE, node.id)
+        _state.update { it.copy(selectedNodeId = node.id) }
+        if (tunnel.value is TunnelState.Connected) connect()
+    }
+
+    fun connect() {
+        val node = _state.value.selectedNode
+        if (node == null) {
+            show(if (_state.value.subscription == null) "Сначала оформите подписку." else "Серверы ещё не загружены.")
+            return
+        }
+        try {
+            Tunnel.start(app, node, config.value)
+        } catch (e: Exception) {
+            show("Не удалось применить настройки подключения.")
+        }
+    }
+
+    fun disconnect() = Tunnel.stop(app)
+
+    /** Проверяет все серверы, не больше восьми одновременно. */
+    fun pingAll() {
+        // Для GET на каждый сервер запускается ядро, поэтому одновременно их меньше.
+        val limit = Semaphore(if (config.value.pingMethod == "get") 4 else 8)
+        _state.value.nodes.forEach { node -> viewModelScope.launch { limit.withPermit { measure(node) } } }
+    }
+
+    fun pingOne(node: ServerNode) {
+        viewModelScope.launch { measure(node) }
+    }
+
+    private suspend fun measure(node: ServerNode) {
+        _state.update { it.copy(pinging = it.pinging + node.id) }
+        val ms = withContext(Dispatchers.IO) { ping(node) }
+        _state.update { it.copy(pings = it.pings + (node.id to ms), pinging = it.pinging - node.id) }
+    }
+
+    fun selectFastest() {
+        val node = ServerPing.fastest(_state.value.nodes, _state.value.pings)
+        if (node == null) show("Сначала проверьте пинг серверов.") else selectNode(node)
+    }
+
+    private fun ping(node: ServerNode): Long? {
+        val cfg = config.value
+        if (cfg.pingMethod != "get") return tcpPing(node)
+        return runCatching {
+            Libv2ray.measureOutboundDelay(Json.write(PingConfig.forDelay(cfg.raw, node.outbound, node.profile)), cfg.pingUrl)
+        }.getOrNull()?.takeIf { it >= 0 }
+    }
+
+    /** Время установки TCP-соединения с сервером. Лучшая из двух попыток, DNS в замер не входит. */
+    private fun tcpPing(node: ServerNode): Long? {
+        val address = runCatching { InetSocketAddress(node.address, node.port) }.getOrNull()?.takeUnless { it.isUnresolved } ?: return null
+        return (1..2).mapNotNull {
+            runCatching {
+                val start = System.nanoTime()
+                Socket().use { socket -> socket.connect(address, 3000) }
+                (System.nanoTime() - start) / 1_000_000
+            }.getOrNull()
+        }.minOrNull()
+    }
+
+    fun loadTickets() {
+        viewModelScope.launch {
+            _state.update { it.copy(supportLoading = true, supportError = null) }
+            try {
+                val list = app.cabinet.tickets()
+                _state.update { it.copy(tickets = list) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(supportError = errorText(e)) }
+            } finally {
+                _state.update { it.copy(supportLoading = false) }
+            }
+        }
+    }
+
+    /** Тихое обновление открытой переписки: ошибка сети не должна мешать читать сообщения. */
+    fun openTicket(id: String, quiet: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val detail = app.cabinet.ticket(id)
+                // Пока шёл запрос, пользователь мог закрыть эту переписку.
+                _state.update { s -> if (quiet && s.openTicket?.ticket?.id != id) s else s.copy(openTicket = detail) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!quiet) show(errorText(e))
+            }
+        }
+    }
+
+    fun closeTicket() {
+        _state.update { it.copy(openTicket = null) }
+        loadTickets()
+    }
+
+    fun createTicket(title: String, message: String, onDone: () -> Unit) = action {
+        val id = app.cabinet.createTicket(title, message.trim())
+        onDone()
+        loadTickets()
+        if (id.isNotEmpty()) _state.update { it.copy(openTicket = app.cabinet.ticket(id)) }
+    }
+
+    fun sendTicketMessage(id: String, message: String, onDone: () -> Unit) = action {
+        app.cabinet.sendTicketMessage(id, message.trim())
+        onDone()
+        _state.update { it.copy(openTicket = app.cabinet.ticket(id)) }
+    }
+
+    fun requestCabinet() = _state.update { it.copy(openCabinet = true) }
+    fun consumeOpenCabinet() = _state.update { it.copy(openCabinet = false) }
+
+    fun buy(tariff: Tariff, period: TariffPeriod) = action {
+        show(app.cabinet.purchaseTariff(tariff, period, _state.value.subscription))
+        refresh()
+    }
+
+    fun topUp(amount: Long, method: PaymentMethod) = action {
+        val kopeks = amount * 100
+        if (kopeks < method.minKopeks) throw ApiException(0, "Минимальная сумма: ${method.minKopeks / 100}.")
+        if (method.maxKopeks > 0 && kopeks > method.maxKopeks) throw ApiException(0, "Максимальная сумма: ${method.maxKopeks / 100}.")
+        val url = app.cabinet.createTopUp(amount, method)
+        _state.update { it.copy(paymentUrl = url) }
+    }
+
+    fun activatePromo(code: String) = action {
+        show(app.cabinet.activatePromo(code.trim()))
+        refresh()
+    }
+
+    fun activateTrial() = action {
+        _state.value.trial?.let { app.cabinet.activateTrial(it) }
+        show("Пробный период подключён.")
+        refresh()
+    }
+
+    private companion object {
+        const val POST_POLL_MIN_MS = 10 * 60 * 1000L
+        const val KEY_NODE = "selected_node"
+        const val KEY_SUB = "selected_subscription"
+    }
+}

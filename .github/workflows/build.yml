@@ -1,0 +1,146 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      config_url:
+        description: Адрес опубликованного конфига (https://…/v1/config)
+        required: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+        working-directory: backend
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Проверить общее ядро и компиляцию Windows-клиента
+        working-directory: android
+        run: bash ./gradlew --no-daemon -PwithDesktop=true :core:coreChecks :desktop:compileKotlin
+      - name: Проверить конфиги настоящим ядром Xray
+        run: |
+          mkdir -p "$RUNNER_TEMP/xray"
+          curl -fsSL -o "$RUNNER_TEMP/xray.zip" https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+          unzip -q "$RUNNER_TEMP/xray.zip" -d "$RUNNER_TEMP/xray"
+          # Те же базы, что попадают в приложение: в архиве Xray лежит урезанная версия.
+          for name in geoip.dat geosite.dat; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/xray/$name" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$name"
+          done
+          for f in shared/fixtures/*.expected.json; do
+            # TUN проверяется на устройстве, здесь вход заменён, чтобы тест не требовал root.
+            jq '.inbounds[0] |= (del(.settings) | .protocol = "socks" | .listen = "127.0.0.1" | .port = 10808)' "$f" > "$RUNNER_TEMP/test.json"
+            "$RUNNER_TEMP/xray/xray" run -test -c "$RUNNER_TEMP/test.json"
+          done
+
+  android:
+    runs-on: ubuntu-latest
+    needs: checks
+    # Первичная загрузка запускает проверки; установщики собираются вручную после настройки адресов.
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+        with: { packages: platform-tools }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Установить NDK
+        run: |
+          sdkmanager "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Собрать ядро
+        env:
+          GOTOOLCHAIN: auto
+        run: bash scripts/build-core.sh
+      - name: Подготовить ключ подписи
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Собрать APK
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
+          APP_NAME_VAR: ${{ vars.APP_NAME }}
+        run: |
+          # Номер версии растёт с каждой сборкой, иначе Android не примет обновление.
+          ARGS=(-PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) -PVERSION_NAME=1.0.$GITHUB_RUN_NUMBER)
+          if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
+          if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
+          bash ./gradlew --no-daemon --stacktrace :core:coreChecks :app:assembleDebug "${ARGS[@]}"
+          bash ./gradlew --no-daemon --stacktrace :app:assembleRelease "${ARGS[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: android/app/build/outputs/apk/**/*.apk
+      - name: Отправить сборку в админку
+        if: github.event_name != 'push'
+        env:
+          EDITOR_URL: ${{ vars.EDITOR_URL }}
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$EDITOR_URL" ] || [ -z "$DEPLOY_TOKEN" ]; then echo "Адрес админки или токен не заданы, пропускаем"; exit 0; fi
+          if [ -z "$KEYSTORE_PATH" ]; then echo "::error::Нужен ключ подписи: без него клиенты не смогут обновляться"; exit 1; fi
+          CORE=$(cat android/app/libs/core-version.txt)
+          curl --fail-with-body --retry 2 -T android/app/build/outputs/apk/release/app-release.apk \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            "$EDITOR_URL/admin/api/releases?versionCode=$((GITHUB_RUN_NUMBER + 1))&versionName=1.0.$GITHUB_RUN_NUMBER&coreVersion=$CORE"
+
+  windows:
+    runs-on: windows-latest
+    # Ждём Android: установщик прикрепляется к сборке с тем же номером.
+    needs: [checks, android]
+    if: ${{ always() && needs.checks.result == 'success' && needs.android.result == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Скачать ядро Xray и базы
+        shell: pwsh
+        run: |
+          $target = "android/desktop/resources/windows"
+          Invoke-WebRequest "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip" -OutFile "$env:RUNNER_TEMP/xray.zip"
+          Expand-Archive "$env:RUNNER_TEMP/xray.zip" -DestinationPath "$env:RUNNER_TEMP/xray"
+          Copy-Item "$env:RUNNER_TEMP/xray/xray.exe" $target
+          Copy-Item "$env:RUNNER_TEMP/xray/wintun.dll" $target
+          foreach ($name in "geoip.dat", "geosite.dat") {
+            Invoke-WebRequest "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$name" -OutFile "$target/$name"
+          }
+      - name: Собрать установщик
+        shell: bash
+        working-directory: android
+        env:
+          CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
+          APP_NAME_VAR: ${{ vars.APP_NAME }}
+        run: |
+          ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) -PVERSION_NAME=1.0.$GITHUB_RUN_NUMBER)
+          if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
+          if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
+          bash ./gradlew --no-daemon :desktop:packageMsi "${ARGS[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: android/desktop/build/compose/binaries/main/msi/*.msi
+      - name: Отправить установщик в админку
+        if: github.event_name != 'push'
+        shell: bash
+        env:
+          EDITOR_URL: ${{ vars.EDITOR_URL }}
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$EDITOR_URL" ] || [ -z "$DEPLOY_TOKEN" ]; then echo "Адрес админки или токен не заданы, пропускаем"; exit 0; fi
+          MSI=$(ls android/desktop/build/compose/binaries/main/msi/*.msi | head -1)
+          curl --fail-with-body --retry 2 -T "$MSI" \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            "$EDITOR_URL/admin/api/releases/windows?versionCode=$((GITHUB_RUN_NUMBER + 1))"

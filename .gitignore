@@ -1,0 +1,18 @@
+node_modules/
+backend/data/
+.gradle/
+build/
+local.properties
+*.jks
+android/app/libs/*.aar
+android/app/src/main/assets/*.dat
+android/desktop/resources/windows/*.exe
+android/desktop/resources/windows/*.dll
+android/desktop/resources/windows/*.dat
+
+# Секреты развёртывания
+.env
+.env.*
+!.env.example
+*.p12
+*.mobileprovision

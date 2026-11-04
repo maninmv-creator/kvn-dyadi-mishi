@@ -1,0 +1,22 @@
+package app.vpn.client.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import app.vpn.client.R
+import coil.compose.AsyncImage
+
+@Composable
+fun appLogoPainter(): Painter = painterResource(R.drawable.app_logo)
+
+@Composable
+fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
+    AsyncImage(model = url, contentDescription = null, contentScale = contentScale, modifier = modifier)
+}
+
+@Composable
+fun appFontFamily(): FontFamily = FontFamily(Font(R.font.onest))

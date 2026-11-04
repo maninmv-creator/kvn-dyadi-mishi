@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "version": 0,
+  "brand": {
+    "appName": "КВН от дяди Миши",
+    "logoUrl": "",
+    "backgroundUrl": "https://unclemisha.ru/branding/app-background.png",
+    "backgroundDim": 20,
+    "colors": {
+      "primary": "#d6a363",
+      "accent": "#e0b47c",
+      "onPrimary": "#160e07",
+      "background": "#100d0a",
+      "surface": "#1b140e",
+      "text": "#f4eadc",
+      "muted": "#baa58b",
+      "success": "#8ED0A1",
+      "danger": "#FF897B"
+    },
+    "cornerRadius": 18,
+    "connectButton": "circle",
+    "supportUrl": "https://t.me/ManinMiha",
+    "texts": {
+      "connect": "Подключить",
+      "disconnect": "Отключить",
+      "connecting": "Подключаемся…",
+      "connected": "Защищено",
+      "disconnected": "Не подключено",
+      "loginTitle": "Вход в аккаунт",
+      "buy": "Купить или продлить",
+      "support": "Поддержка"
+    }
+  },
+  "screens": {
+    "homeBlocks": [
+      "status",
+      "connect",
+      "server",
+      "traffic",
+      "expiry",
+      "buy",
+      "support"
+    ]
+  },
+  "login": {
+    "telegram": true,
+    "email": true,
+    "registration": true,
+    "subscriptionKey": true
+  },
+  "notifications": {
+    "enabled": true,
+    "daysBefore": [
+      7,
+      3,
+      1
+    ],
+    "notifyExpired": true,
+    "title": "Подписка заканчивается",
+    "expiring": "«{name}»: осталось дней: {days}. Продлите подписку, чтобы VPN не отключился.",
+    "expired": "«{name}»: срок закончился. Продлите подписку, чтобы снова подключиться."
+  },
+  "support": {
+    "tickets": true
+  },
+  "about": {
+    "description": "КВН от дяди Миши — подключение к сервису, личный кабинет, подписки и поддержка.",
+    "siteUrl": "https://unclemisha.ru",
+    "contactUrl": "https://t.me/ManinMiha",
+    "privacyUrl": "",
+    "privacyText": "",
+    "offerUrl": "",
+    "offerText": ""
+  },
+  "api": {
+    "botType": "stealthnet",
+    "cabinetBaseUrl": "https://unclemisha.ru/api"
+  },
+  "subscription": {
+    "userAgent": ""
+  },
+  "ping": {
+    "method": "get",
+    "auto": false,
+    "url": "https://www.gstatic.com/generate_204"
+  },
+  "routing": {
+    "source": "subscription",
+    "domainStrategy": "IPIfNonMatch",
+    "defaultAction": "proxy",
+    "rules": [
+      {
+        "id": "block-ads",
+        "enabled": false,
+        "name": "Блокировать рекламу",
+        "type": "geosite",
+        "values": [
+          "category-ads-all"
+        ],
+        "action": "block"
+      },
+      {
+        "id": "private-ip",
+        "enabled": true,
+        "name": "Локальная сеть напрямую",
+        "type": "geoip",
+        "values": [
+          "private"
+        ],
+        "action": "direct"
+      }
+    ],
+    "apps": {
+      "mode": "all",
+      "packages": []
+    }
+  },
+  "xray": {
+    "logLevel": "warning",
+    "dns": {
+      "servers": [
+        "1.1.1.1",
+        "8.8.8.8"
+      ],
+      "queryStrategy": "UseIP"
+    },
+    "sniffing": {
+      "enabled": true,
+      "destOverride": [
+        "http",
+        "tls",
+        "quic"
+      ],
+      "routeOnly": false
+    },
+    "mux": {
+      "enabled": false,
+      "concurrency": 8
+    },
+    "fragment": {
+      "enabled": false,
+      "packets": "tlshello",
+      "length": "100-200",
+      "interval": "10-20"
+    },
+    "tunMtu": 1500,
+    "advancedOverlay": {}
+  }
+}

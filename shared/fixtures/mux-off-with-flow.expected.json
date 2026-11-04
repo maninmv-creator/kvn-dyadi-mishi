@@ -1,0 +1,155 @@
+{
+ "log": {
+  "loglevel": "warning",
+  "access": "none"
+ },
+ "dns": {
+  "servers": [
+   "1.1.1.1",
+   "8.8.8.8"
+  ],
+  "queryStrategy": "UseIP",
+  "tag": "dns-in"
+ },
+ "inbounds": [
+  {
+   "tag": "tun",
+   "protocol": "tun",
+   "settings": {
+    "name": "xray0",
+    "mtu": 1500
+   },
+   "sniffing": {
+    "enabled": true,
+    "destOverride": [
+     "http",
+     "tls",
+     "quic"
+    ],
+    "routeOnly": false
+   }
+  }
+ ],
+ "outbounds": [
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "a.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "x.com",
+     "fingerprint": "chrome",
+     "publicKey": "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw",
+     "shortId": "ab"
+    },
+    "sockopt": {
+     "dialerProxy": "fragment"
+    }
+   },
+   "tag": "proxy"
+  },
+  {
+   "tag": "direct",
+   "protocol": "freedom",
+   "settings": {}
+  },
+  {
+   "tag": "block",
+   "protocol": "blackhole",
+   "settings": {}
+  },
+  {
+   "tag": "dns-out",
+   "protocol": "dns",
+   "settings": {}
+  },
+  {
+   "tag": "fragment",
+   "protocol": "freedom",
+   "settings": {
+    "fragment": {
+     "packets": "tlshello",
+     "length": "100-200",
+     "interval": "10-20"
+    }
+   }
+  }
+ ],
+ "routing": {
+  "domainStrategy": "IPIfNonMatch",
+  "rules": [
+   {
+    "type": "field",
+    "inboundTag": [
+     "tun"
+    ],
+    "port": "53",
+    "outboundTag": "dns-out"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "domain:example.org",
+     "full:a.b",
+     "keyword:ads"
+    ],
+    "outboundTag": "proxy"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "geosite:category-ads-all",
+     "geosite:category-ru"
+    ],
+    "outboundTag": "block"
+   },
+   {
+    "type": "field",
+    "ip": [
+     "10.0.0.0/8"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "ip": [
+     "geoip:ru",
+     "geoip:!us"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "port": "443,1000-2000",
+    "outboundTag": "proxy"
+   },
+   {
+    "type": "field",
+    "protocol": [
+     "bittorrent"
+    ],
+    "outboundTag": "block"
+   },
+   {
+    "type": "field",
+    "network": "tcp,udp",
+    "outboundTag": "direct"
+   }
+  ]
+ }
+}

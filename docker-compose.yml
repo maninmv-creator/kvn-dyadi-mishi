@@ -1,0 +1,17 @@
+services:
+  editor:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Укажите ADMIN_PASSWORD длиной от 12 символов}
+      SESSION_SECRET: ${SESSION_SECRET:?Укажите SESSION_SECRET}
+      DEPLOY_TOKEN: ${DEPLOY_TOKEN:-}
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_BRANCH: ${GITHUB_BRANCH:-main}
+    ports:
+      - "127.0.0.1:8088:8088"
+    volumes:
+      - editor-data:/data
+volumes:
+  editor-data:

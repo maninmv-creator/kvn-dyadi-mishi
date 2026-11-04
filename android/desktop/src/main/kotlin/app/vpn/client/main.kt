@@ -1,0 +1,270 @@
+package app.vpn.client
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Notification
+import androidx.compose.ui.window.Tray
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberTrayState
+import androidx.compose.ui.window.rememberWindowState
+import app.vpn.client.tunnel.TunnelState
+import app.vpn.client.ui.AppModel
+import app.vpn.client.ui.BrandBackground
+import app.vpn.client.ui.BrandTheme
+import app.vpn.client.ui.BypassScreen
+import app.vpn.client.ui.IosTabBar
+import app.vpn.client.ui.NewsScreen
+import app.vpn.client.ui.SplashOverlay
+import app.vpn.client.ui.TabIcons
+import app.vpn.client.ui.TabItem
+import app.vpn.client.ui.CabinetScreen
+import app.vpn.client.ui.HomeScreen
+import app.vpn.client.ui.LoginScreen
+import app.vpn.client.ui.MoreScreen
+import app.vpn.client.ui.MandatoryUpdateScreen
+import app.vpn.client.ui.CyberBackdrop
+import app.vpn.client.ui.CyberTheme
+import app.vpn.client.ui.CyberToastHost
+import app.vpn.client.ui.SupportScreen
+import app.vpn.client.ui.UpdatesScreen
+import app.vpn.client.ui.WebCabinetHost
+import java.awt.Desktop
+import java.net.URI
+import javax.imageio.ImageIO
+
+/** Открываем только https и tg: адреса приходят с сервера. */
+private fun openExternal(url: String) {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return
+    if (uri.scheme != "https" && uri.scheme != "tg") return
+    runCatching { Desktop.getDesktop().browse(uri) }
+}
+
+fun main() = application {
+    val tray = rememberTrayState()
+    val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal) }
+    val icon = remember { BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/icon.png"))).toComposeImageBitmap()) }
+    var visible by remember { mutableStateOf(true) }
+
+    val config by model.config.collectAsState()
+    val state by model.state.collectAsState()
+    val loggedIn by model.loggedIn.collectAsState()
+    val tunnel by model.tunnel.collectAsState()
+
+    Tray(
+        icon = icon,
+        state = tray,
+        tooltip = config.appName,
+        onAction = { visible = true },
+        menu = {
+            Item("Открыть", onClick = { visible = true })
+            Item("Выйти", onClick = { exitApplication() })
+        },
+    )
+
+    Window(
+        // Пока VPN включён, закрытие окна только сворачивает приложение в трей.
+        onCloseRequest = { if (tunnel is TunnelState.Connected) visible = false else exitApplication() },
+        visible = visible,
+        title = config.appName,
+        icon = icon,
+        state = rememberWindowState(size = DpSize(860.dp, 680.dp)),
+    ) {
+        val snackbar = remember { SnackbarHostState() }
+        var tab by remember { mutableIntStateOf(0) }
+        var splash by remember { mutableStateOf(true) }
+        var cabinetPath by remember { mutableStateOf("/cabinet/dashboard") }
+        val logoUrl = model.logoUrl
+
+        LaunchedEffect(state.openHome) {
+            if (state.openHome) {
+                model.consumeOpenHome()
+                tab = 0
+                visible = true
+                window.toFront()
+                model.refresh()
+            }
+        }
+        LaunchedEffect(state.message) {
+            state.message?.let {
+                model.consumeMessage()
+                snackbar.showSnackbar(it)
+            }
+        }
+        LaunchedEffect(state.paymentUrl) {
+            state.paymentUrl?.let {
+                model.consumePaymentUrl()
+                openExternal(it)
+            }
+        }
+
+        BrandTheme(config) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                when {
+                    state.configFailed -> Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("Не удалось загрузить настройки приложения. Проверьте интернет.")
+                        Button(onClick = model::loadConfig) { Text("Повторить") }
+                    }
+                    !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    else -> BrandBackground(model.backgroundUrl, config.backgroundDim) {
+                        val cyber = config.backgroundUrl.isEmpty()
+                        if (cyber) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
+                        CyberTheme(cyber) {
+                        Scaffold(
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                        bottomBar = {
+                            if (loggedIn) {
+                                IosTabBar(
+                                    items = buildList {
+                                        add(TabItem("Главная", TabIcons.Home))
+                                        add(TabItem("Кабинет", TabIcons.Account))
+                                        add(TabItem("Новости", TabIcons.News))
+                                        if (config.supportTickets) add(TabItem(config.text("support"), TabIcons.Support))
+                                        add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
+                                    },
+                                    selected = when {
+                                        tab >= 4 && !config.supportTickets -> 3
+                                        tab > 4 -> 4
+                                        else -> tab
+                                    },
+                                    onSelect = { index ->
+                                        if (index == 1) cabinetPath = "/cabinet/dashboard"
+                                        tab = if (index == 3 && !config.supportTickets) 4 else index
+                                    },
+                                )
+                            }
+                        },
+                    ) { padding ->
+                        Box(Modifier.padding(padding)) {
+                            when {
+                                !loggedIn -> LoginScreen(
+                                    config, state, logoUrl,
+                                    onEmail = model::loginEmail,
+                                    onRegister = model::register,
+                                    onTelegram = { model.loginTelegram(::openExternal) },
+                                    onCancelTelegram = model::cancelTelegram,
+                                    onKey = model::loginKey,
+                                )
+                                tab == 0 -> HomeScreen(
+                                    config, state, tunnel, logoUrl,
+                                    onConnect = model::connect,
+                                    onDisconnect = model::disconnect,
+                                    onMode = model::setMode,
+                                    onSelectServer = model::selectNode,
+                                    onPing = model::pingAll,
+                                    onPingOne = model::pingOne,
+                                    onFastest = model::selectFastest,
+                                    onBuy = {
+                                        cabinetPath = "/cabinet/tariffs"
+                                        tab = 1
+                                    },
+                                    onOpenUpdates = { tab = 5 },
+                                    onTrial = model::activateTrial,
+                                    onOpenSupport = { tab = 3 },
+                                    onOpenLink = ::openExternal,
+                                )
+                                tab == 4 -> MoreScreen(
+                                    config,
+                                    legal = state.legal,
+                                    versionLabel = "Версия ${BuildInfo.VERSION_NAME}",
+                                    updateBadge = if (state.update != null) "Новая версия" else null,
+                                    onOpenUpdates = { tab = 5 },
+                                    onOpenLink = ::openExternal,
+                                    onOpenRoulette = if (model.usesWebCabinet && state.rouletteEnabled) {
+                                        {
+                                            cabinetPath = "/cabinet/roulette"
+                                            tab = 1
+                                        }
+                                    } else null,
+                                    onLogout = {
+                                        model.logout()
+                                        tab = 0
+                                    },
+                                    onOpenBypass = { tab = 6 },
+                                )
+                                tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 4 }
+                                tab == 5 -> UpdatesScreen(
+                                    state,
+                                    versionName = BuildInfo.VERSION_NAME,
+                                    onCheck = model::checkUpdate,
+                                    onInstall = { model.installUpdate { exitApplication() } },
+                                    installHint = "Приложение закроется, Windows попросит подтвердить установку, затем новая версия откроется сама.",
+                                )
+                                tab == 2 -> NewsScreen(
+                                    state,
+                                    onLoad = model::loadNews,
+                                    onOpen = model::openNews,
+                                    onClose = model::closeNews,
+                                    onOpenLink = ::openExternal,
+                                )
+                                tab == 3 && config.supportTickets -> SupportScreen(
+                                    state,
+                                    supportUrl = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() },
+                                    onLoad = model::loadTickets,
+                                    onOpen = { model.openTicket(it) },
+                                    onRefreshOpen = { model.openTicket(it, quiet = true) },
+                                    onClose = model::closeTicket,
+                                    onCreate = model::createTicket,
+                                    onSend = model::sendTicketMessage,
+                                    onOpenLink = ::openExternal,
+                                )
+                                model.usesWebCabinet -> WebCabinetHost(cabinetPath, window.windowHandle, state.update?.mandatory == true, model)
+                                else -> CabinetScreen(
+                                    state,
+                                    onSelectSubscription = model::selectSubscription,
+                                    onBuy = model::buy,
+                                    onTopUp = model::topUp,
+                                    onPromo = model::activatePromo,
+                                    onTrial = model::activateTrial,
+                                    onLogout = {
+                                        model.logout()
+                                        tab = 0
+                                    },
+                                    onLoadDevices = model::loadDevices,
+                                    onDeleteDevice = model::deleteDevice,
+                                    onBuyDevices = model::buyDevices,
+                                )
+                            }
+                        }
+                    }
+                    }
+                    CyberToastHost(snackbar, Modifier.align(Alignment.TopCenter))
+                    }
+                }
+            }
+            state.update?.takeIf { it.mandatory }?.let { update ->
+                MandatoryUpdateScreen(update, state) { model.installUpdate { exitApplication() } }
+            }
+            if (splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
+        }
+    }
+}

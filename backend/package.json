@@ -1,0 +1,8 @@
+{
+  "name": "vpn-app-editor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Визуальный редактор и публикация конфига Android-приложения",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node src/server.js", "test": "node --test" }
+}

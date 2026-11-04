@@ -1,0 +1,97 @@
+{
+ "log": {
+  "loglevel": "warning"
+ },
+ "dns": {
+  "servers": [
+   "1.1.1.1",
+   "8.8.8.8"
+  ],
+  "queryStrategy": "UseIP"
+ },
+ "inbounds": [
+  {
+   "tag": "tun",
+   "protocol": "tun",
+   "settings": {
+    "name": "xray0",
+    "mtu": 1500
+   },
+   "sniffing": {
+    "enabled": true,
+    "destOverride": [
+     "http",
+     "tls",
+     "quic"
+    ],
+    "routeOnly": false
+   }
+  }
+ ],
+ "outbounds": [
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "a.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "x.com",
+     "fingerprint": "chrome",
+     "publicKey": "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw",
+     "shortId": "ab"
+    }
+   },
+   "tag": "proxy"
+  },
+  {
+   "tag": "direct",
+   "protocol": "freedom",
+   "settings": {}
+  },
+  {
+   "tag": "block",
+   "protocol": "blackhole",
+   "settings": {}
+  },
+  {
+   "tag": "dns-out",
+   "protocol": "dns",
+   "settings": {}
+  }
+ ],
+ "routing": {
+  "domainStrategy": "IPIfNonMatch",
+  "rules": [
+   {
+    "type": "field",
+    "inboundTag": [
+     "tun"
+    ],
+    "port": "53",
+    "outboundTag": "dns-out"
+   },
+   {
+    "type": "field",
+    "ip": [
+     "geoip:private"
+    ],
+    "outboundTag": "direct"
+   }
+  ]
+ }
+}

@@ -1,0 +1,63 @@
+package app.vpn.client.data
+
+import app.vpn.core.RemoteConfig
+import kotlinx.coroutines.flow.StateFlow
+import okhttp3.OkHttpClient
+
+/** Выбирает адаптер по настройке из редактора. При смене бота старый вход сбрасывается. */
+class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> RemoteConfig) : CabinetBackend {
+    private val session = Session(store)
+    private val api = ApiTransport(http) { config().cabinetBaseUrl }
+    private val bedolaga = BedolagaBackend(api, session)
+    private val stealthnet = StealthnetBackend(api, session)
+
+    val loggedIn: StateFlow<Boolean> = session.loggedIn
+
+    fun logout() = session.clear()
+
+    fun syncBackend() {
+        val type = config().botType
+        if (session.botType != type) {
+            if (session.botType != null) session.clear()
+            session.botType = type
+        }
+    }
+
+    private val active: CabinetBackend
+        get() {
+            syncBackend()
+            return if (config().botType == "stealthnet") stealthnet else bedolaga
+        }
+
+    override suspend fun loginEmail(email: String, password: String) = active.loginEmail(email, password)
+    override suspend fun register(email: String, password: String) = active.register(email, password)
+    override suspend fun loginKey(key: String) = active.loginKey(key)
+    override suspend fun news() = active.news()
+    override suspend fun newsBody(slug: String) = active.newsBody(slug)
+    override suspend fun requestTelegramLogin() = active.requestTelegramLogin()
+    override suspend fun awaitTelegramLogin(login: TelegramLogin) = active.awaitTelegramLogin(login)
+    override suspend fun subscriptions() = active.subscriptions()
+    override suspend fun connectionUrl(subscription: app.vpn.core.Subscription) = active.connectionUrl(subscription)
+    override suspend fun balance() = active.balance()
+    override suspend fun purchaseOptions() = active.purchaseOptions()
+    override suspend fun purchaseTariff(tariff: app.vpn.core.Tariff, period: app.vpn.core.TariffPeriod, subscription: app.vpn.core.Subscription?) =
+        active.purchaseTariff(tariff, period, subscription)
+    override suspend fun paymentMethods() = active.paymentMethods()
+    override suspend fun createTopUp(amount: Long, method: app.vpn.core.PaymentMethod) = active.createTopUp(amount, method)
+    override suspend fun activatePromo(code: String) = active.activatePromo(code)
+    override suspend fun trialInfo() = active.trialInfo()
+    override suspend fun activateTrial(trial: app.vpn.core.TrialInfo) = active.activateTrial(trial)
+    override suspend fun devices(subscription: app.vpn.core.Subscription) = active.devices(subscription)
+    override suspend fun deleteDevice(subscription: app.vpn.core.Subscription, hwid: String) = active.deleteDevice(subscription, hwid)
+    override suspend fun deviceOffers(subscription: app.vpn.core.Subscription) = active.deviceOffers(subscription)
+    override suspend fun buyDevices(subscription: app.vpn.core.Subscription, offer: app.vpn.core.DeviceOffer) = active.buyDevices(subscription, offer)
+    override suspend fun legalDocs() = active.legalDocs()
+    override suspend fun rouletteEnabled() = active.rouletteEnabled()
+
+    /** Рабочий токен для кабинета панели. У других ботов такой страницы нет. */
+    suspend fun webSessionToken(): String? = if (config().botType == "stealthnet") stealthnet.freshToken() else null
+    override suspend fun tickets() = active.tickets()
+    override suspend fun ticket(id: String) = active.ticket(id)
+    override suspend fun createTicket(title: String, message: String) = active.createTicket(title, message)
+    override suspend fun sendTicketMessage(id: String, message: String) = active.sendTicketMessage(id, message)
+}

@@ -1,0 +1,335 @@
+package app.vpn.client.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.vpn.client.vpn.TunnelState
+import app.vpn.core.RemoteConfig
+import coil.compose.AsyncImage
+import app.vpn.core.ExpiryPlanner
+import app.vpn.core.ServerNode
+import app.vpn.core.ServerPing
+import app.vpn.core.parseIsoEpochSeconds
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+fun BrandLogo(url: String, sizeDp: Int) {
+    val modifier = Modifier.size(sizeDp.dp).clip(RoundedCornerShape((sizeDp / 4).dp))
+    if (url.isEmpty()) {
+        Image(appLogoPainter(), contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
+    } else {
+        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    val base = Modifier.fillMaxWidth()
+    Card(
+        modifier = if (onClick != null) base.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick) else base,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            content()
+        }
+    }
+}
+
+fun daysLeft(iso: String?): Long? {
+    val end = parseIsoEpochSeconds(iso) ?: return null
+    return Math.floorDiv(end - System.currentTimeMillis() / 1000, 86_400L)
+}
+
+private const val GIB = 1024.0 * 1024 * 1024
+
+@Composable
+fun HomeScreen(
+    config: RemoteConfig,
+    state: UiState,
+    tunnel: TunnelState,
+    logoUrl: String,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onSelectServer: (ServerNode) -> Unit,
+    onPing: () -> Unit,
+    onPingOne: (ServerNode) -> Unit,
+    onFastest: () -> Unit,
+    onBuy: () -> Unit,
+    onTrial: () -> Unit,
+    onSupport: (String) -> Unit,
+    onOpenSupport: () -> Unit,
+    onOpenUpdates: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var sortByPing by remember { mutableStateOf(false) }
+    val success = config.c("success")
+    val danger = config.c("danger")
+
+    val space = config.backgroundUrl.isEmpty()
+    val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
+    val mutedColor = if (space) Color(0xFFB6D2E2) else MaterialTheme.colorScheme.onSurfaceVariant
+    val needsPlan = state.needsPlan
+    val hadPlan = state.hadPlan
+    val hasServers = "server" in config.homeBlocks && !(needsPlan && state.nodes.isEmpty())
+    BackHandler(enabled = expanded) { expanded = false }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = textColor)
+                SubscriptionStatus(state, mutedColor)
+            }
+            if (state.fromCache) Text("Нет связи с сервером подписки, показаны сохранённые серверы", fontSize = 12.sp, color = mutedColor)
+
+            state.update?.let { update ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onOpenUpdates),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                ) {
+                    Text("Доступна версия ${update.versionName}. Нажмите, чтобы обновить.", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(14.dp))
+                }
+            }
+            ExpiryBanner(config, state, onBuy)
+
+            for (block in config.homeBlocks) when (block) {
+                "connect" -> {
+                    ConnectButton(config, tunnel, logoUrl, textColor, mutedColor, needsPlan, hadPlan, onBuy, onConnect, onDisconnect)
+                    if (needsPlan) PlanOffers(state, onBuy, onTrial)
+                    val speed = state.speed
+                    if (tunnel is TunnelState.Connected && speed != null) SpeedPulse(speed)
+                }
+                "traffic" -> TrafficCard(state)
+                "expiry" -> StatTiles(state)
+                "buy" -> if (!needsPlan) GradientButton(config.text("buy"), onBuy)
+                "support" -> {
+                    val url = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() }
+                    if (config.supportTickets) {
+                        BrandTextButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }
+                    } else if (url.isNotEmpty()) {
+                        BrandTextButton(onClick = { onSupport(url) }, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }
+                    }
+                }
+                "server" -> if (hasServers) {
+                    ServerPanel(
+                        state, sortByPing, expanded, space,
+                        onToggleAll = { expanded = !expanded },
+                        onSort = { sortByPing = !sortByPing },
+                        onSelect = onSelectServer,
+                        onPing = onPing, onPingOne = onPingOne, onFastest = onFastest,
+                    )
+                }
+                else -> Unit // Статус показан под кнопкой.
+            }
+            if (needsPlan && "connect" !in config.homeBlocks) PlanOffers(state, onBuy, onTrial)
+        }
+    }
+
+    LaunchedEffect(state.nodes.size, config.pingAuto) { if (config.pingAuto && state.nodes.isNotEmpty()) onPing() }
+}
+
+@Composable
+private fun SubscriptionStatus(state: UiState, color: Color) {
+    val updated = state.subscriptionUpdatedAt
+    val text = when {
+        state.refreshing -> "Обновляем…"
+        updated != null -> "Обновлено " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(updated).atZone(ZoneId.systemDefault()))
+        else -> return
+    }
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color)
+}
+
+/** Серверы сразу на экране: выбранный сверху и ещё два, остальные раскрываются кнопкой. */
+@Composable
+private fun ServerPanel(
+    state: UiState,
+    sortByPing: Boolean,
+    showAll: Boolean,
+    space: Boolean,
+    onToggleAll: () -> Unit,
+    onSort: () -> Unit,
+    onSelect: (ServerNode) -> Unit,
+    onPing: () -> Unit,
+    onPingOne: (ServerNode) -> Unit,
+    onFastest: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val surface = if (space) Color(0xEB081626) else colors.surfaceVariant
+    val content = if (space) Color(0xFFE8F6FF) else colors.onSurface
+    val muted = if (space) Color(0xFFB6D2E2) else colors.onSurfaceVariant
+    val ordered = if (sortByPing) ServerPing.sorted(state.nodes, state.pings) else state.nodes
+    val selected = state.selectedNode
+    val visible = if (showAll) ordered else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
+    CompositionLocalProvider(LocalContentColor provides content) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp, Color(0x8046BEE6), shape).animateContentSize().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ServerActions(state, sortByPing, onPing, onSort, onFastest)
+            if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = muted, modifier = Modifier.padding(horizontal = 6.dp))
+            if (visible.isEmpty()) {
+                Text(if (state.refreshing) "Загружаем серверы…" else "Нет доступных серверов", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
+            }
+            Column {
+                for (node in visible) ServerRow(node, state, muted, onSelect = { onSelect(node) }, onPing = { onPingOne(node) })
+            }
+            if (ordered.size > VISIBLE_SERVERS) {
+                BrandTextButton(onClick = onToggleAll, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showAll) "Свернуть" else "Показать все: ${ordered.size}", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+private const val VISIBLE_SERVERS = 3
+
+/** Баннер виден, даже если системные уведомления запрещены. */
+@Composable
+private fun ExpiryBanner(config: RemoteConfig, state: UiState, onBuy: () -> Unit) {
+    val sub = state.subscription ?: return
+    if (!config.notificationsEnabled) return
+    val end = parseIsoEpochSeconds(sub.endDate) ?: return
+    val now = System.currentTimeMillis() / 1000
+    val days = ExpiryPlanner.daysLeft(end, now)
+    if (end > now && days > (config.expirySettings.daysBefore.maxOrNull() ?: 0)) return
+    Card(
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onBuy),
+        colors = CardDefaults.cardColors(containerColor = config.c("danger"), contentColor = config.c("onPrimary")),
+    ) {
+        Text(if (end <= now) "Подписка закончилась. Нажмите, чтобы продлить." else "До конца подписки дней: $days. Нажмите, чтобы продлить.", modifier = Modifier.padding(14.dp))
+    }
+}
+
+@Composable
+private fun TrafficCard(state: UiState) {
+    val sub = state.subscription
+    val meta = state.meta
+    val used: Double
+    val total: Double
+    if (sub != null) {
+        used = sub.trafficUsedGb
+        total = sub.trafficLimitGb
+    } else if (meta?.totalBytes != null) {
+        used = ((meta.uploadBytes ?: 0) + (meta.downloadBytes ?: 0)) / GIB
+        total = meta.totalBytes!! / GIB
+    } else {
+        return
+    }
+    InfoCard("Трафик") {
+        if (total <= 0.0) {
+            Text("%.1f ГБ, без лимита".format(used))
+        } else {
+            Text("%.1f из %.0f ГБ".format(used, total))
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(progress = { (used / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: String, textColor: Color, mutedColor: Color, needsPlan: Boolean, hadPlan: Boolean, onBuy: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    val active = tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting
+    val askPlan = needsPlan && !active
+    // Без подписки разрешение на VPN не запрашиваем: подключаться пока нечему.
+    val onClick = if (active) onDisconnect else if (askPlan) onBuy else onConnect
+    val colors = MaterialTheme.colorScheme
+    val title: String
+    val subtitle: String
+    val titleColor: androidx.compose.ui.graphics.Color
+    when {
+        askPlan -> {
+            title = if (hadPlan) "Подписка закончилась" else "Нет активной подписки"
+            subtitle = "Оформите подписку, чтобы подключиться"
+            titleColor = textColor
+        }
+        tunnel is TunnelState.Connected -> {
+            title = config.text("connected")
+            subtitle = "Нажмите на щит, чтобы отключить"
+            titleColor = config.c("success")
+        }
+        tunnel == TunnelState.Connecting -> {
+            title = config.text("connecting")
+            subtitle = "Устанавливаем защищённое соединение"
+            titleColor = textColor
+        }
+        tunnel is TunnelState.Failed -> {
+            title = tunnel.message
+            subtitle = "Нажмите на щит, чтобы повторить"
+            titleColor = config.c("danger")
+        }
+        else -> {
+            title = config.text("connect")
+            subtitle = config.text("disconnected")
+            titleColor = textColor
+        }
+    }
+    if (config.connectButton == "pill") {
+        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = titleColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text(subtitle, fontWeight = FontWeight.SemiBold, color = mutedColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        if (!askPlan) GradientButton(if (active) config.text("disconnect") else config.text("connect"), onClick)
+    } else {
+        val phase = when (tunnel) {
+            is TunnelState.Connected -> OrbPhase.CONNECTED
+            TunnelState.Connecting -> OrbPhase.CONNECTING
+            else -> OrbPhase.IDLE
+        }
+        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick)
+    }
+}

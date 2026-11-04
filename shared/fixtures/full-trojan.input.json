@@ -1,0 +1,196 @@
+{
+ "config": {
+  "schemaVersion": 1,
+  "version": 0,
+  "brand": {
+   "appName": "My VPN",
+   "logoUrl": "",
+   "colors": {
+    "primary": "#2F6BFF",
+    "onPrimary": "#FFFFFF",
+    "background": "#0E1320",
+    "surface": "#1A2133",
+    "text": "#F2F5FB",
+    "muted": "#97A3BA",
+    "success": "#2BC48A",
+    "danger": "#F0555F"
+   },
+   "cornerRadius": 18,
+   "connectButton": "circle",
+   "supportUrl": "",
+   "texts": {
+    "connect": "Подключить",
+    "disconnect": "Отключить",
+    "connecting": "Подключаемся…",
+    "connected": "Защищено",
+    "disconnected": "Не подключено",
+    "loginTitle": "Вход в аккаунт",
+    "buy": "Купить или продлить",
+    "support": "Поддержка"
+   }
+  },
+  "screens": {
+   "homeBlocks": [
+    "status",
+    "connect",
+    "server",
+    "traffic",
+    "expiry",
+    "buy",
+    "support"
+   ]
+  },
+  "login": {
+   "telegram": true,
+   "email": true
+  },
+  "api": {
+   "cabinetBaseUrl": "https://cabinet.example.com/api"
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "defaultAction": "direct",
+   "rules": [
+    {
+     "id": "a",
+     "enabled": true,
+     "name": "д",
+     "type": "domain",
+     "values": [
+      "example.org",
+      "full:a.b",
+      "keyword:ads"
+     ],
+     "action": "proxy"
+    },
+    {
+     "id": "b",
+     "enabled": true,
+     "name": "с",
+     "type": "geosite",
+     "values": [
+      "category-ads-all",
+      "category-ru"
+     ],
+     "action": "block"
+    },
+    {
+     "id": "c",
+     "enabled": true,
+     "name": "и",
+     "type": "ip",
+     "values": [
+      "10.0.0.0/8"
+     ],
+     "action": "direct"
+    },
+    {
+     "id": "d",
+     "enabled": true,
+     "name": "г",
+     "type": "geoip",
+     "values": [
+      "ru",
+      "!us"
+     ],
+     "action": "direct"
+    },
+    {
+     "id": "e",
+     "enabled": true,
+     "name": "п",
+     "type": "port",
+     "values": [
+      "443",
+      "1000-2000"
+     ],
+     "action": "proxy"
+    },
+    {
+     "id": "f",
+     "enabled": true,
+     "name": "т",
+     "type": "protocol",
+     "values": [
+      "bittorrent"
+     ],
+     "action": "block"
+    },
+    {
+     "id": "g",
+     "enabled": false,
+     "name": "выкл",
+     "type": "port",
+     "values": [
+      "1"
+     ],
+     "action": "block"
+    }
+   ],
+   "apps": {
+    "mode": "all",
+    "packages": []
+   }
+  },
+  "xray": {
+   "logLevel": "warning",
+   "dns": {
+    "servers": [
+     "1.1.1.1",
+     "8.8.8.8"
+    ],
+    "queryStrategy": "UseIP"
+   },
+   "sniffing": {
+    "enabled": true,
+    "destOverride": [
+     "http",
+     "tls",
+     "quic"
+    ],
+    "routeOnly": false
+   },
+   "mux": {
+    "enabled": true,
+    "concurrency": 8
+   },
+   "fragment": {
+    "enabled": true,
+    "packets": "tlshello",
+    "length": "100-200",
+    "interval": "10-20"
+   },
+   "tunMtu": 1500,
+   "advancedOverlay": {
+    "log": {
+     "access": "none"
+    },
+    "dns": {
+     "tag": "dns-in"
+    }
+   }
+  }
+ },
+ "outbound": {
+  "protocol": "trojan",
+  "settings": {
+   "servers": [
+    {
+     "address": "b.example.com",
+     "port": 443,
+     "password": "p"
+    }
+   ]
+  },
+  "streamSettings": {
+   "network": "ws",
+   "security": "tls",
+   "tlsSettings": {
+    "serverName": "b.example.com"
+   },
+   "wsSettings": {
+    "path": "/w"
+   }
+  }
+ }
+}

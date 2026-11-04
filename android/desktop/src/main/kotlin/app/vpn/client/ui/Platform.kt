@@ -1,0 +1,40 @@
+package app.vpn.client.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.platform.Font
+import java.net.URI
+import javax.imageio.ImageIO
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Image as SkiaImage
+
+@Composable
+fun appLogoPainter(): Painter = remember {
+    BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/logo.png"))).toComposeImageBitmap())
+}
+
+@Composable
+fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
+    val image by produceState<ImageBitmap?>(null, url) {
+        value = if (url.startsWith("https://")) {
+            withContext(Dispatchers.IO) { runCatching { SkiaImage.makeFromEncoded(URI(url).toURL().readBytes()).toComposeImageBitmap() }.getOrNull() }
+        } else {
+            null
+        }
+    }
+    image?.let { Image(it, contentDescription = null, contentScale = contentScale, modifier = modifier) }
+}
+
+@Composable
+fun appFontFamily(): FontFamily = remember { FontFamily(Font("fonts/onest.ttf")) }

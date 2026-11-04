@@ -1,0 +1,74 @@
+package app.vpn.client.data
+
+import android.os.Build
+import app.vpn.client.BuildConfig
+import app.vpn.core.ParsedSubscription
+import app.vpn.core.SubscriptionMeta
+import app.vpn.core.SubscriptionParser
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+data class LoadedSubscription(val parsed: ParsedSubscription, val meta: SubscriptionMeta, val fromCache: Boolean)
+
+/** Скачивает подписку Remnawave. Заголовки x-hwid и x-device-* нужны для лимита устройств в панели. */
+class SubscriptionRepository(private val http: OkHttpClient, private val store: SecureStore) {
+    private val emptyMeta = SubscriptionParser.parseMeta(emptyMap())
+
+    val hwid: String
+        get() = store.get(KEY_HWID) ?: UUID.randomUUID().toString().also { store.put(KEY_HWID, it) }
+
+    suspend fun load(url: String, userAgent: String): LoadedSubscription = withContext(Dispatchers.IO) {
+        if (!url.startsWith("https://")) throw ApiException(0, "Адрес подписки должен начинаться с https://")
+        try {
+            val request = Request.Builder().url(url)
+                .header("User-Agent", userAgent.ifEmpty { BuildConfig.SUBSCRIPTION_USER_AGENT })
+                .header("x-hwid", hwid)
+                .header("x-device-os", "android")
+                .header("x-ver-os", Build.VERSION.RELEASE.filter { it.code in 32..126 })
+                .header("x-device-model", Build.MODEL.filter { it.code in 32..126 }.ifEmpty { "Android" })
+                .build()
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw ApiException(response.code, statusMessage(response.code))
+                val body = response.body?.string().orEmpty()
+                val parsed = SubscriptionParser.parse(body)
+                if (parsed.nodes.isEmpty()) throw ApiException(0, "В подписке нет поддерживаемых серверов.")
+                store.put(KEY_CACHE, body)
+                store.put(KEY_URL, url)
+                val headers = response.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
+                LoadedSubscription(parsed, SubscriptionParser.parseMeta(headers), false)
+            }
+        } catch (e: java.io.IOException) {
+            cached() ?: throw ApiException(0, "Не удалось загрузить серверы. Проверьте интернет.")
+        }
+    }
+
+    /** Подписка из кэша нужна, когда сеть заблокирована и подключиться можно только к известному серверу. */
+    fun cached(): LoadedSubscription? {
+        val body = store.get(KEY_CACHE) ?: return null
+        val parsed = SubscriptionParser.parse(body)
+        return if (parsed.nodes.isEmpty()) null else LoadedSubscription(parsed, emptyMeta, true)
+    }
+
+    /** Последняя рабочая ссылка: подписка обновится при запуске, даже если бот сейчас недоступен. */
+    fun savedUrl(): String? = store.get(KEY_URL)
+
+    fun clear() {
+        store.put(KEY_CACHE, null)
+        store.put(KEY_URL, null)
+    }
+
+    private fun statusMessage(code: Int) = when (code) {
+        403, 404 -> "Подписка не найдена или превышен лимит устройств."
+        429 -> "Слишком много запросов. Попробуйте позже."
+        else -> "Сервер подписки вернул ошибку $code."
+    }
+
+    private companion object {
+        const val KEY_CACHE = "subscription_cache"
+        const val KEY_URL = "subscription_url"
+        const val KEY_HWID = "hwid"
+    }
+}

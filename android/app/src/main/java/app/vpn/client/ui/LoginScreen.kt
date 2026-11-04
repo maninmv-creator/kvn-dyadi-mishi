@@ -1,0 +1,254 @@
+package app.vpn.client.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.vpn.core.RemoteConfig
+import app.vpn.core.SubscriptionKey
+
+private enum class LoginTab(val title: String, val icon: ImageVector) {
+    EMAIL("Почта", TabIcons.Mail),
+    TELEGRAM("Telegram", TabIcons.Send),
+    KEY("Ключ", TabIcons.Key),
+}
+
+@Composable
+fun LoginScreen(
+    config: RemoteConfig,
+    state: UiState,
+    logoUrl: String,
+    onEmail: (String, String) -> Unit,
+    onRegister: (String, String) -> Unit,
+    onTelegram: () -> Unit,
+    onCancelTelegram: () -> Unit,
+    onKey: (String) -> Unit,
+) {
+    val tabs = buildList {
+        if (config.emailLogin) add(LoginTab.EMAIL)
+        if (config.telegramLogin) add(LoginTab.TELEGRAM)
+        if (config.keyLogin) add(LoginTab.KEY)
+    }
+    var selectedName by rememberSaveable { mutableStateOf(tabs.firstOrNull()?.name.orEmpty()) }
+    val selected = tabs.firstOrNull { it.name == selectedName } ?: tabs.firstOrNull()
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.size(112.dp).cyberAnchor(), contentAlignment = Alignment.Center) { BrandLogo(logoUrl, 92) }
+        Text(config.appName, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = colors.onBackground)
+        Text(config.text("loginTitle"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+
+        Column(
+            Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(shape).background(colors.surfaceVariant).border(1.dp, colors.outline.copy(alpha = 0.5f), shape).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (tabs.size > 1 && selected != null) LoginTabs(tabs, selected) { selectedName = it.name }
+            AnimatedContent(selected, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "login-tab") { tab ->
+                when (tab) {
+                    LoginTab.EMAIL -> EmailForm(config, state, onEmail, onRegister)
+                    LoginTab.TELEGRAM -> TelegramForm(state, onTelegram, onCancelTelegram)
+                    LoginTab.KEY -> KeyForm(state, onKey)
+                    null -> Text("Вход отключён в настройках приложения.", color = colors.onSurface)
+                }
+            }
+        }
+    }
+}
+
+/** Вкладки входа: светящаяся подложка плавно переезжает к выбранной. */
+@Composable
+private fun LoginTabs(tabs: List<LoginTab>, selected: LoginTab, onSelect: (LoginTab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(52.dp).clip(shape).background(colors.onSurface.copy(alpha = 0.07f))) {
+        val width = maxWidth / tabs.size
+        val x by animateDpAsState(width * tabs.indexOf(selected))
+        Box(
+            Modifier.offset(x = x).width(width).fillMaxHeight().padding(4.dp).clip(RoundedCornerShape(11.dp))
+                .background(colors.primary.copy(alpha = 0.22f)).border(1.dp, colors.primary, RoundedCornerShape(11.dp)),
+        )
+        Row(Modifier.fillMaxSize()) {
+            for (tab in tabs) {
+                val active = tab == selected
+                val tint = if (active) colors.onSurface else colors.onSurfaceVariant
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().clip(shape).clickable(role = Role.Tab, onClickLabel = tab.title) { onSelect(tab) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tab.title, fontSize = 13.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold, color = tint, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    icon: ImageVector,
+    keyboard: KeyboardType = KeyboardType.Text,
+    secret: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
+        trailingIcon = if (secret) {
+            {
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(if (visible) TabIcons.EyeOff else TabIcons.Eye, contentDescription = if (visible) "Скрыть пароль" else "Показать пароль", modifier = Modifier.size(20.dp))
+                }
+            }
+        } else null,
+        visualTransformation = if (secret && !visible) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = colors.primary,
+            unfocusedBorderColor = colors.outline.copy(alpha = 0.5f),
+            focusedLeadingIconColor = colors.primary,
+            unfocusedLeadingIconColor = colors.onSurfaceVariant,
+            focusedContainerColor = Color.Black.copy(alpha = 0.18f),
+            unfocusedContainerColor = Color.Black.copy(alpha = 0.18f),
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun EmailForm(config: RemoteConfig, state: UiState, onEmail: (String, String) -> Unit, onRegister: (String, String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    var registering by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LoginField(email, { email = it }, "Email", TabIcons.Mail, KeyboardType.Email)
+        LoginField(password, { password = it }, "Пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
+        if (registering) {
+            LoginField(repeat, { repeat = it }, "Повторите пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
+            if (password.isNotEmpty() && password.length < 8) Text("Пароль должен быть не короче 8 символов", fontSize = 13.sp, color = colors.error)
+            if (repeat.isNotEmpty() && repeat != password) Text("Пароли не совпадают", fontSize = 13.sp, color = colors.error)
+            GradientButton(
+                if (state.busy) "Создаём аккаунт…" else "Зарегистрироваться",
+                { onRegister(email, password) },
+                enabled = !state.busy && "@" in email && password.length >= 8 && repeat == password,
+            )
+        } else {
+            GradientButton(
+                if (state.busy) "Входим…" else "Войти",
+                { onEmail(email, password) },
+                enabled = !state.busy && email.isNotBlank() && password.isNotEmpty(),
+            )
+        }
+        if (state.verificationSent) {
+            Text("Мы отправили письмо. Подтвердите email по ссылке из него, затем войдите.", fontSize = 13.sp, color = colors.onSurfaceVariant)
+        }
+        if (config.registrationEnabled) {
+            BrandTextButton(onClick = { registering = !registering }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (registering) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться")
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelegramForm(state: UiState, onTelegram: () -> Unit, onCancel: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (state.telegramWaiting) {
+            CircularProgressIndicator()
+            Text("Подтвердите вход в Telegram и вернитесь сюда", textAlign = TextAlign.Center, color = colors.onSurface)
+            BrandTextButton(onClick = onCancel) { Text("Отменить") }
+        } else {
+            Text("Откроется бот в Telegram. Подтвердите вход там, и приложение войдёт само.", fontSize = 14.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
+            GradientButton("Войти через Telegram", onTelegram)
+        }
+    }
+}
+
+@Composable
+private fun KeyForm(state: UiState, onKey: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
+    var key by remember { mutableStateOf("") }
+    val invalid = key.isNotBlank() && SubscriptionKey.normalize(key) == null
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Вставьте ссылку подписки из бота. Пароль не нужен.", fontSize = 14.sp, color = colors.onSurfaceVariant)
+        LoginField(key, { key = it }, "Ключ подписки", TabIcons.Key, KeyboardType.Uri)
+        if (invalid) Text("Нужна ссылка вида https://…/sub/…", fontSize = 13.sp, color = colors.error)
+        BrandTextButton(onClick = { clipboard.getText()?.text?.let { key = it.trim() } }, modifier = Modifier.fillMaxWidth()) {
+            Text("Вставить из буфера обмена")
+        }
+        GradientButton(if (state.busy) "Входим…" else "Войти по ключу", { onKey(key) }, enabled = !state.busy && key.isNotBlank() && !invalid)
+        Text("Ключ даёт доступ к вашему аккаунту. Не показывайте его другим.", fontSize = 12.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+    }
+}

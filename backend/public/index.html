@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>КВН от дяди Миши — редактор</title>
+<link rel="stylesheet" href="/editor.css">
+</head>
+<body>
+<main id="login" class="login" hidden>
+  <form id="login-form" class="login-card">
+    <h1>КВН от дяди Миши — редактор</h1>
+    <label>Пароль администратора<input id="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary" type="submit">Войти</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</main>
+<div id="app" class="shell" hidden>
+  <header class="topbar">
+    <strong>КВН от дяди Миши — редактор</strong>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="brand" class="active">Внешний вид</button>
+      <button role="tab" data-tab="routing">Маршрутизация</button>
+      <button role="tab" data-tab="xray">Xray</button>
+      <button role="tab" data-tab="service">Сервис и версии</button>
+      <button role="tab" data-tab="posts">Новости и уведомления</button>
+      <button role="tab" data-tab="updates">Обновления</button>
+    </nav>
+    <span id="save-state" class="muted" aria-live="polite"></span>
+    <button id="publish" class="primary">Опубликовать</button>
+  </header>
+  <div id="errors" class="errors" role="alert" hidden></div>
+  <div class="workspace">
+    <section id="form" class="form"></section>
+    <aside class="preview">
+      <div id="phone-wrap"></div>
+      <div id="json-wrap" hidden>
+        <h2>Итоговый конфиг Xray</h2>
+        <p class="muted">Пример для тестового сервера. Приложение подставит сервер из подписки пользователя.</p>
+        <pre id="json-preview" tabindex="0"></pre>
+      </div>
+    </aside>
+  </div>
+</div>
+<script src="/xray-builder.js"></script>
+<script src="/editor.js"></script>
+</body>
+</html>

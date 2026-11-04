@@ -1,0 +1,323 @@
+package app.vpn.core
+
+import java.io.File
+import java.util.Base64
+import kotlin.system.exitProcess
+
+private var failed = 0
+private var passed = 0
+
+private fun check(name: String, ok: Boolean, detail: () -> String = { "" }) {
+    if (ok) passed++ else { failed++; println("FAIL $name ${detail()}") }
+}
+
+private fun <T> eq(name: String, actual: T, expected: T) = check(name, actual == expected) { "\n  получено: $actual\n  ожидалось: $expected" }
+
+private fun b64(s: String) = Base64.getEncoder().encodeToString(s.toByteArray())
+
+/** Аргумент — путь к shared/fixtures. Запуск: ./gradlew :core:coreChecks */
+fun main(args: Array<String>) {
+    val fixtures = File(args.firstOrNull() ?: "../shared/fixtures")
+
+    val goldens = fixtures.listFiles { f -> f.name.endsWith(".input.json") }.orEmpty()
+    check("есть эталоны", goldens.size >= 2)
+    for (f in goldens) {
+        val input = Json.parse(f.readText()).asObj()
+        val expected = Json.parse(File(f.path.replace(".input.", ".expected.")).readText())
+        val built = XrayConfigBuilder.build(input["config"].asObj(), input["outbound"].asObj())
+        eq("эталон ${f.name}", Json.parse(Json.write(built)), expected)
+    }
+
+    val tricky = linkedMapOf("a" to "кавычка \" и \\ \n", "n" to 12L, "d" to 1.5, "l" to listOf(true, null))
+    eq("JSON туда и обратно", Json.parse(Json.write(tricky)), tricky as Any?)
+    eq("JSON unicode", Json.parse("\"\\u0416\""), "Ж" as Any?)
+    for (bad in listOf("{", "[1,", "{\"a\":}", "tru", "1 2", "\"x")) check("битый JSON $bad", runCatching { Json.parse(bad) }.isFailure)
+
+    val reality = "vless://11111111-1111-4111-8111-111111111111@a.example.com:443?type=tcp&security=reality&pbk=KEY&sid=ab&sni=x.com&fp=chrome&flow=xtls-rprx-vision&encryption=none#%D0%9D%D0%BB"
+    val n = SubscriptionParser.parseLink(reality)!!
+    eq("vless имя", n.name, "Нл")
+    eq("vless адрес", n.address to n.port, "a.example.com" to 443)
+    val s = n.outbound["streamSettings"].asObj()
+    eq("reality ключ", s["realitySettings"].asObj().str("publicKey"), "KEY")
+    eq("reality sid", s["realitySettings"].asObj().str("shortId"), "ab")
+    eq("vless flow", n.outbound["settings"].asObj()["vnext"].asList()[0].asObj()["users"].asList()[0].asObj().str("flow"), "xtls-rprx-vision")
+
+    val ws = SubscriptionParser.parseLink("vless://id@[2001:db8::1]:8443?type=ws&security=tls&path=%2Fp%3Fed%3D2048&host=h.example.com&sni=s.example.com&alpn=h2,http%2F1.1")!!
+    eq("ipv6", ws.address, "2001:db8::1")
+    val wss = ws.outbound["streamSettings"].asObj()
+    eq("ws path", wss["wsSettings"].asObj().str("path"), "/p?ed=2048")
+    eq("alpn", wss["tlsSettings"].asObj().strings("alpn"), listOf("h2", "http/1.1"))
+
+    val xh = SubscriptionParser.parseLink("vless://id@h.example.com:443?type=xhttp&security=tls&path=%2Fx&mode=auto&extra=%7B%22xmux%22%3A%7B%22maxConcurrency%22%3A16%7D%7D")!!
+    eq("xhttp extra", xh.outbound["streamSettings"].asObj()["xhttpSettings"].asObj()["extra"].asObj()["xmux"].asObj().long("maxConcurrency"), 16L)
+    val grpc = SubscriptionParser.parseLink("trojan://pass%40word@h.example.com:443?type=grpc&serviceName=svc&sni=h.example.com&mode=multi#T")!!
+    eq("trojan пароль", grpc.outbound["settings"].asObj()["servers"].asList()[0].asObj().str("password"), "pass@word")
+    eq("trojan по умолчанию TLS", grpc.outbound["streamSettings"].asObj().str("security"), "tls")
+    eq("grpc multi", grpc.outbound["streamSettings"].asObj()["grpcSettings"].asObj().bool("multiMode"), true)
+
+    val plus = SubscriptionParser.parseLink("trojan://a+b@h.example.com:443#x")!!
+    eq("плюс в пароле не становится пробелом", plus.outbound["settings"].asObj()["servers"].asList()[0].asObj().str("password"), "a+b")
+
+    val vm = SubscriptionParser.parseLink("vmess://" + b64("""{"v":"2","ps":"VM","add":"v.example.com","port":"443","id":"uuid","aid":"0","scy":"auto","net":"ws","type":"none","host":"h","path":"/w","tls":"tls","sni":"v.example.com"}"""))!!
+    eq("vmess", Triple(vm.name, vm.port, vm.outbound["streamSettings"].asObj()["wsSettings"].asObj().str("path")), Triple("VM", 443, "/w"))
+
+    val sip = SubscriptionParser.parseLink("ss://" + b64("aes-256-gcm:secret") + "@s.example.com:8388#SS")!!
+    eq("ss SIP002", sip.outbound["settings"].asObj()["servers"].asList()[0].asObj().str("password"), "secret")
+    val plainSs = SubscriptionParser.parseLink("ss://2022-blake3-aes-128-gcm:abc%2Fdef%3D%3D@s.example.com:8388#S")!!
+    eq("ss без base64", plainSs.outbound["settings"].asObj()["servers"].asList()[0].asObj().str("password"), "abc/def==")
+    val oldSs = SubscriptionParser.parseLink("ss://" + b64("aes-128-gcm:p@ss@o.example.com:443") + "#Old")!!
+    eq("ss старого вида", oldSs.address to oldSs.outbound["settings"].asObj()["servers"].asList()[0].asObj().str("password"), "o.example.com" to "p@ss")
+
+    for (bad in listOf("vless://@h:443", "vless://id@h", "vless://id@h:99999", "trojan://p@h:443?security=weird", "vless://id@h:443?type=kcp", "vless://id@h:443?security=reality", "ss://%%%", "http://x", "vmess://notjson", "ss://bad@h:1?plugin=obfs")) {
+        check("битая ссылка $bad", runCatching { SubscriptionParser.parseLink(bad) }.getOrNull() == null)
+    }
+
+    val list = "$reality\nunknown://x\n\n# комментарий\ntrojan://p@h.example.com:443#T"
+    val fromBase64 = SubscriptionParser.parse(b64(list))
+    eq("base64-подписка", fromBase64.nodes.size to fromBase64.skipped, 2 to 1)
+    eq("url-safe base64", SubscriptionParser.parse(b64(list).replace('+', '-').replace('/', '_').trimEnd('=')).nodes.size, 2)
+    eq("обычный список", SubscriptionParser.parse(list).nodes.size, 2)
+    eq("пустая подписка", SubscriptionParser.parse("  ").nodes.size, 0)
+    eq("одинаковые узлы получают разные id", SubscriptionParser.parse("$reality\n$reality").nodes.map { it.id }.toSet().size, 2)
+
+    val profile = """[{"remarks":"NL","outbounds":[{"tag":"direct","protocol":"freedom"},{"tag":"proxy","protocol":"vless","settings":{"vnext":[{"address":"j.example.com","port":443,"users":[{"id":"u"}]}]},"streamSettings":{"network":"tcp"}}]},
+      {"remarks":"SS","outbounds":[{"protocol":"shadowsocks","settings":{"servers":[{"address":"s.example.com","port":1,"method":"m","password":"p"}]}}]},
+      {"remarks":"нет прокси","outbounds":[{"protocol":"freedom"}]},
+      {"remarks":"цепочка","outbounds":[{"tag":"proxy","protocol":"vless","settings":{"vnext":[{"address":"c.example.com","port":443}]},"streamSettings":{"sockopt":{"dialerProxy":"next"}}}]}]"""
+    val j = SubscriptionParser.parse(profile)
+    eq("JSON-профили", j.nodes.map { it.name } to j.skipped, listOf("NL", "SS") to 2)
+
+    val meta = SubscriptionParser.parseMeta(mapOf(
+        "subscription-userinfo" to "upload=10; download=20; total=100; expire=1700000000",
+        "profile-title" to "base64:" + b64("Мой VPN"),
+        "profile-update-interval" to "12",
+        "announce" to "plain",
+    ))
+    eq("заголовки", listOf(meta.uploadBytes, meta.downloadBytes, meta.totalBytes, meta.expireEpochSeconds), listOf(10L, 20L, 100L, 1700000000L))
+    eq("заголовок title", meta.title, "Мой VPN")
+    eq("заголовок interval", meta.updateIntervalHours, 12)
+
+    val rc = RemoteConfig.parse(File(fixtures.parentFile, "default-config.json").readText())
+    eq("конфиг редактора", rc.appName to rc.color("primary"), "My VPN" to "#2F7BFF")
+    eq("пустой конфиг даёт значения по умолчанию", RemoteConfig.parse("{}").text("connect"), "Подключить")
+
+    val settings = ExpirySettings(listOf(7, 3, 1), true)
+    val day = 86_400L
+    val w = ExpiryWatch("s1", "Базовый", 100 * day)
+    eq("срок ещё далеко", ExpiryPlanner.plan(w, 100 * day - 8 * day, settings, emptySet()), null)
+    val at7 = ExpiryPlanner.plan(w, 100 * day - 7 * day, settings, emptySet())!!
+    eq("порог 7 дней", at7.daysLeft to at7.expired, 7 to false)
+    eq("порог не повторяется", ExpiryPlanner.plan(w, 100 * day - 6 * day, settings, at7.keys), null)
+    val at2 = ExpiryPlanner.plan(w, 100 * day - 2 * day, settings, at7.keys)!!
+    eq("следующий порог срабатывает", at2.daysLeft, 2)
+    val jump = ExpiryPlanner.plan(w, 100 * day - day / 2, settings, emptySet())!!
+    eq("перепрыгнутые пороги закрываются разом", jump.keys.size, 3)
+    eq("после последнего порога тишина", ExpiryPlanner.plan(w, 100 * day - day / 4, settings, jump.keys), null)
+    eq("неполный день считается целым", ExpiryPlanner.daysLeft(day + 3600, 0), 2)
+    val ended = ExpiryPlanner.plan(w, 100 * day + 60, settings, jump.keys)!!
+    eq("истечение сообщается", ended.expired, true)
+    eq("истечение один раз", ExpiryPlanner.plan(w, 100 * day + 120, settings, ended.keys), null)
+    eq("старое истечение не беспокоит", ExpiryPlanner.plan(w, 120 * day, settings, emptySet()), null)
+    eq("истечение можно отключить", ExpiryPlanner.plan(w, 100 * day + 60, settings.copy(notifyExpired = false), emptySet()), null)
+    val renewed = w.copy(endEpochSeconds = 130 * day)
+    check("после продления пороги снова работают", ExpiryPlanner.plan(renewed, 130 * day - 3 * day, settings, jump.keys + ended.keys) != null)
+    eq("подстановка текста", ExpiryPlanner.render("{name}: {days}", at7), "Базовый: 7")
+    eq("дата с Z", parseIsoEpochSeconds("2026-01-01T00:00:00.000Z"), 1767225600L)
+    eq("дата без зоны", parseIsoEpochSeconds("2026-01-01T00:00:00"), 1767225600L)
+    eq("неверная дата", parseIsoEpochSeconds("завтра"), null)
+
+    val pingNodes = listOf("a", "b", "c").map { ServerNode(it, it, "vless", "h", 1, emptyMap()) }
+    val pings = mapOf("a" to 90L, "b" to null, "c" to 20L)
+    eq("сортировка по пингу", ServerPing.sorted(pingNodes, pings).map { it.id }, listOf("c", "a", "b"))
+    eq("самый быстрый", ServerPing.fastest(pingNodes, pings)?.id, "c")
+    eq("нет ответов", ServerPing.fastest(pingNodes, mapOf("a" to null)), null)
+
+    val bedSubs = BedolagaMapper.subscriptions(Json.parse("""{"subscriptions":[{"id":5,"status":"active","tariff_id":2,"tariff_name":"Про","traffic_limit_gb":100,"traffic_used_gb":1.5,"device_limit":3,"end_date":"2026-01-01T00:00:00","subscription_url":"https://s/x","is_trial":false}],"multi_tariff_enabled":false}"""))
+    eq("Bedolaga подписка", bedSubs[0].id to bedSubs[0].tariffId, "5" to "2")
+    val bedOpt = BedolagaMapper.purchaseOptions(Json.parse("""{"sales_mode":"tariffs","tariffs":[{"id":2,"name":"Про","traffic_limit_label":"100 ГБ","device_limit":3,"is_available":true,"periods":[{"days":30,"label":"1 мес","price_label":"100 ₽"}]},{"id":3,"name":"Нет","is_available":false}]}"""))
+    eq("Bedolaga тарифы", bedOpt.tariffs.map { it.name } to bedOpt.supported, listOf("Про") to true)
+    eq("Bedolaga другой режим продаж", BedolagaMapper.purchaseOptions(Json.parse("""{"sales_mode":"classic"}""")).supported, false)
+    eq("Bedolaga баланс", BedolagaMapper.balance(Json.parse("""{"balance_kopeks":12345}""")).label, "123,45 ₽")
+
+    val snSubs = StealthnetMapper.subscriptions(Json.parse("""{"items":[
+      {"type":"root","id":"c1","subscription":{"response":{"status":"ACTIVE","expireAt":"2026-01-01T00:00:00.000Z","subscriptionUrl":"https://p/api/sub/abc","trafficLimitBytes":1073741824,"hwidDeviceLimit":2,"userTraffic":{"usedTrafficBytes":536870912}}},"tariffDisplayName":"Старт","customName":null,"tariffId":"t1","trialId":null,"isBanned":false},
+      {"type":"secondary","id":"c2","subscription":{"status":"EXPIRED","usedTrafficBytes":1073741824},"tariffDisplayName":"Триал","customName":"Рабочая","tariffId":null,"trialId":"tr","isBanned":false},
+      {"type":"secondary","id":"c3","subscription":null,"tariffDisplayName":"Тариф не выбран","isBanned":true}]}"""))
+    eq("STEALTHNET данные в response", Triple(snSubs[0].isUsable, snSubs[0].trafficLimitGb, snSubs[0].trafficUsedGb), Triple(true, 1.0, 0.5))
+    eq("STEALTHNET ссылка и лимит", snSubs[0].subscriptionUrl to snSubs[0].deviceLimit, "https://p/api/sub/abc" to 2)
+    eq("STEALTHNET своё имя и доп. подписка", Triple(snSubs[1].tariffName, snSubs[1].isSecondary, snSubs[1].isTrial), Triple("Рабочая", true, true))
+    eq("STEALTHNET трафик без userTraffic", snSubs[1].trafficUsedGb, 1.0)
+    eq("STEALTHNET блокировка", snSubs[2].status to snSubs[2].isUsable, "banned" to false)
+    val snTariffs = StealthnetMapper.tariffs(Json.parse("""{"items":[{"id":"cat","tariffs":[
+      {"id":"t1","name":"Опции","durationDays":30,"price":100,"currency":"rub","trafficLimitBytes":null,"deviceLimit":null,"includedDevices":2,"priceOptions":[{"id":"o1","durationDays":90,"price":250,"sortOrder":0}]},
+      {"id":"t2","name":"Простой","durationDays":30,"price":5.5,"currency":"usd","trafficLimitBytes":107374182400,"deviceLimit":3,"priceOptions":[]}]}]}""")).tariffs
+    eq("STEALTHNET вариант цены", snTariffs[0].periods[0].optionId to snTariffs[0].periods[0].priceLabel, "o1" to "250,00 ₽")
+    eq("STEALTHNET без лимита", snTariffs[0].trafficLabel to snTariffs[0].deviceLimit, "Без лимита трафика" to 2)
+    eq("STEALTHNET цена без вариантов", snTariffs[1].periods[0].priceLabel to snTariffs[1].periods[0].optionId, "5,50 $" to null)
+    val snConfig = Json.parse("""{"plategaMethods":[{"id":3,"label":"СБП"}],"yookassaEnabled":true,"trialEnabled":true,"trialDays":3}""")
+    eq("STEALTHNET оплата в рублях", StealthnetMapper.paymentMethods(snConfig, "rub").map { it.id }, listOf("platega:3", "yookassa"))
+    eq("STEALTHNET ЮKassa только в рублях", StealthnetMapper.paymentMethods(snConfig, "usd").map { it.id }, listOf("platega:3"))
+    eq("STEALTHNET пробный тариф", StealthnetMapper.trial(Json.parse("""{"items":[{"id":"x","durationDays":5,"price":0}]}"""), snConfig, null), TrialInfo(true, 5, false, "x"))
+    eq("STEALTHNET старый пробный период", StealthnetMapper.trial(Json.parse("""{"items":[]}"""), snConfig, Json.parse("""{"trialUsed":false}""")), TrialInfo(true, 3, false))
+    eq("STEALTHNET пробный уже использован", StealthnetMapper.trial(null, snConfig, Json.parse("""{"trialUsed":true}""")).available, false)
+    eq("конфиг: бот и уведомления", RemoteConfig.parse("""{"api":{"botType":"stealthnet"},"notifications":{"daysBefore":[2]}}""").let { it.botType to it.expirySettings.daysBefore }, "stealthnet" to listOf(2))
+
+    val bedTickets = SupportMapper.bedolagaList(Json.parse("""{"items":[{"id":7,"title":"Нет связи","status":"answered","updated_at":"2026-01-01T00:00:00"}],"total":1}"""))
+    eq("Bedolaga список обращений", bedTickets[0].id to bedTickets[0].title, "7" to "Нет связи")
+    val bedDetail = SupportMapper.bedolagaDetail(Json.parse("""{"id":7,"title":"Т","status":"open","is_reply_blocked":false,"messages":[{"id":1,"message_text":"Привет","is_from_admin":false,"has_media":false},{"id":2,"message_text":"","is_from_admin":true,"has_media":true}]}"""))
+    eq("Bedolaga переписка", bedDetail.messages.map { it.fromSupport to it.hasAttachment }, listOf(false to false, true to true))
+    eq("Bedolaga можно ответить", bedDetail.canReply, true)
+    eq("Bedolaga закрытое обращение", SupportMapper.bedolagaDetail(Json.parse("""{"id":1,"status":"closed","messages":[]}""")).canReply, false)
+    eq("Bedolaga блокировка ответов", SupportMapper.bedolagaDetail(Json.parse("""{"id":1,"status":"open","is_reply_blocked":true,"messages":[]}""")).canReply, false)
+    val snDetail = SupportMapper.stealthnetDetail(Json.parse("""{"id":"t1","subject":"Тема","status":"closed","messages":[{"id":"m1","authorType":"client","content":"А","attachments":[]},{"id":"m2","authorType":"support","content":"Б","attachments":[{"url":"x"}]}]}"""))
+    eq("STEALTHNET переписка", snDetail.messages.map { it.fromSupport to it.hasAttachment }, listOf(false to false, true to true))
+    eq("STEALTHNET ответ открывает обращение", snDetail.canReply to snDetail.ticket.isClosed, true to true)
+    eq("STEALTHNET список обращений", SupportMapper.stealthnetList(Json.parse("""{"items":[{"id":"t1","subject":"Тема","status":"open"}]}"""))[0].title, "Тема")
+    eq("поддержка включена по умолчанию", RemoteConfig.parse("{}").supportTickets, true)
+
+    val sha = "a".repeat(64)
+    val up = AppUpdate.parse(Json.parse("""{"versionCode":5,"versionName":"1.0.5","coreVersion":"v26.1","sha256":"$sha","size":100,"url":"/apk/$sha.apk","mandatory":true,"notes":"Ядро"}"""))!!
+    eq("обновление", Triple(up.versionCode, up.mandatory, up.coreVersion), Triple(5L, true, "v26.1"))
+    eq("новее текущей", up.isNewerThan(4) to up.isNewerThan(5), true to false)
+    eq("обновление с чужим адресом отклоняется", AppUpdate.parse(Json.parse("""{"versionCode":5,"sha256":"$sha","url":"https://evil.example/a.apk"}""")), null)
+    eq("обновление без контрольной суммы отклоняется", AppUpdate.parse(Json.parse("""{"versionCode":5,"sha256":"x","url":"/apk/x.apk"}""")), null)
+    eq("пустой ответ обновления", AppUpdate.parse(null), null)
+
+    val desktopCfg = Json.parse(File(fixtures.parentFile, "default-config.json").readText()).asObj()
+    val desktopOut = mapOf("protocol" to "vless", "settings" to mapOf("vnext" to emptyList<Any?>()))
+    val proxyCfg = DesktopXrayConfig.forProxy(desktopCfg, desktopOut, 2080, 2081)["inbounds"].asList().map { it.asObj() }
+    eq("Windows прокси: входы", proxyCfg.map { it.str("protocol") to it.long("port") }, listOf("http" to 2080L, "socks" to 2081L))
+    eq("Windows прокси: теги входов не повторяются", proxyCfg.map { it.str("tag") }.toSet().size, 2)
+    check("Windows прокси только локально", proxyCfg.all { it.str("listen") == "127.0.0.1" })
+    val tunCfg = DesktopXrayConfig.forTun(desktopCfg, desktopOut)
+    val tunSettings = tunCfg["inbounds"].asList().first().asObj()["settings"].asObj()
+    eq("Windows TUN: маршруты", tunSettings.strings("autoSystemRoutingTable"), listOf("0.0.0.0/0", "::/0"))
+    eq("Windows TUN: DNS", tunSettings.strings("dns"), listOf("1.1.1.1", "8.8.8.8"))
+    eq("Windows TUN: правило DNS сохранено", tunCfg["routing"].asObj()["rules"].asList().first().asObj().strings("inboundTag"), listOf("tun"))
+
+    eq("пробелы в адресе кабинета убираются", RemoteConfig.parse("""{"api":{"cabinetBaseUrl":"  https://p.example/api/ "}}""").cabinetBaseUrl, "https://p.example/api")
+
+    val posts = AdminPost.parseList(Json.parse("""{"items":[{"id":3,"title":"Нов","text":"Т","url":"https://a.example","notify":true,"news":true,"createdAt":"2026-02-01T00:00:00Z"},{"id":2,"title":"Тихо","text":"Т","url":"javascript:x","notify":false,"news":true,"createdAt":"2026-01-01T00:00:00Z"},{"id":1,"title":"Пуш","text":"Т","notify":true,"news":false}]}"""))
+    eq("опасная ссылка поста убирается", posts[1].url, "")
+    eq("первый запуск без потока уведомлений", AdminPost.unseen(posts, null), emptyList<AdminPost>())
+    eq("только новые уведомления", AdminPost.unseen(posts, 1).map { it.id }, listOf(3L))
+    eq("уведомления по порядку", AdminPost.unseen(posts, 0).map { it.id }, listOf(1L, 3L))
+    eq("HTML новостей", NewsMapper.plainText("<p>Раз &amp; два</p><p>Три<br>четыре</p>"), "Раз & два\nТри\nчетыре")
+    val botNews = NewsMapper.bedolagaList(Json.parse("""{"items":[{"id":9,"title":"Бот","slug":"b","excerpt":"<b>Кратко</b>","published_at":"2026-03-01T00:00:00Z"}]}"""))
+    eq("новости бота", botNews[0].summary to botNews[0].slug, "Кратко" to "b")
+    val noTrialLeft = StealthnetMapper.trial(Json.parse("""{"items":[],"hasAnyEnabled":true}"""), Json.parse("""{"trialEnabled":true,"trialDays":3}"""), Json.parse("""{"trialUsed":false}"""))
+    eq("пробный период уже использован", noTrialLeft.available, false)
+    val oldTrial = StealthnetMapper.trial(Json.parse("""{"items":[],"hasAnyEnabled":false}"""), Json.parse("""{"trialEnabled":true,"trialDays":3}"""), Json.parse("""{"trialUsed":false}"""))
+    eq("пробный период по старой настройке", oldTrial.available to oldTrial.days, true to 3)
+    val msiSha = "a".repeat(64)
+    eq("обновление Windows", AppUpdate.parse(Json.parse("""{"versionCode":5,"sha256":"$msiSha","url":"/apk/$msiSha.msi"}"""))?.url, "/apk/$msiSha.msi")
+    eq("обновление с чужого адреса", AppUpdate.parse(Json.parse("""{"versionCode":5,"sha256":"$msiSha","url":"https://evil.example/x.msi"}""")), null)
+    eq("скорость: мало", SpeedFormat.label(5_000), "40 Кбит/с")
+    eq("скорость: много", SpeedFormat.label(1_550_000), "12,4 Мбит/с")
+    eq("скорость: очень много", SpeedFormat.label(50_000_000), "400 Мбит/с")
+    eq("пульс без трафика", SpeedFormat.level(Speed(0, 0)), 0f)
+    eq("пульс растёт со скоростью", SpeedFormat.level(Speed(100_000, 0)) < SpeedFormat.level(Speed(5_000_000, 0)), true)
+    val sampler = SpeedSampler()
+    eq("первый замер", sampler.add(1000, 1000, 1000), Speed(0, 0))
+    eq("второй замер", sampler.add(3000, 1000, 2000).down > 1000, true)
+    eq("сброс счётчиков не даёт отрицательной скорости", sampler.add(10, 10, 3000).down >= 0, true)
+    eq("счётчики ядра без служебных выходов", XrayMetrics.totals(Json.parse("""{"stats":{"outbound":{"proxy":{"downlink":300,"uplink":20},"direct":{"downlink":99,"uplink":9}}}}""")), 300L to 20L)
+    eq("нет счётчиков", XrayMetrics.totals(Json.parse("""{"cmdline":[]}""")), null)
+    val metered = DesktopXrayConfig.withMetrics(mapOf("policy" to mapOf("levels" to emptyMap<String, Any?>())), 47000)
+    eq("ядро отдаёт счётчики только локально", metered["metrics"].asObj().str("listen"), "127.0.0.1:47000")
+    eq("настройки ядра сохранены", metered["policy"].asObj().containsKey("levels"), true)
+    val noPing = RemoteConfig.parse("""{"version":1}""")
+    eq("пинг по умолчанию GET", noPing.pingMethod to noPing.pingUrl, "get" to "https://www.gstatic.com/generate_204")
+    val tcpPing = RemoteConfig.parse("""{"version":1,"ping":{"method":"tcp","url":"ftp://x"}}""")
+    eq("пинг из настроек, плохой адрес отброшен", tcpPing.pingMethod to tcpPing.pingUrl, "tcp" to "https://www.gstatic.com/generate_204")
+    val delayCfg = PingConfig.forDelay(desktopCfg, desktopOut)
+    eq("замер идёт через проверяемый сервер", delayCfg["outbounds"].asList().first().asObj().str("protocol"), "vless")
+    eq("в замере нет правил приложения", delayCfg.containsKey("routing"), false)
+    eq("ключ-ссылка", SubscriptionKey.normalize("  https://sub.example/api/sub/abc123 "), "https://sub.example/api/sub/abc123")
+    eq("ключ-код", SubscriptionKey.normalize("abc123XYZ"), "https://subscription.invalid/sub/abc123XYZ")
+    eq("не ключ", SubscriptionKey.normalize("vless://uuid@host:443") to SubscriptionKey.normalize("мой ключ"), null to null)
+    eq("вход по ключу у STEALTHNET", RemoteConfig.parse("""{"version":1,"api":{"botType":"stealthnet"}}""").keyLogin, true)
+    eq("вход по ключу выключен", RemoteConfig.parse("""{"version":1,"api":{"botType":"stealthnet"},"login":{"subscriptionKey":false}}""").keyLogin, false)
+    eq("у Bedolaga входа по ключу нет", RemoteConfig.parse("""{"version":1,"api":{"botType":"bedolaga"}}""").keyLogin, false)
+    val bypassed = DesktopXrayConfig.withBypass(DesktopXrayConfig.forTun(desktopCfg, desktopOut), listOf("Telegram", "chrome"))
+    val firstRule = bypassed["routing"].asObj()["rules"].asList().first().asObj()
+    eq("исключения идут первым правилом", firstRule["process"] to firstRule.str("outboundTag"), listOf("Telegram", "chrome") to "direct")
+    eq("без исключений настройки не меняются", DesktopXrayConfig.withBypass(mapOf("a" to 1L), emptyList()), mapOf("a" to 1L))
+    val hardened = XrayHardening.apply(mapOf(
+        "log" to mapOf("loglevel" to "warning", "access" to "C:/visits.log"),
+        "outbounds" to listOf(
+            mapOf("protocol" to "vless", "streamSettings" to mapOf("security" to "tls", "tlsSettings" to mapOf("allowInsecure" to true))),
+            mapOf("protocol" to "freedom"),
+        ),
+    ))
+    eq("журнал посещений выключен", hardened["log"].asObj().str("access"), "none")
+    val hardenedTls = hardened["outbounds"].asList().first().asObj()["streamSettings"].asObj()["tlsSettings"].asObj()
+    eq("чужие сертификаты не принимаются", hardenedTls.bool("allowInsecure"), false)
+    eq("отпечаток браузера по умолчанию", hardenedTls.str("fingerprint"), "chrome")
+    eq("автопроверка серверов выключена", RemoteConfig.parse("""{"version":1}""").pingAuto, false)
+    eq("без выбора все через VPN", AppRouting.resolve("all", emptyList(), emptyList()), "all" to emptyList<String>())
+    eq("выбор клиента исключает приложение", AppRouting.resolve("all", listOf("x"), listOf("a")), "exclude" to listOf("a"))
+    eq("исключения редактора и клиента вместе", AppRouting.resolve("exclude", listOf("a", "b"), listOf("b", "c")), "exclude" to listOf("a", "b", "c"))
+    eq("выбор клиента важнее списка редактора", AppRouting.resolve("include", listOf("a", "b"), listOf("a")), "include" to listOf("b"))
+    val panelNews = NewsMapper.stealthnetList(Json.parse("""{"items":[{"id":"n1","title":"Панель","slug":"p","excerpt":"Кратко","publishedAt":"2026-04-01T00:00:00Z"}],"total":1}"""))
+    eq("новости панели", Triple(panelNews[0].id, panelNews[0].slug, panelNews[0].date), Triple("bot-n1", "p", "2026-04-01T00:00:00Z"))
+    eq("текст новости панели", NewsMapper.stealthnetBody(Json.parse("""{"content":"Строка"}""")), "Строка")
+    eq("новости по дате, только разрешённые", NewsMapper.merge(posts, botNews).map { it.title }, listOf("Бот", "Нов", "Тихо"))
+    eq("настройки фона", RemoteConfig.parse("""{"brand":{"backgroundUrl":"/media/a.png","backgroundDim":200},"login":{"registration":false}}""").let { Triple(it.backgroundUrl, it.backgroundDim, it.registrationEnabled) }, Triple("/media/a.png", 90, false))
+
+    val jsonSub = SubscriptionParser.parse("""[{"remarks":"NL","dns":{"servers":["https://dns.example/q"]},"routing":{"domainStrategy":"IPOnDemand","rules":[
+      {"type":"field","domain":["geosite:category-ru"],"outboundTag":"direct"},
+      {"type":"field","ip":["geoip:ru"],"outboundTag":"out-1"},
+      {"type":"field","domain":["ads.example"],"outboundTag":"sink"},
+      {"type":"field","inboundTag":["api"],"outboundTag":"direct"},
+      {"type":"field","domain":["x.example"],"balancerTag":"b","outboundTag":"direct"},
+      {"type":"field","domain":["y.example"],"outboundTag":"missing"}]},
+      "outbounds":[{"tag":"out-1","protocol":"vless","settings":{"vnext":[{"address":"j.example.com","port":443,"users":[{"id":"u"}]}]}},{"tag":"direct","protocol":"freedom"},{"tag":"sink","protocol":"blackhole"}]}]""").nodes[0]
+    val subCfg = Json.parse(File(fixtures.parentFile, "default-config.json").readText()).asObj()
+    val fromSub = XrayConfigBuilder.build(subCfg, jsonSub.outbound, jsonSub.profile)
+    val subRules = fromSub["routing"].asObj()["rules"].asList().map { it.asObj() }
+    eq("правила из подписки", subRules.map { it.str("outboundTag") }, listOf("dns-out", "direct", "out-1", "sink", "direct"))
+    eq("стратегия из подписки", fromSub["routing"].asObj().str("domainStrategy"), "IPOnDemand")
+    eq("DNS из подписки", fromSub["dns"].asObj().strings("servers"), listOf("https://dns.example/q"))
+    check("выход block из профиля добавлен", fromSub["outbounds"].asList().any { it.asObj().str("tag") == "sink" })
+    val editorSource = subCfg + ("routing" to (subCfg["routing"].asObj() + ("source" to "editor")))
+    eq("можно оставить правила редактора", XrayConfigBuilder.build(editorSource, jsonSub.outbound, jsonSub.profile)["routing"].asObj()["rules"].asList().last().asObj().strings("ip"), listOf("geoip:private"))
+    eq("без правил в подписке работают правила редактора", XrayConfigBuilder.build(subCfg, jsonSub.outbound, mapOf("routing" to mapOf("rules" to emptyList<Any?>())))["routing"].asObj()["rules"].asList().last().asObj().strings("ip"), listOf("geoip:private"))
+    eq("Windows TUN берёт правила подписки", DesktopXrayConfig.forTun(subCfg, jsonSub.outbound, jsonSub.profile)["routing"].asObj()["rules"].asList().size, 5)
+    eq("User-Agent из редактора", RemoteConfig.parse("""{"subscription":{"userAgent":" Happ/3 "}}""").subscriptionUserAgent, "Happ/3")
+
+    val group = SubscriptionParser.parse("""[{"remarks":"Авто","observatory":{"subjectSelector":["node-"]},"routing":{"balancers":[{"tag":"auto","selector":["node-"],"strategy":{"type":"leastPing"}}],"rules":[
+      {"type":"field","domain":["geosite:category-ru"],"outboundTag":"direct"},
+      {"type":"field","network":"tcp,udp","balancerTag":"auto"},
+      {"type":"field","domain":["z.example"],"balancerTag":"missing"}]},
+      "outbounds":[{"tag":"node-1","protocol":"vless","settings":{"vnext":[{"address":"a.example.com","port":443,"users":[{"id":"u"}]}]}},
+      {"tag":"node-2","protocol":"hysteria","settings":{"version":2,"address":"b.example.com","port":443}},
+      {"tag":"direct","protocol":"freedom"}]},
+      {"remarks":"Hy","outbounds":[{"tag":"proxy","protocol":"hysteria","settings":{"version":2,"address":"h.example.com","port":8443}}]},
+      {"remarks":"Цепочка","outbounds":[{"tag":"proxy","protocol":"vless","settings":{"vnext":[{"address":"c.example.com","port":443}]},"streamSettings":{"sockopt":{"dialerProxy":"hop"}}},{"tag":"hop","protocol":"vless","settings":{"vnext":[{"address":"d.example.com","port":443}]}}]}]""")
+    eq("профили с hysteria и цепочкой", group.nodes.map { it.name } to group.skipped, listOf("Авто", "Hy", "Цепочка") to 0)
+    eq("адрес hysteria", group.nodes[1].address to group.nodes[1].port, "h.example.com" to 8443)
+    val auto = XrayConfigBuilder.build(subCfg, group.nodes[0].outbound, group.nodes[0].profile)
+    eq("все серверы профиля в конфиге", auto["outbounds"].asList().map { it.asObj().str("tag") }.filter { it.startsWith("node-") }, listOf("node-1", "node-2"))
+    eq("главный сервер первым, тег сохранён", auto["outbounds"].asList().first().asObj().str("tag"), "node-1")
+    eq("балансировщик сохранён", auto["routing"].asObj()["balancers"].asList().first().asObj().str("tag"), "auto")
+    eq("правило балансировщика сохранено", auto["routing"].asObj()["rules"].asList().map { it.asObj().str("balancerTag") }, listOf("", "", "auto"))
+    check("наблюдение за серверами сохранено", auto.containsKey("observatory"))
+    val chain = XrayConfigBuilder.build(subCfg, group.nodes[2].outbound, group.nodes[2].profile!! + ("routing" to mapOf("rules" to listOf(mapOf("type" to "field", "network" to "tcp", "outboundTag" to "proxy")))))
+    check("промежуточный сервер цепочки в конфиге", chain["outbounds"].asList().any { it.asObj().str("tag") == "hop" })
+
+    eq("Bedolaga устройства", DeviceMapper.bedolaga(Json.parse("""{"devices":[{"hwid":"h1","platform":"Android","device_model":"Pixel","local_name":"Мой"},{"hwid":"h2","platform":"Windows","device_model":""}]}""")).map { it.name }, listOf("Мой", "Устройство"))
+    eq("Bedolaga цена устройства", DeviceMapper.bedolagaOffer(2, Json.parse("""{"available":true,"total_price_label":"100 ₽"}""")), DeviceOffer("2", 2, "100 ₽"))
+    eq("Bedolaga покупка недоступна", DeviceMapper.bedolagaOffer(2, Json.parse("""{"available":false}""")), null)
+    eq("STEALTHNET устройства в response", DeviceMapper.stealthnet(Json.parse("""{"response":{"devices":[{"hwid":"a","deviceModel":"PC","platform":"Windows"}]}}""")).map { it.hwid to it.name }, listOf("a" to "PC"))
+    eq("STEALTHNET устройства напрямую", DeviceMapper.stealthnet(Json.parse("""{"total":1,"devices":[{"hwid":"b"}]}"""))[0].name, "Устройство")
+    eq("STEALTHNET предложения", DeviceMapper.stealthnetOffers(Json.parse("""{"sellOptions":[{"kind":"traffic","id":"t"},{"kind":"devices","id":"d1","deviceCount":2,"price":150,"currency":"rub"}]}""")), listOf(DeviceOffer("d1", 2, "от 150,00 ₽")))
+    eq("раздел О проекте", RemoteConfig.parse("""{"about":{"siteUrl":"https://a.example","offerText":"Т"}}""").let { it.aboutSiteUrl to it.offerText }, "https://a.example" to "Т")
+
+    val snLegal = LegalDocs.stealthnet(Json.parse("""{"publicAppUrl":"https://a.example","agreementLink":"https://a.example/p","offerLink":"javascript:x","supportLink":"tg://resolve?domain=a"}"""))
+    eq("документы STEALTHNET", listOf(snLegal.siteUrl, snLegal.privacyUrl, snLegal.offerUrl, snLegal.supportUrl), listOf("https://a.example", "https://a.example/p", "", "tg://resolve?domain=a"))
+    eq("документы Bedolaga", LegalDocs.bedolaga(Json.parse("""{"content":"<p>Политика</p>"}"""), Json.parse("""{"content":"Оферта"}""")).let { it.privacyText to it.offerText }, "Политика" to "Оферта")
+
+    println("Пройдено: $passed, ошибок: $failed")
+    if (failed > 0) exitProcess(1)
+}
