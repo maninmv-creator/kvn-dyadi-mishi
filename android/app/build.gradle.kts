@@ -62,6 +62,7 @@ val copyDefaultConfig by tasks.registering(Copy::class) {
 tasks.named("preBuild") { dependsOn(copyDefaultConfig) }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":core"))
     implementation(files("libs/libv2ray.aar"))
 
