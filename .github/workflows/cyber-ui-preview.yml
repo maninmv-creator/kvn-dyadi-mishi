@@ -29,7 +29,7 @@ jobs:
         run: bash scripts/build-core.sh
       - name: Compile Android preview APK
         working-directory: android
-        run: bash ./gradlew --no-daemon --stacktrace :core:coreChecks :app:assembleDebug -PVERSION_CODE=900001 -PVERSION_NAME=1.0.900001
+        run: bash ./gradlew --no-daemon --stacktrace :core:coreChecks :app:assembleDebug -PVERSION_CODE=900001 -PVERSION_NAME=1.0.99
       - uses: actions/upload-artifact@v4
         with:
           name: cyber-ui-android-debug-apk
@@ -57,7 +57,7 @@ jobs:
       - name: Compile and package Windows preview MSI
         working-directory: android
         shell: bash
-        run: bash ./gradlew --no-daemon --stacktrace -PwithDesktop=true :core:coreChecks :desktop:packageMsi -PVERSION_CODE=900001 -PVERSION_NAME=1.0.900001
+        run: bash ./gradlew --no-daemon --stacktrace -PwithDesktop=true :core:coreChecks :desktop:packageMsi -PVERSION_CODE=900001 -PVERSION_NAME=1.0.99
       - uses: actions/upload-artifact@v4
         with:
           name: cyber-ui-windows-msi
