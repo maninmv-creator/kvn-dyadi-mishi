@@ -1,0 +1,67 @@
+name: windows-rebuild
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Номер существующей Android-сборки
+        required: true
+      version_name:
+        description: Версия существующей Android-сборки
+        required: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - name: Скачать ядро и базы
+        shell: pwsh
+        run: |
+          $target = 'android/desktop/resources/windows'
+          Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip' -OutFile "$env:RUNNER_TEMP/xray.zip"
+          Expand-Archive "$env:RUNNER_TEMP/xray.zip" -DestinationPath "$env:RUNNER_TEMP/xray"
+          Copy-Item "$env:RUNNER_TEMP/xray/xray.exe" $target
+          Copy-Item "$env:RUNNER_TEMP/xray/wintun.dll" $target
+          foreach ($name in 'geoip.dat','geosite.dat') {
+            Invoke-WebRequest "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$name" -OutFile "$target/$name"
+          }
+      - name: Собрать установщик
+        shell: bash
+        working-directory: android
+        env:
+          RELEASE_CODE: ${{ inputs.version_code }}
+          RELEASE_NAME: ${{ inputs.version_name }}
+          CONFIG_URL_INPUT: ${{ vars.CONFIG_URL }}
+          APP_NAME_VAR: ${{ vars.APP_NAME }}
+        run: |
+          [[ "$RELEASE_CODE" =~ ^[0-9]+$ ]] || exit 1
+          [[ "$RELEASE_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          ARGS=(-PwithDesktop=true "-PVERSION_CODE=$RELEASE_CODE" "-PVERSION_NAME=$RELEASE_NAME")
+          if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
+          if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
+          bash ./gradlew --no-daemon :desktop:packageMsi "${ARGS[@]}"
+      - name: Показать журнал упаковки при ошибке
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem android/desktop/build/compose/logs -Recurse -Filter *.txt -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host $_.FullName
+            Get-Content -LiteralPath $_.FullName
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: android/desktop/build/compose/binaries/main/msi/*.msi
+      - name: Отправить MSI в админку
+        shell: bash
+        env:
+          RELEASE_CODE: ${{ inputs.version_code }}
+          EDITOR_URL: ${{ vars.EDITOR_URL }}
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          MSI=$(find android/desktop/build/compose/binaries/main/msi -name '*.msi' -print -quit)
+          test -n "$MSI"
+          curl --fail-with-body --retry 2 -T "$MSI" -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            "$EDITOR_URL/admin/api/releases/windows?versionCode=$RELEASE_CODE"
