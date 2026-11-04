@@ -133,6 +133,8 @@ private class CyberScene {
     var charge = 0f
     var time = 0f
     var glint = 0f
+    var activation = 0f
+    private var wasOn = false
     private var boltTimer = 0f
     private var sparkTimer = 0f
     private var arcTimer = 0f
@@ -196,6 +198,9 @@ private class CyberScene {
 
     fun update(dt: Float, on: Boolean) {
         time += dt
+        if (on && !wasOn) activation = 1.8f
+        wasOn = on
+        activation = max(0f, activation - dt)
         charge += ((if (on) 1f else 0f) - charge) * min(1f, dt * 2.6f)
         glint = max(0f, glint - dt * 1.5f)
         for (edge in edges) edge.heat = max(0f, edge.heat - dt * 1.6f)
@@ -289,6 +294,8 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
         val middle = Offset(cx, cy)
         val charge = scene.charge
         val t = scene.time
+        val electric = Color(0xFF42FF91)
+        val circuit = androidx.compose.ui.graphics.lerp(Color(0xFF3DBFE6), electric, charge)
         drawRect(Color(0xFF02050B))
         drawCircle(
             Brush.radialGradient(
@@ -314,7 +321,7 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             val wave = 0.5f + 0.5f * sin(t * 0.55f + edge.a.phase)
             val base = (0.05f + 0.1f * wave) * (1f - edge.a.depth * 0.55f) + 0.1f * charge * (1f - edge.a.depth * 0.5f)
             drawLine(
-                if (edge.heat > 0.05f) Color(0xFF8DF4FF) else Color(0xFF3DBFE6),
+                if (edge.heat > 0.05f) androidx.compose.ui.graphics.lerp(Color(0xFF8DF4FF), Color(0xFFCAFFE2), charge) else circuit,
                 Offset(ax, ay), Offset(bx, by),
                 strokeWidth = (0.6f + edge.heat * 1.1f) * u,
                 cap = StrokeCap.Round,
@@ -327,10 +334,10 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             val blink = 0.5f + 0.5f * sin(t * node.speed + node.phase)
             val radius = (1.7f - node.depth * 0.8f) * (1f + node.flash * 1.5f) * u
             drawCircle(
-                if (node.flash > 0.1f) Color.White else Color(0xFF6FE3FF), radius, at,
+                if (node.flash > 0.1f) Color.White else androidx.compose.ui.graphics.lerp(Color(0xFF6FE3FF), electric, charge), radius, at,
                 alpha = ((0.16f + 0.42f * blink * blink) * (1f - node.depth * 0.3f) + 0.2f * charge + node.flash).coerceIn(0f, 1f),
             )
-            if (node.flash > 0.05f) drawCircle(Color(0xFF39E6FF), radius * 4f, at, alpha = node.flash * 0.35f, blendMode = BlendMode.Plus)
+            if (node.flash > 0.05f) drawCircle(circuit, radius * 4f, at, alpha = node.flash * 0.35f, blendMode = BlendMode.Plus)
         }
         for (bolt in scene.bolts) {
             val step = bolt.at.toInt()
@@ -345,20 +352,20 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
                     line.lineTo(cx + points[q].x * u, cy + points[q].y * u)
                     q++
                 }
-                drawPath(line, Color(0xFF2FD8FF), alpha = fade * 0.32f, style = Stroke(4.5f * u, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
-                drawPath(line, Color(0xFFEFFFFF), alpha = fade, style = Stroke(1.1f * u, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
+                drawPath(line, circuit, alpha = fade * 0.32f, style = Stroke(4.5f * u, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
+                drawPath(line, androidx.compose.ui.graphics.lerp(Color(0xFFEFFFFF), Color(0xFFEDFFF2), charge), alpha = fade, style = Stroke(1.1f * u, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
             }
         }
         // Свечение и бегущий пунктир вокруг щита.
         val pulse = 0.5f + 0.5f * sin(t * if (charge > 0.5f) 2.2f else 0.8f)
         drawCircle(
-            Brush.radialGradient(listOf(Color(0xFF46E5FF), Color.Transparent), middle, (118f + 20f * charge) * u),
+            Brush.radialGradient(listOf(circuit, Color.Transparent), middle, (118f + 20f * charge) * u),
             140 * u, middle,
             alpha = (0.14f + 0.1f * pulse + 0.28f * charge).coerceIn(0f, 1f),
             blendMode = BlendMode.Plus,
         )
         drawCircle(
-            Color(0xFF6FEBFF), 86 * u, middle, alpha = (0.28f + 0.5f * charge).coerceIn(0f, 1f),
+            circuit, 86 * u, middle, alpha = (0.28f + 0.5f * charge).coerceIn(0f, 1f),
             style = Stroke(1.3f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * u, 7 * u), -t * lerpFloat(4f, 26f, charge) * u)),
         )
         for (arc in scene.arcs) {
@@ -366,16 +373,21 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             arc.points.forEachIndexed { i, p ->
                 if (i == 0) line.moveTo(cx + p.x * u, cy + p.y * u) else line.lineTo(cx + p.x * u, cy + p.y * u)
             }
-            drawPath(line, Color(0xFF2FD8FF), alpha = 0.4f, style = Stroke(3.6f * u), blendMode = BlendMode.Plus)
+            drawPath(line, circuit, alpha = 0.4f, style = Stroke(3.6f * u), blendMode = BlendMode.Plus)
             drawPath(line, Color.White, alpha = 0.95f, style = Stroke(1f * u), blendMode = BlendMode.Plus)
         }
         for (spark in scene.sparks) {
             val head = Offset(cx + spark.x * u, cy + spark.y * u)
             drawLine(
-                if (spark.life > 0.25f) Color.White else Color(0xFF59E8FF),
+                if (spark.life > 0.25f) Color.White else circuit,
                 head, Offset(head.x - spark.vx * 0.022f * u, head.y - spark.vy * 0.022f * u),
                 strokeWidth = 1.2f * u, alpha = min(1f, spark.life * 2.4f), blendMode = BlendMode.Plus,
             )
+        }
+        if (charge > 0.02f) {
+            val flash = if (scene.activation > 0f) (0.5f + 0.5f * sin(t * 27f)) * (scene.activation / 1.8f) else 0f
+            drawCircle(electric, 87f * u, middle, alpha = (0.24f * charge + 0.65f * flash).coerceIn(0f, 1f), style = Stroke((2f + 3f * flash) * u))
+            drawCircle(electric, 96f * u, middle, alpha = (0.1f * charge + 0.35f * flash).coerceIn(0f, 1f), style = Stroke(5f * u), blendMode = BlendMode.Plus)
         }
         if (scene.glint > 0.01f) {
             drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), middle, 72 * u), 72 * u, middle, alpha = scene.glint * 0.5f, blendMode = BlendMode.Plus)
@@ -402,6 +414,14 @@ fun CyberOrb(
     val pulse by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse))
     val shine by transition.animateFloat(-0.5f, 2.3f, infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart))
     val connected = phase == OrbPhase.CONNECTED
+    val green = Color(0xFF42FF91)
+    val ignition = remember { Animatable(0f) }
+    LaunchedEffect(phase) {
+        if (connected) {
+            ignition.snapTo(1f)
+            ignition.animateTo(0f, tween(1700))
+        } else ignition.snapTo(0f)
+    }
     val dim = remember { ColorMatrix() }
     val logoFilter = remember(power) {
         dim.setToSaturation(0.55f + 0.45f * power)
@@ -414,6 +434,13 @@ fun CyberOrb(
                 .clickable(interaction, indication = null, role = Role.Button, onClickLabel = title, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val r = size.minDimension * 0.45f
+                val flash = if (connected) (0.5f + 0.5f * sin((1f - ignition.value) * 38f)) * ignition.value else 0f
+                val glow = if (connected) 0.8f else if (phase == OrbPhase.CONNECTING) 0.25f else 0.08f
+                drawCircle(if (connected) green else Color(0xFF6FEBFF), r, alpha = (glow + flash * 0.2f).coerceAtMost(1f), style = Stroke((2f + flash * 4f).dp.toPx()))
+                drawCircle(if (connected) green else Color(0xFF6FEBFF), r * 1.05f, alpha = glow * 0.18f + flash * 0.25f, style = Stroke(8.dp.toPx()), blendMode = BlendMode.Plus)
+            }
             Box(
                 Modifier.size(124.dp)
                     .graphicsLayer {
