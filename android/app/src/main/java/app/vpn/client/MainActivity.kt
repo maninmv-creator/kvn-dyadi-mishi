@@ -208,8 +208,10 @@ class MainActivity : ComponentActivity() {
                         }
                         !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         else -> BrandBackground((application as VpnApp).config.resolveMediaUrl(config.backgroundUrl), config.backgroundDim) {
-                            // Картинка из редактора важнее: сеть рисуем, только если её нет.
-                            val cyber = config.backgroundUrl.isEmpty() && !(loggedIn && webCabinet && tab == 1)
+                            // Главный экран использует живую киберсеть даже при заданной фоновой картинке.
+                            // Остальные вкладки сохраняют оформление, выбранное в редакторе.
+                            val cyber = (loggedIn && tab == 0) ||
+                                (config.backgroundUrl.isEmpty() && !(loggedIn && webCabinet && tab == 1))
                             if (cyber) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
                             CyberTheme(cyber) {
                             Scaffold(
