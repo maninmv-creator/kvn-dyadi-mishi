@@ -87,9 +87,10 @@ compose.desktop {
         mainClass = "app.vpn.client.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
-            packageName = prop("APP_NAME")
+            // ASCII installer identity avoids Windows jpackage argument-file encoding failures.
+            packageName = "KVN by Uncle Misha"
             packageVersion = prop("VERSION_NAME")
-            vendor = prop("APP_NAME")
+            vendor = "Uncle Misha"
             includeAllModules = true
             appResourcesRootDir.set(layout.projectDirectory.dir("resources"))
             windows {
