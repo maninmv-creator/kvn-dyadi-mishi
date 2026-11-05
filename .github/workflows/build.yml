@@ -127,7 +127,7 @@ jobs:
           ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) -PVERSION_NAME=1.0.$GITHUB_RUN_NUMBER)
           if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
-          bash ./gradlew --no-daemon :desktop:packageMsi "${ARGS[@]}"
+          bash ./gradlew --no-daemon :desktop:createDistributable :desktop:packageMsi "${ARGS[@]}"
       - name: Проверить запуск упакованного клиента
         shell: pwsh
         run: |

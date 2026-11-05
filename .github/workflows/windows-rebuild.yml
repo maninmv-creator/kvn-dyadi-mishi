@@ -41,7 +41,7 @@ jobs:
           ARGS=(-PwithDesktop=true "-PVERSION_CODE=$RELEASE_CODE" "-PVERSION_NAME=$RELEASE_NAME")
           if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
-          bash ./gradlew --no-daemon :desktop:packageMsi "${ARGS[@]}"
+          bash ./gradlew --no-daemon :desktop:createDistributable :desktop:packageMsi "${ARGS[@]}"
       - name: Проверить запуск упакованного клиента
         shell: pwsh
         run: |
