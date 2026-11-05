@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -136,10 +137,12 @@ fun HomeScreen(
     val mutedColor = if (space) Color(0xFFB6D2E2) else MaterialTheme.colorScheme.onSurfaceVariant
     val needsPlan = state.needsPlan
     val showServers = !(needsPlan && state.nodes.isEmpty())
-    CompositionLocalProvider(LocalContentColor provides textColor) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+      val paneWidth = (maxWidth / 2).coerceAtMost(380.dp)
+      CompositionLocalProvider(LocalContentColor provides textColor) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
             Column(
-                (if (showServers) Modifier.width(380.dp) else Modifier.widthIn(max = 440.dp).fillMaxWidth())
+                (if (showServers) Modifier.width(paneWidth) else Modifier.widthIn(max = 440.dp).fillMaxWidth())
                     .fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -190,7 +193,7 @@ fun HomeScreen(
                         }
                         "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
                         "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            onOpenRoulette?.let { GradientButton("Рулетка удачи", it) }
+                            onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                             GradientButton(config.text("buy"), onBuy)
                             onOpenOptions?.let { GradientButton("Опции", it) }
                         }
@@ -211,10 +214,11 @@ fun HomeScreen(
             if (showServers) {
                 ServerList(
                     state, danger, mutedColor, config.pingAuto, onSelectServer, onPing, onPingOne, onFastest,
-                    Modifier.weight(1f).fillMaxHeight().padding(12.dp).clip(RoundedCornerShape(16.dp)).background(if (space) Color(0xE6081626) else MaterialTheme.colorScheme.surfaceVariant),
+                    Modifier.width(paneWidth).fillMaxHeight().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(if (space) Color(0xE6081626) else MaterialTheme.colorScheme.surfaceVariant),
                 )
             }
         }
+      }
     }
 }
 

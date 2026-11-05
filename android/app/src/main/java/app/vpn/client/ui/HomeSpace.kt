@@ -210,16 +210,16 @@ private class CyberScene {
             while (sparkTimer <= 0f) {
                 sparkTimer += 0.022f
                 val angle = Random.nextFloat() * TAU
-                val edgeRadius = 40f + Random.nextFloat() * 16f
+                val edgeRadius = 66f + Random.nextFloat() * 2f
                 val push = 24f + Random.nextFloat() * 70f
-                sparks.add(Spark(cos(angle) * edgeRadius, sin(angle) * edgeRadius * 1.18f, cos(angle) * push, sin(angle) * push - 12f, 0.3f + Random.nextFloat() * 0.55f))
+                sparks.add(Spark(cos(angle) * edgeRadius, sin(angle) * edgeRadius, cos(angle) * push, sin(angle) * push - 12f, 0.3f + Random.nextFloat() * 0.55f))
             }
             arcTimer -= dt
             if (arcTimer <= 0f) {
                 arcTimer = 0.05f + Random.nextFloat() * 0.14f
                 val a = Random.nextFloat() * TAU
                 val b = a + 0.5f + Random.nextFloat() * 0.9f
-                arcs.add(Arc(jagged(cos(a) * 42f, sin(a) * 53f, cos(b) * 44f, sin(b) * 55f, 18f), 0.11f))
+                arcs.add(Arc(jagged(cos(a) * 67f, sin(a) * 67f, cos(b) * 67f, sin(b) * 67f, 18f), 0.11f))
             }
         }
         val bolt = bolts.iterator()
@@ -289,12 +289,13 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
         val middle = Offset(cx, cy)
         val charge = scene.charge
         val t = scene.time
-        drawRect(Color(0xFF02050B))
+        val energy = androidx.compose.ui.graphics.lerp(Color(0xFF3DA5B0), Color(0xFF46FF91), charge)
+        drawRect(Color(0xFF030A0D))
         drawCircle(
             Brush.radialGradient(
-                0f to Color(lerpFloat(8f, 18f, charge) / 255f, lerpFloat(38f, 83f, charge) / 255f, lerpFloat(70f, 125f, charge) / 255f),
-                0.42f to Color(0xFF051223),
-                1f to Color(0xFF02050B),
+                0f to Color(lerpFloat(8f, 12f, charge) / 255f, lerpFloat(38f, 83f, charge) / 255f, lerpFloat(45f, 54f, charge) / 255f),
+                0.42f to Color(0xFF071A1C),
+                1f to Color(0xFF030A0D),
                 center = middle,
                 radius = 620 * u,
             ),
@@ -314,7 +315,7 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             val wave = 0.5f + 0.5f * sin(t * 0.55f + edge.a.phase)
             val base = (0.05f + 0.1f * wave) * (1f - edge.a.depth * 0.55f) + 0.1f * charge * (1f - edge.a.depth * 0.5f)
             drawLine(
-                if (edge.heat > 0.05f) Color(0xFF8DF4FF) else Color(0xFF3DBFE6),
+                if (edge.heat > 0.05f) Color(0xFF8DFFBF) else energy,
                 Offset(ax, ay), Offset(bx, by),
                 strokeWidth = (0.6f + edge.heat * 1.1f) * u,
                 cap = StrokeCap.Round,
@@ -327,10 +328,10 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             val blink = 0.5f + 0.5f * sin(t * node.speed + node.phase)
             val radius = (1.7f - node.depth * 0.8f) * (1f + node.flash * 1.5f) * u
             drawCircle(
-                if (node.flash > 0.1f) Color.White else Color(0xFF6FE3FF), radius, at,
+                if (node.flash > 0.1f) Color.White else Color(0xFF6FE3C6), radius, at,
                 alpha = ((0.16f + 0.42f * blink * blink) * (1f - node.depth * 0.3f) + 0.2f * charge + node.flash).coerceIn(0f, 1f),
             )
-            if (node.flash > 0.05f) drawCircle(Color(0xFF39E6FF), radius * 4f, at, alpha = node.flash * 0.35f, blendMode = BlendMode.Plus)
+            if (node.flash > 0.05f) drawCircle(Color(0xFF39FF91), radius * 4f, at, alpha = node.flash * 0.35f, blendMode = BlendMode.Plus)
         }
         for (bolt in scene.bolts) {
             val step = bolt.at.toInt()
@@ -345,20 +346,20 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
                     line.lineTo(cx + points[q].x * u, cy + points[q].y * u)
                     q++
                 }
-                drawPath(line, Color(0xFF2FD8FF), alpha = fade * 0.32f, style = Stroke(4.5f * u, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
+                drawPath(line, Color(0xFF46FF91), alpha = fade * 0.32f, style = Stroke(4.5f * u, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
                 drawPath(line, Color(0xFFEFFFFF), alpha = fade, style = Stroke(1.1f * u, cap = StrokeCap.Round), blendMode = BlendMode.Plus)
             }
         }
         // Свечение и бегущий пунктир вокруг щита.
         val pulse = 0.5f + 0.5f * sin(t * if (charge > 0.5f) 2.2f else 0.8f)
         drawCircle(
-            Brush.radialGradient(listOf(Color(0xFF46E5FF), Color.Transparent), middle, (118f + 20f * charge) * u),
+            Brush.radialGradient(listOf(energy, Color.Transparent), middle, (118f + 20f * charge) * u),
             140 * u, middle,
             alpha = (0.14f + 0.1f * pulse + 0.28f * charge).coerceIn(0f, 1f),
             blendMode = BlendMode.Plus,
         )
         drawCircle(
-            Color(0xFF6FEBFF), 86 * u, middle, alpha = (0.28f + 0.5f * charge).coerceIn(0f, 1f),
+            energy, 69 * u, middle, alpha = (0.28f + 0.5f * charge).coerceIn(0f, 1f),
             style = Stroke(1.3f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * u, 7 * u), -t * lerpFloat(4f, 26f, charge) * u)),
         )
         for (arc in scene.arcs) {
@@ -366,13 +367,13 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             arc.points.forEachIndexed { i, p ->
                 if (i == 0) line.moveTo(cx + p.x * u, cy + p.y * u) else line.lineTo(cx + p.x * u, cy + p.y * u)
             }
-            drawPath(line, Color(0xFF2FD8FF), alpha = 0.4f, style = Stroke(3.6f * u), blendMode = BlendMode.Plus)
+            drawPath(line, Color(0xFF46FF91), alpha = 0.4f, style = Stroke(3.6f * u), blendMode = BlendMode.Plus)
             drawPath(line, Color.White, alpha = 0.95f, style = Stroke(1f * u), blendMode = BlendMode.Plus)
         }
         for (spark in scene.sparks) {
             val head = Offset(cx + spark.x * u, cy + spark.y * u)
             drawLine(
-                if (spark.life > 0.25f) Color.White else Color(0xFF59E8FF),
+                if (spark.life > 0.25f) Color.White else Color(0xFF59FF9A),
                 head, Offset(head.x - spark.vx * 0.022f * u, head.y - spark.vy * 0.022f * u),
                 strokeWidth = 1.2f * u, alpha = min(1f, spark.life * 2.4f), blendMode = BlendMode.Plus,
             )
@@ -446,6 +447,22 @@ fun CyberOrb(
                     RemoteImage(logoUrl, Modifier.fillMaxSize(), ContentScale.Fit)
                 }
             }
+            if (connected) Canvas(Modifier.fillMaxSize()) {
+                val radius = 67.dp.toPx() * (1f + 0.06f * power + 0.02f * pulse * power)
+                val green = Color(0xFF53FF99)
+                drawCircle(green, radius, alpha = 0.18f, style = Stroke(9.dp.toPx()))
+                drawCircle(green, radius, alpha = 0.95f, style = Stroke(1.2.dp.toPx()))
+                repeat(16) { i ->
+                    val a = (shine / 2.8f + i / 16f) * TAU
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val head = center + Offset(cos(a), sin(a)) * radius
+                    val strength = 0.35f + 0.65f * ((sin(a * 7f + pulse * 4f) + 1f) / 2f)
+                    drawCircle(green, 4.dp.toPx(), head, alpha = strength * 0.3f)
+                    drawCircle(Color(0xFFE4FFEE), 1.3.dp.toPx(), head, alpha = strength)
+                    val tip = center + Offset(cos(a + 0.045f), sin(a + 0.045f)) * (radius + 5.dp.toPx())
+                    drawLine(green, head, tip, strokeWidth = 1.dp.toPx(), alpha = strength)
+                }
+            }
         }
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, textAlign = TextAlign.Center, color = titleColor)
         Text(subtitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center, color = subtitleColor)
@@ -493,7 +510,7 @@ fun CyberToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
                     Icon(kind.icon, contentDescription = null, tint = kind.color, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(text, color = Color(0xFFE8F6FF), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(text, color = Color(0xFFE8F8F2), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             }
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(left.value).height(2.dp).background(kind.color))
         }
@@ -647,18 +664,18 @@ fun CyberTheme(enabled: Boolean, content: @Composable () -> Unit) {
         content()
         return
     }
-    val panel = Color(0xFF0B1C30)
-    val text = Color(0xFFE8F6FF)
-    val muted = Color(0xFFB6D2E2)
+    val panel = Color(0xFF09191E)
+    val text = Color(0xFFE8F8F2)
+    val muted = Color(0xFF9DBCB3)
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme.copy(
-            primary = Color(0xFF27E7FF), onPrimary = Color(0xFF03121C),
-            secondary = Color(0xFF1E8BB8), onSecondary = Color(0xFF03121C),
-            background = Color(0xFF03070F), onBackground = text,
+            primary = Color(0xFF35E8B0), onPrimary = Color(0xFF031710),
+            secondary = Color(0xFF24AEC5), onSecondary = Color(0xFF031710),
+            background = Color(0xFF030A0D), onBackground = text,
             surface = panel, onSurface = text,
-            surfaceVariant = Color(0xEB081626), onSurfaceVariant = muted,
+            surfaceVariant = Color(0xEB09191E), onSurfaceVariant = muted,
             surfaceContainer = panel, surfaceContainerHigh = panel, surfaceContainerLow = panel,
-            outline = Color(0xFF46BEE6), error = Color(0xFFFF8A94), onError = Color(0xFF2B0A10),
+            outline = Color(0xFF327B72), error = Color(0xFFFF8A94), onError = Color(0xFF2B0A10),
         ),
         shapes = MaterialTheme.shapes,
         typography = MaterialTheme.typography,
@@ -709,9 +726,9 @@ fun SpeedPulse(speed: Speed, modifier: Modifier = Modifier) {
         }
     }
     val shape = RoundedCornerShape(14.dp)
-    val accent = Color(0xFF27E7FF)
+    val accent = Color(0xFF35E8B0)
     Row(
-        modifier.fillMaxWidth().clip(shape).background(Color(0xEB081626)).border(1.dp, Color(0x8046BEE6), shape).padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().clip(shape).background(Color(0xEB09191E)).border(1.dp, Color(0x8046BEE6), shape).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.weight(1f).height(46.dp)) {

@@ -4,17 +4,17 @@
   "brand": {
     "appName": "КВН от дяди Миши",
     "logoUrl": "https://app.unclemisha.ru/media/d2b49974625962c7332ec707fc456ce8.png",
-    "backgroundUrl": "https://app.unclemisha.ru/media/516533617b25eab5607bcb9f4f82b41c.png",
+    "backgroundUrl": "",
     "backgroundDim": 20,
     "colors": {
-      "primary": "#d6a363",
-      "accent": "#e0b47c",
-      "onPrimary": "#160e07",
-      "background": "#100d0a",
-      "surface": "#1b140e",
-      "text": "#f4eadc",
-      "muted": "#baa58b",
-      "success": "#8ED0A1",
+      "primary": "#35e8b0",
+      "accent": "#24aec5",
+      "onPrimary": "#031710",
+      "background": "#030a0d",
+      "surface": "#09191e",
+      "text": "#e8f8f2",
+      "muted": "#9dbcb3",
+      "success": "#53ff99",
       "danger": "#FF897B"
     },
     "cornerRadius": 18,
@@ -77,7 +77,7 @@
     "cabinetBaseUrl": "https://unclemisha.ru/api"
   },
   "subscription": {
-    "userAgent": "KVNUncleMisha/1.0"
+    "userAgent": "v2rayNG/2.0.9"
   },
   "ping": {
     "method": "get",

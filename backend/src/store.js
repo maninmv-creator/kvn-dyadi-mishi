@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 
 const MAX_VERSIONS = 50;
 const MAX_RELEASES = 5;
-const MAX_POSTS = 100;
+const MAX_POSTS = 1000;
 
 /** Добавляет новые настройки в конфиги, сохранённые старыми версиями редактора. */
 function fillDefaults(config, defaults) {
@@ -87,6 +87,20 @@ class Store {
     this.state.posts = this.state.posts.filter((p) => p.id !== id);
     if (this.state.posts.length !== before) this.save();
     return this.state.posts.length !== before;
+  }
+
+  upsertTelegramPost(post) {
+    const existing = this.state.posts.find((item) => item.url === post.url);
+    if (!existing) {
+      const created = this.addPost(post);
+      if (post.createdAt) { created.createdAt = post.createdAt; this.save(); }
+      return created;
+    }
+    if (existing.title !== post.title || existing.text !== post.text) {
+      existing.title = post.title; existing.text = post.text; existing.news = true;
+      this.save();
+    }
+    return existing;
   }
 
   get releases() { return this.state.releases; }

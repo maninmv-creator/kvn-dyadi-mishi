@@ -278,15 +278,15 @@ fun BrandBackground(url: String, dimPercent: Int, content: @Composable BoxScope.
 
 /** Главная кнопка действия: градиент из логотипа. */
 @Composable
-fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, highlight: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp))
-            .background(if (enabled) Brush.horizontalGradient(listOf(colors.secondary, colors.primary)) else SolidColor(colors.onSurface.copy(alpha = 0.2f)))
+            .background(if (enabled) Brush.horizontalGradient(if (highlight) listOf(Color(0xFFFFB33F), Color(0xFFFFDE79)) else listOf(colors.secondary, colors.primary)) else SolidColor(colors.onSurface.copy(alpha = 0.2f)))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = colors.onPrimary)
+        Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = if (highlight) Color(0xFF291700) else colors.onPrimary)
     }
 }
 
@@ -314,9 +314,9 @@ fun StatTiles(state: UiState, onClearDevices: (() -> Unit)? = null) {
     }
     val devices = when {
         state.devicesLoaded && sub.deviceLimit > 0 -> "${state.devices.size} из ${sub.deviceLimit}"
-        sub.deviceLimit <= 0 -> state.devices.size.toString()
+        sub.deviceLimit <= 0 -> if (state.devicesLoaded) "${state.devices.size} из ∞" else "— из ∞"
         state.devices.isNotEmpty() -> "${state.devices.size} из ${sub.deviceLimit}"
-        else -> "до ${sub.deviceLimit}"
+        else -> "— из ${sub.deviceLimit}"
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatTile("Подписка", period, Modifier.weight(1f))
@@ -345,8 +345,7 @@ private fun StatTile(title: String, value: String, modifier: Modifier, enabled: 
 fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StatTiles(state, onClearDevices)
-        Text("Ваш баланс", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val amount = state.balance?.label?.filter { it.isDigit() || it == ',' || it == '.' || it == '-' }?.takeIf { it.isNotEmpty() } ?: "—"
-        GradientButton(amount, onBalance)
+        GradientButton("$amount рублей", onBalance)
     }
 }

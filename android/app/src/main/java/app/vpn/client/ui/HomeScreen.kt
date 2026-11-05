@@ -164,7 +164,7 @@ fun HomeScreen(
                 "traffic" -> TrafficCard(state)
                 "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
                 "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    onOpenRoulette?.let { GradientButton("Рулетка удачи", it) }
+                    onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                     GradientButton(config.text("buy"), onBuy)
                     onOpenOptions?.let { GradientButton("Опции", it) }
                 }

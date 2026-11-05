@@ -295,6 +295,17 @@ function renderService() {
 }
 
 function renderPosts() {
+  const botToken = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Токен @maninmbot', 'aria-label': 'Токен бота @maninmbot' });
+  const botStatus = h('p', { class: 'hint', role: 'status' }, 'Проверка подключения…');
+  const showBotStatus = (s) => { botStatus.textContent = s.configured ? `@maninmbot подключён к теме 475.${s.lastMessageAt ? ` Последнее сообщение: ${new Date(s.lastMessageAt).toLocaleString('ru-RU')}` : ' Ожидание новых сообщений.'}` : 'Бот пока не подключён.'; };
+  api('/admin/api/integrations/telegram').then(showBotStatus).catch((e) => { botStatus.textContent = e.message; });
+  const connectBot = h('button', { class: 'primary', type: 'button', onclick: async () => {
+    connectBot.disabled = true; botStatus.textContent = 'Проверяем бота и доступ к теме…';
+    try {
+      const result = await api('/admin/api/integrations/telegram', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: botToken.value }) });
+      botToken.value = ''; showBotStatus(result);
+    } catch (e) { botStatus.textContent = e.message; } finally { connectBot.disabled = false; }
+  } }, 'Подключить новости Telegram');
   const title = h('input', { maxLength: 120 });
   const text = h('textarea', { rows: 5, maxLength: 4000 });
   const url = h('input', { placeholder: 'https://… (необязательно)' });
@@ -323,6 +334,9 @@ function renderPosts() {
     } catch (e) { status.textContent = e.message; } finally { send.disabled = false; }
   } }, 'Отправить');
   return [
+    card('Новости из Telegram', h('p', {}, 'Источник: @KVN_from_Uncle_Misha, тема 475. Добавьте @maninmbot администратором группы и введите его токен здесь. Токен сохраняется только на сервере.'),
+      h('label', {}, 'Токен @maninmbot', botToken), connectBot, botStatus,
+      h('p', { class: 'hint' }, 'Новые тексты и ссылки появятся в новостях с уведомлением. Вложения открываются в исходном сообщении. История до подключения автоматически ботом не выгружается. При открытом приложении доставка обычно занимает до минуты; фоновые уведомления зависят от Android.')),
     card('Новая запись', h('label', {}, 'Заголовок', title), h('label', {}, 'Текст', text), h('label', {}, 'Ссылка', url),
       h('label', { class: 'check' }, notify, 'Уведомление на устройства'), h('label', { class: 'check' }, news, 'Показать на вкладке «Новости»'),
       h('p', { class: 'hint' }, 'Уведомление доходит в течение минуты при открытом приложении и обычно за 15–30 минут в фоне. Удаление не отзывает уже показанное уведомление.'), send, status),

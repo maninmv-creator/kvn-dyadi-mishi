@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 fun ManualSetupCard(url: String?, onCopy: (String) -> Unit, onShare: (String) -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Ручная настройка", style = MaterialTheme.typography.titleSmall)
+            Text("Ссылка для подключения других устройств к Вашей подписке", style = MaterialTheme.typography.titleSmall)
             if (url.isNullOrBlank()) {
                 Text("Ссылка появится после загрузки действующей подписки.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {

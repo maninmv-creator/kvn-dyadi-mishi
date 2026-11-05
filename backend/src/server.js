@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { Store } = require('./store');
 const { validateConfig, validatePost } = require('./schema');
+const { TelegramNews } = require('./telegram-news');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const DEFAULTS_CANDIDATES = [path.join(__dirname, '..', '..', 'shared', 'default-config.json'), path.join(__dirname, '..', 'shared', 'default-config.json')];
@@ -33,6 +34,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
   if (!adminPassword || adminPassword.length < 12) throw new Error('ADMIN_PASSWORD должен быть не короче 12 символов');
   const defaultsPath = DEFAULTS_CANDIDATES.find((p) => fs.existsSync(p));
   const store = new Store(dataDir, JSON.parse(fs.readFileSync(defaultsPath, 'utf8')));
+  const telegram = new TelegramNews(dataDir, store);
   const attempts = new Map();
 
   const sign = (payload) => crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
@@ -142,6 +144,10 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
     const method = req.method;
 
     if (method === 'GET' && pathname === '/health') return send(res, 200, { ok: true });
+    if (method === 'POST' && pathname === '/integrations/telegram') {
+      if (!telegram.authorized(req.headers['x-telegram-bot-api-secret-token'])) throw new HttpError(403, 'Нет доступа');
+      return send(res, 200, telegram.receive(await readJson(req)));
+    }
 
     if (method === 'GET' && pathname === '/v1/config') {
       const cfg = store.published;
@@ -198,6 +204,12 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       const auth = req.headers.authorization || '';
       if (!auth.startsWith('Bearer ') || !tokenValid(auth.slice(7))) throw new HttpError(401, 'Войдите заново');
       const route = pathname.slice('/admin/api/'.length);
+      if (method === 'GET' && route === 'integrations/telegram') return send(res, 200, telegram.status());
+      if (method === 'POST' && route === 'integrations/telegram') {
+        const { token } = await readJson(req);
+        try { return send(res, 200, await telegram.connect(token)); }
+        catch (error) { throw new HttpError(422, error.message); }
+      }
 
       if (method === 'GET' && route === 'draft') return send(res, 200, { draft: store.draft, errors: validateConfig(store.draft), publishedVersion: store.published ? store.published.version : null });
       if (method === 'PUT' && route === 'draft') {
