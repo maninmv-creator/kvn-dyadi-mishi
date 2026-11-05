@@ -418,7 +418,7 @@ fun CyberOrb(
             contentAlignment = Alignment.Center,
         ) {
             // The bundled bear is always visible, including offline and on first launch.
-            // Keep the logo outside an offscreen blend layer: some GPU drivers rendered it blank.
+            // Keep image rendering independent from the decorative glow and blend effects.
             Image(
                 painter = appLogoPainter(),
                 contentDescription = "Медведь — " + title,
