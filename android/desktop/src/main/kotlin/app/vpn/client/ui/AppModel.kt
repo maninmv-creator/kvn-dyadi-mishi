@@ -154,7 +154,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             selectedNodeId = store.get(KEY_NODE),
             selectedSubscriptionId = store.get(KEY_SUB),
             bypassApps = store.get(KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty(),
-            mode = if (store.get(KEY_MODE) == "proxy") TunnelMode.PROXY else TunnelMode.TUN,
+            mode = if (store.get("traffic_mode_v2") == "true" && store.get(KEY_MODE) == "proxy") TunnelMode.PROXY else TunnelMode.TUN,
             autoStartEnabled = store.get("autostart_enabled") != "false",
         ),
     )
@@ -163,6 +163,10 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     private var startupJob: Job? = null
 
     init {
+        if (store.get("traffic_mode_v2") != "true") {
+            store.put(KEY_MODE, "tun")
+            store.put("traffic_mode_v2", "true")
+        }
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         if (loggedIn.value) store.get(KEY_SUB_CACHE)?.let { SubscriptionParser.parse(it) }?.let { c ->
             _state.update { it.copy(nodes = c.nodes, skippedNodes = c.skipped, fromCache = true) }

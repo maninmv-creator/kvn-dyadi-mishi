@@ -174,7 +174,6 @@ fun HomeScreen(
                         "status" -> Unit // Статус показан под кнопкой.
                         "connect" -> {
                             if (needsPlan) PlanOffers(state, onBuy, onTrial) else {
-                                ModePicker(state.mode, mutedColor, onMode)
                                 GradientButton("Приложения без VPN", onOpenBypass)
                             }
                         }
@@ -252,7 +251,7 @@ fun WebCabinetHost(path: String, parentHandle: Long, covered: Boolean, model: Ap
 }
 
 @Composable
-private fun ModePicker(mode: TunnelMode, hintColor: Color, onMode: (TunnelMode) -> Unit) {
+fun ModePicker(mode: TunnelMode, hintColor: Color, onMode: (TunnelMode) -> Unit) {
     Column {
         ModeRow("Системный прокси", "Браузеры и большинство программ, без прав администратора", mode == TunnelMode.PROXY, hintColor) { onMode(TunnelMode.PROXY) }
         ModeRow("Весь трафик (TUN)", "Все программы и игры, Windows запросит подтверждение", mode == TunnelMode.TUN, hintColor) { onMode(TunnelMode.TUN) }

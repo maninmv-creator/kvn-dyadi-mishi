@@ -17,6 +17,11 @@ $view = $db.OpenView("SELECT Value FROM Property WHERE Property = 'ProductLangua
 $view.Execute()
 if ($view.Fetch().StringData(1) -ne '1049') { throw 'MSI language is not Russian' }
 $view.Close()
+[System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($view) | Out-Null
+[System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($db) | Out-Null
+[System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer) | Out-Null
+$view = $null; $db = $null; $installer = $null
+[GC]::Collect(); [GC]::WaitForPendingFinalizers()
 Write-Host 'Russian MSI verified: ProductLanguage=1049, stable upgrade identity.'
 
 Rename-Item -LiteralPath $msi.FullName -NewName 'KVNUncleMisha.msi'

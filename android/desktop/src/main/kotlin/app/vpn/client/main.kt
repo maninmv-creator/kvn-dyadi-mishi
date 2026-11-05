@@ -233,6 +233,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onOpenBypass = { tab = 6 },
                                     autoStartEnabled = state.autoStartEnabled,
                                     onAutoStartChange = model::setAutoStart,
+                                    trafficSettings = { app.vpn.client.ui.ModePicker(state.mode, MaterialTheme.colorScheme.onSurfaceVariant, model::setMode) },
                                 )
                                 tab == 5 -> UpdatesScreen(
                                     state,
