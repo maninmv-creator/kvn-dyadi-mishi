@@ -59,6 +59,9 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     override suspend fun deviceOffers(subscription: app.vpn.core.Subscription) = active.deviceOffers(subscription)
     override suspend fun buyDevices(subscription: app.vpn.core.Subscription, offer: app.vpn.core.DeviceOffer) = active.buyDevices(subscription, offer)
     override suspend fun legalDocs() = active.legalDocs()
+    override suspend fun referralInfo() = active.referralInfo()
+    override suspend fun rouletteInfo() = active.rouletteInfo()
+    override suspend fun spinRoulette(subscriptionId: String?) = active.spinRoulette(subscriptionId)
     override suspend fun rouletteEnabled() = active.rouletteEnabled()
 
     /** Рабочий токен для кабинета панели. У других ботов такой страницы нет. */

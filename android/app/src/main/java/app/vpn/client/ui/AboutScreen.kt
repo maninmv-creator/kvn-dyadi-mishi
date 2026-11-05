@@ -106,6 +106,7 @@ fun MoreScreen(
     onAutoStartChange: ((Boolean) -> Unit)? = null,
     trafficSettings: (@Composable () -> Unit)? = null,
     onAddQuickTile: (() -> Unit)? = null,
+    onOpenProfile: (() -> Unit)? = null,
 ) {
     var document by remember { mutableStateOf<Pair<String, String>?>(null) }
     var askLogout by remember { mutableStateOf(false) }
@@ -119,7 +120,6 @@ fun MoreScreen(
             listOf(
                 Triple("Телеграм-бот", "Подписка, оплата и управление в Telegram", "https://t.me/Uncle_Misha_M_bot"),
                 Triple("Новостная группа", "Новости сервиса, объявления и общение", "https://t.me/KVN_from_Uncle_Misha"),
-                Triple("Личный кабинет", "Подписка и настройки аккаунта на сайте", "https://unclemisha.ru"),
                 Triple("Создатель проекта", "Михаил Манин — написать лично", "https://t.me/ManinMiha"),
             ).forEach { (title, description, url) ->
                 androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), shape = RoundedCornerShape(18.dp), colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF1B140E), contentColor = Color(0xFFF4EADC))) {
@@ -149,7 +149,7 @@ fun MoreScreen(
         if (onOpenUpdates != null) add(MoreItem("Обновления", TabIcons.Update, updateBadge, onOpenUpdates))
     }
     val contactItems = buildList {
-        if (site.isNotBlank()) add(MoreItem("Сайт", TabIcons.Send) { onOpenLink(site) })
+        if (onOpenProfile != null) add(MoreItem("Личный кабинет", TabIcons.Account, onClick = onOpenProfile))
         add(MoreItem("Контакты", TabIcons.Support) { contactsOpen = true })
     }
     val docItems = buildList {

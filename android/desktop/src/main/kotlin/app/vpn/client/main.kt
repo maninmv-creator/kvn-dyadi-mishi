@@ -52,7 +52,6 @@ import app.vpn.client.ui.CyberTheme
 import app.vpn.client.ui.CyberToastHost
 import app.vpn.client.ui.SupportScreen
 import app.vpn.client.ui.UpdatesScreen
-import app.vpn.client.ui.WebCabinetHost
 import java.awt.Desktop
 import java.net.URI
 import javax.imageio.ImageIO
@@ -118,7 +117,12 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         var dismissedUpdate by remember { mutableStateOf(-1L) }
         var cabinetPath by remember { mutableStateOf("/cabinet/dashboard") }
         val logoUrl = model.logoUrl
-        val nativeCabinet = tab == 1 && cabinetPath in listOf("/cabinet/dashboard", "/cabinet/tariffs", "/cabinet/wallet")
+        fun openAppLink(url: String) {
+            val uri = runCatching { java.net.URI(url) }.getOrNull()
+            val host = runCatching { java.net.URI(config.cabinetBaseUrl).host }.getOrNull()
+            if (uri != null && host != null && uri.host == host && (uri.path.orEmpty().startsWith("/cabinet") || uri.path.orEmpty() in listOf("", "/"))) model.requestNativePage(uri.path.orEmpty())
+            else openExternal(url)
+        }
         var telegramReminderDismissed by remember(loggedIn) { mutableStateOf(false) }
 
 
@@ -137,6 +141,19 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 model.refresh()
             }
         }
+        LaunchedEffect(state.openNativePage) {
+    state.openNativePage?.let { path ->
+        model.consumeNativePage()
+        when {
+            path.contains("roulette") -> tab = 9
+            path.contains("referral") -> tab = 10
+            path.contains("profile") -> tab = 3
+            path.contains("option") -> tab = 8
+            path.contains("wallet") || path.contains("balance") -> { cabinetPath = "/cabinet/wallet"; tab = 1 }
+            else -> { cabinetPath = "/cabinet/tariffs"; tab = 1 }
+        }
+    }
+}
         LaunchedEffect(state.message) {
             state.message?.let {
                 model.consumeMessage()
@@ -174,21 +191,12 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                 IosTabBar(
                                     items = buildList {
                                         add(TabItem("Главная", TabIcons.Home))
-                                        add(TabItem("Кабинет", TabIcons.Cabinet))
                                         add(TabItem("Новости", TabIcons.News))
                                         add(TabItem("Профиль", TabIcons.Account))
                                         add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                     },
-                                    selected = when {
-                                        tab == 8 -> 0
-                                        tab > 4 -> 4
-                                        else -> tab
-                                    },
-                                    onSelect = { index ->
-                                        if (index == 1) cabinetPath = "/cabinet/dashboard"
-                                        if (index == 3) cabinetPath = "/cabinet/profile"
-                                        tab = index
-                                    },
+                                    selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7 -> 3; else -> 0 },
+                                    onSelect = { index -> tab = listOf(0, 2, 3, 4)[index] },
                                 )
                             }
                         },
@@ -200,7 +208,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     config, state, logoUrl,
                                     onEmail = model::loginEmail,
                                     onRegister = model::register,
-                                    onTelegram = { model.loginTelegram(::openExternal) },
+                                    onTelegram = { model.loginTelegram(::openAppLink) },
                                     onCancelTelegram = model::cancelTelegram,
                                     onKey = model::loginKey,
                                 )
@@ -220,16 +228,18 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     },
                                     onOpenUpdates = { tab = 5 },
                                     onTrial = model::activateTrial,
-                                    onOpenRoulette = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/roulette"; tab = 1 }) else null,
+                                    onOpenRoulette = if (config.botType == "stealthnet") ({ tab = 9 }) else null,
                                     onOpenOptions = if (config.botType == "stealthnet") ({ tab = 8 }) else null,
                                     onCopyConnection = { url -> java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null) },
                                     onShareConnection = { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) },
-                                    onOpenReferrals = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/referral"; tab = 1 }) else null,
+                                    onOpenReferrals = if (config.botType == "stealthnet") ({ tab = 10 }) else null,
                                     onClearDevices = model::clearDevices,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                     onOpenSupport = { tab = 7 },
-                                    onOpenLink = ::openExternal,
+                                    onOpenLink = ::openAppLink,
                                 )
+                                tab == 9 -> app.vpn.client.ui.NativeRouletteScreen(state, { model.loadCommunity(true) }, model::spinRoulette, { tab = 0 })
+                                tab == 10 -> app.vpn.client.ui.NativeReferralsScreen(state, { model.loadCommunity(false) }, { url -> java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null) }, { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) }, { tab = 0 })
                                 tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
                                     state, model::refreshCabinet, model::linkTelegram, model::linkEmail, model::changePassword,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
@@ -245,12 +255,13 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     versionLabel = "Версия ${BuildInfo.VERSION_NAME}",
                                     updateBadge = if (state.update != null) "Новая версия" else null,
                                     onOpenUpdates = { tab = 5 },
-                                    onOpenLink = ::openExternal,
+                                    onOpenLink = ::openAppLink,
                                     onLogout = {
                                         model.logout()
                                         tab = 0
                                     },
                                     onOpenBypass = { tab = 6 },
+                                        onOpenProfile = { tab = 3 },
                                     autoStartEnabled = state.autoStartEnabled,
                                     onAutoStartChange = model::setAutoStart,
                                     trafficSettings = { app.vpn.client.ui.ModePicker(state.mode, MaterialTheme.colorScheme.onSurfaceVariant, model::setMode) },
@@ -267,7 +278,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onLoad = model::loadNews,
                                     onOpen = model::openNews,
                                     onClose = model::closeNews,
-                                    onOpenLink = ::openExternal,
+                                    onOpenLink = ::openAppLink,
                                 )
                                 tab == 7 && config.supportTickets -> SupportScreen(
                                     state,
@@ -278,9 +289,8 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onClose = model::closeTicket,
                                     onCreate = model::createTicket,
                                     onSend = model::sendTicketMessage,
-                                    onOpenLink = ::openExternal,
+                                    onOpenLink = ::openAppLink,
                                 )
-                                model.usesWebCabinet && !nativeCabinet -> WebCabinetHost(cabinetPath, window.windowHandle, !visible || state.update?.mandatory == true, model)
                                 else -> CabinetScreen(
                                     state,
                                     onSelectSubscription = model::selectSubscription,
@@ -297,7 +307,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onBuyDevices = model::buyDevices,
                                     initialSection = if (cabinetPath == "/cabinet/wallet") 2 else 1,
                                     onRefresh = model::refreshCabinet,
-                                    onOpenFullCabinet = { cabinetPath = "/cabinet/dashboard?full=1"; tab = 1 },
                                 )
                             }
                         }

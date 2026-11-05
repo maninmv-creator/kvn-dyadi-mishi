@@ -35,7 +35,7 @@ class DelayProbe(private val xray: () -> File, private val assets: () -> File, p
             val request = HttpRequest.newBuilder(URI(url)).GET().timeout(Duration.ofSeconds(TIMEOUT_SECONDS)).build()
             val start = System.nanoTime()
             val response = client.send(request, HttpResponse.BodyHandlers.discarding())
-            if (response.statusCode() < 500) (System.nanoTime() - start) / 1_000_000 else null
+            if (response.statusCode() in 200..299) (System.nanoTime() - start) / 1_000_000 else null
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             null

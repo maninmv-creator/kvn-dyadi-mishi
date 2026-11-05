@@ -106,6 +106,12 @@ data class UiState(
     val mode: TunnelMode = TunnelMode.TUN,
     val message: String? = null,
     val paymentUrl: String? = null,
+    val referralInfo: app.vpn.core.ReferralInfo? = null,
+    val rouletteInfo: app.vpn.core.RouletteInfo? = null,
+    val rouletteResult: app.vpn.core.RouletteResult? = null,
+    val openNativePage: String? = null,
+    val communityLoading: Boolean = false,
+    val communityError: String? = null,
     val rouletteEnabled: Boolean = false,
     val runningApps: List<RunningApp> = emptyList(),
     val autoStartEnabled: Boolean = true,
@@ -674,7 +680,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun pingAll() {
         // Для GET на каждый сервер запускается ядро, поэтому одновременно их меньше.
-        val limit = Semaphore(8)
+        val limit = Semaphore(if (config.value.pingMethod == "get") 2 else 8)
         _state.value.nodes.forEach { node -> scope.launch { limit.withPermit { measure(node) } } }
     }
 
@@ -690,6 +696,9 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     private fun ping(node: ServerNode): Long? {
+        if (config.value.pingMethod == "get") return runCatching {
+            tunnelController.delay(app.vpn.core.PingConfig.forDelay(config.value.raw, node.outbound, node.profile), config.value.pingUrl)
+        }.getOrNull()
         val address = runCatching { InetSocketAddress(node.address, node.port) }.getOrNull()?.takeUnless { it.isUnresolved } ?: return null
         return (1..2).mapNotNull {
             runCatching {
@@ -707,8 +716,32 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun buy(tariff: Tariff, period: TariffPeriod) = action {
         val selected = _state.value.subscription
-        if (selected?.isSecondary == true && selected.tariffId != tariff.id) throw ApiException(0, "Для смены тарифа дополнительной подписки откройте полный кабинет.")
+        if (selected?.isSecondary == true && selected.tariffId != tariff.id) throw ApiException(0, "Для продления дополнительной подписки выберите её текущий тариф.")
         show(cabinet.purchaseTariff(tariff, period, _state.value.subscription))
+        refresh()
+    }
+
+    fun requestNativePage(path: String) { _state.update { it.copy(openNativePage = path) } }
+    fun consumeNativePage() { _state.update { it.copy(openNativePage = null) } }
+    fun loadCommunity(roulette: Boolean) {
+        scope.launch {
+            if (_state.value.communityLoading) return@launch
+            _state.update { it.copy(communityLoading = true, communityError = null) }
+            try {
+                if (roulette) { val value = cabinet.rouletteInfo(); _state.update { it.copy(rouletteInfo = value) } }
+                else { val value = cabinet.referralInfo(); _state.update { it.copy(referralInfo = value) } }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { _state.update { it.copy(communityError = errorText(e)) } }
+            finally { _state.update { it.copy(communityLoading = false) } }
+        }
+    }
+    fun spinRoulette(subscriptionId: String?) = action {
+        val info = _state.value.rouletteInfo ?: throw ApiException(0, "Обновите рулетку.")
+        if (!info.enabled || !info.canSpin) throw ApiException(0, "Следующая попытка пока недоступна.")
+        if (subscriptionId != null && info.subscriptions.none { it.id == subscriptionId }) throw ApiException(0, "Выберите подписку из списка.")
+        val result = cabinet.spinRoulette(subscriptionId)
+        _state.update { it.copy(rouletteResult = result) }
+        loadCommunity(true)
         refresh()
     }
 

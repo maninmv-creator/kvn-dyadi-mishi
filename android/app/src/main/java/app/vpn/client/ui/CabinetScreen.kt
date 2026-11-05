@@ -77,7 +77,6 @@ fun CabinetScreen(
     onBuyDevices: (DeviceOffer) -> Unit,
     initialSection: Int = 1,
     onRefresh: () -> Unit = {},
-    onOpenFullCabinet: (() -> Unit)? = null,
 ) {
     var amount by rememberSaveable { mutableStateOf("") }
     var promo by rememberSaveable { mutableStateOf("") }
@@ -95,7 +94,7 @@ fun CabinetScreen(
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Личный кабинет", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text("Подписки и оплата", fontWeight = FontWeight.Bold, fontSize = 20.sp)
         if (state.cabinetLoading || state.refreshing) androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         BrandTextButton(onClick = onRefresh, enabled = !state.cabinetLoading) { Text("Обновить данные") }
 
@@ -162,7 +161,6 @@ fun CabinetScreen(
             }
         }
 
-        onOpenFullCabinet?.let { open -> OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Открыть полный кабинет") } }
         BrandTextButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта", color = MaterialTheme.colorScheme.error) }
         state.coreVersion?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp)) }
     }

@@ -36,6 +36,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vpn.core.ExtraOption
 import app.vpn.core.Subscription
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.style.TextAlign
 
 @Composable
 private fun NativeAccountPage(title: String, loading: Boolean, onBack: () -> Unit, onRefresh: () -> Unit, content: @Composable () -> Unit) {
@@ -186,5 +194,101 @@ fun NativeOptionsScreen(state: UiState, onRefresh: () -> Unit, onSelect: (String
         }
         state.balance?.let { GradientButton(it.label, onBalance, label = "Баланс") }
         OutlinedButton(onClick = onBalance, modifier = Modifier.fillMaxWidth()) { Text("Пополнить баланс") }
+    }
+}
+
+@Composable
+fun NativeReferralsScreen(state: UiState, onLoad: () -> Unit, onCopy: (String) -> Unit, onShare: (String) -> Unit, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { onLoad() }
+    NativeAccountPage("Рефералы", state.communityLoading, onBack, onLoad) {
+        state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        val info = state.referralInfo
+        if (info == null) Text(if (state.communityLoading) "Загружаем реферальную программу…" else "Данные пока недоступны. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
+        else {
+            AccountCard("Приглашайте друзей") { Text(info.description, fontSize = 16.sp, lineHeight = 24.sp) }
+            listOf("Сайт" to info.siteUrl, "Telegram-бот" to info.botUrl).forEach { (title, url) ->
+                AccountCard(title) {
+                    if (url.isNullOrBlank()) Text("Ссылка пока недоступна")
+                    else {
+                        Text(url, fontSize = 15.sp, lineHeight = 22.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { onCopy(url) }, modifier = Modifier.weight(1f)) { Text("Скопировать") }
+                            OutlinedButton(onClick = { onShare(url) }, modifier = Modifier.weight(1f)) { Text("Отправить") }
+                        }
+                    }
+                }
+            }
+            AccountCard("Ваши результаты") {
+                Text("Приглашено: ${info.invited}")
+                Text("Совершили оплату: ${info.purchased}")
+                Text("Начислено: ${info.earned}")
+                if (info.earnedDays > 0) Text("Дней подписки начислено: ${info.earnedDays}")
+            }
+        }
+    }
+}
+
+@Composable
+fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -> Unit, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { onLoad() }
+    val info = state.rouletteInfo
+    var selected by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    var targetAngle by remember { mutableStateOf(0f) }
+    var animating by remember { mutableStateOf(false) }
+    var seconds by remember(info) { mutableStateOf(info?.secondsLeft ?: 0L) }
+    val angle by animateFloatAsState(targetAngle, tween(2200, easing = FastOutSlowInEasing), finishedListener = { animating = false })
+    LaunchedEffect(info) {
+        if (selected !in info?.subscriptions.orEmpty().map { it.id }) selected = info?.subscriptions?.firstOrNull()?.id
+        while (seconds > 0) { kotlinx.coroutines.delay(1000); seconds-- }
+        if (info != null && !info.canSpin && info.enabled && info.secondsLeft > 0) onLoad()
+    }
+    LaunchedEffect(state.rouletteResult?.id) {
+        val result = state.rouletteResult ?: return@LaunchedEffect
+        val sectors = info?.sectors.orEmpty()
+        val index = sectors.indexOfFirst { it.id == result.sectorId }
+        if (index >= 0 && sectors.isNotEmpty()) {
+            val desired = (360f - (index + 0.5f) * (360f / sectors.size)) % 360f
+            targetAngle += 1800f + (desired - targetAngle % 360f + 360f) % 360f
+            animating = true
+        }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(if (info?.pendingReward == true) "Получить приз?" else "Вращать рулетку?") }, text = { Text("Попытка бесплатная. Приз и время следующей попытки определяет сервер. Призы подписки будут применены к выбранной подписке.") }, confirmButton = { TextButton(onClick = { confirm = false; onSpin(selected) }, enabled = !state.busy) { Text("Продолжить") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } })
+    NativeAccountPage("Рулетка удачи", state.communityLoading, onBack, onLoad) {
+        state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (info == null) Text(if (state.communityLoading) "Загружаем рулетку…" else "Не удалось получить данные. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
+        else {
+            if (info.sectors.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("▼", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
+                    Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.size(232.dp).rotate(angle)) {
+                            val step = 360f / info.sectors.size
+                            info.sectors.forEachIndexed { i, sector ->
+                                val color = runCatching { Color((0xFF000000 or sector.color.removePrefix("#").toLong(16)).toInt()) }.getOrDefault(Color(0xFFD6A363))
+                                drawArc(color, -90f + i * step, step, true)
+                            }
+                            drawCircle(Color(0xFF1B140E), radius = 44.dp.toPx())
+                        }
+                        Text(if (state.busy || animating) "✦" else "VPN", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    }
+                }
+            }
+            AccountCard("Приз") {
+                Text(if (state.busy || animating) "Определяем результат…" else state.rouletteResult?.label ?: "Испытайте удачу — попытка бесплатная", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                if (!info.enabled) Text("Рулетка временно отключена")
+                else if (!info.canSpin) Text("До следующей попытки: ${seconds / 3600} ч ${(seconds % 3600) / 60} мин ${seconds % 60} сек")
+                if (info.subscriptions.isNotEmpty()) {
+                    Text("К какой подписке применить приз:")
+                    info.subscriptions.forEach { sub -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected == sub.id, onClick = { selected = sub.id }, enabled = !state.busy && !animating)
+                        Text(sub.name)
+                    } }
+                }
+                GradientButton(if (info.pendingReward) "Получить приз" else "Вращать бесплатно", { confirm = true }, enabled = info.enabled && info.canSpin && !state.busy && !animating)
+            }
+            AccountCard("Возможные призы") { info.sectors.forEach { Text("• ${it.label}", fontSize = 16.sp, lineHeight = 23.sp) } }
+            if (info.history.isNotEmpty()) AccountCard("Последние выигрыши") { info.history.forEach { Text(it) } }
+        }
     }
 }

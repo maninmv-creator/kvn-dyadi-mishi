@@ -331,6 +331,18 @@ fun main(args: Array<String>) {
     eq("документы STEALTHNET", listOf(snLegal.siteUrl, snLegal.privacyUrl, snLegal.offerUrl, snLegal.supportUrl), listOf("https://a.example", "https://a.example/p", "", "tg://resolve?domain=a"))
     eq("документы Bedolaga", LegalDocs.bedolaga(Json.parse("""{"content":"<p>Политика</p>"}"""), Json.parse("""{"content":"Оферта"}""")).let { it.privacyText to it.offerText }, "Политика" to "Оферта")
 
+    val referralInfo = CommunityMapper.referrals(Json.parse("""{"referralCode":"ref/plus+","referralRewardMode":"days","referralRewardDays":3,"referralCount":5,"l1Purchased":2,"totalEarned":120,"referralRewardCurrency":"rub"}"""), Json.parse("""{"publicAppUrl":"https://service.example/","telegramBotUsername":"Valid_Bot"}"""))
+    eq("Реферальная ссылка с экранированием", referralInfo.siteUrl, "https://service.example/cabinet/register?ref=ref%2Fplus%2B")
+    eq("Реферальная ссылка бота", referralInfo.botUrl, "https://t.me/Valid_Bot?start=ref_ref%2Fplus%2B")
+    eq("Серверная статистика рефералов", referralInfo.invited to referralInfo.purchased, 5 to 2)
+    eq("Небезопасный URL не показывается", CommunityMapper.referrals(mapOf("referralCode" to "x"), mapOf("publicAppUrl" to "javascript:x")).siteUrl, null)
+    val rouletteData = CommunityMapper.roulette(Json.parse("""{"enabled":true,"canSpin":false,"pendingReward":false,"secondsLeft":45,"sectors":[{"id":"win","label":"День подписки","color":"#d6a363"}],"subscriptions":[{"id":"real-subscription-id","name":"Подписка"}],"recentSpins":[{"rewardLabel":"Получено 10 рублей"}]}"""))
+    eq("Рулетка соблюдает серверное ограничение", rouletteData.canSpin to rouletteData.secondsLeft, false to 45L)
+    eq("Рулетка передаёт настоящий ID подписки", rouletteData.subscriptions.first().id, "real-subscription-id")
+    eq("История серверных выигрышей", rouletteData.history, listOf("Получено 10 рублей"))
+    eq("Приз берётся из серверного ответа", CommunityMapper.result(Json.parse("""{"spinId":"spin-1","sectorId":"win","reward":{"label":"Ваш приз"}}""")).label, "Ваш приз")
+    check("Пустой результат не создаёт выдуманный приз", runCatching { CommunityMapper.result(emptyMap<String, Any?>()) }.isFailure)
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }

@@ -106,6 +106,12 @@ data class UiState(
     val subscriptionUpdatedAt: Long? = null,
     val message: String? = null,
     val paymentUrl: String? = null,
+    val referralInfo: app.vpn.core.ReferralInfo? = null,
+    val rouletteInfo: app.vpn.core.RouletteInfo? = null,
+    val rouletteResult: app.vpn.core.RouletteResult? = null,
+    val openNativePage: String? = null,
+    val communityLoading: Boolean = false,
+    val communityError: String? = null,
 ) {
     val subscription: Subscription? get() = subscriptions.firstOrNull { it.id == selectedSubscriptionId }
     val selectedNode: ServerNode? get() = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
@@ -615,8 +621,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun buy(tariff: Tariff, period: TariffPeriod) = action {
         val selected = _state.value.subscription
-        if (selected?.isSecondary == true && selected.tariffId != tariff.id) throw ApiException(0, "Для смены тарифа дополнительной подписки откройте полный кабинет.")
+        if (selected?.isSecondary == true && selected.tariffId != tariff.id) throw ApiException(0, "Для продления дополнительной подписки выберите её текущий тариф.")
         show(app.cabinet.purchaseTariff(tariff, period, _state.value.subscription))
+        refresh()
+    }
+
+    fun requestNativePage(path: String) { _state.update { it.copy(openNativePage = path) } }
+    fun consumeNativePage() { _state.update { it.copy(openNativePage = null) } }
+    fun loadCommunity(roulette: Boolean) {
+        viewModelScope.launch {
+            if (_state.value.communityLoading) return@launch
+            _state.update { it.copy(communityLoading = true, communityError = null) }
+            try {
+                if (roulette) { val value = app.cabinet.rouletteInfo(); _state.update { it.copy(rouletteInfo = value) } }
+                else { val value = app.cabinet.referralInfo(); _state.update { it.copy(referralInfo = value) } }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { _state.update { it.copy(communityError = errorText(e)) } }
+            finally { _state.update { it.copy(communityLoading = false) } }
+        }
+    }
+    fun spinRoulette(subscriptionId: String?) = action {
+        val info = _state.value.rouletteInfo ?: throw ApiException(0, "Обновите рулетку.")
+        if (!info.enabled || !info.canSpin) throw ApiException(0, "Следующая попытка пока недоступна.")
+        if (subscriptionId != null && info.subscriptions.none { it.id == subscriptionId }) throw ApiException(0, "Выберите подписку из списка.")
+        val result = app.cabinet.spinRoulette(subscriptionId)
+        _state.update { it.copy(rouletteResult = result) }
+        loadCommunity(true)
         refresh()
     }
 

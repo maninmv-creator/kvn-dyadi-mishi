@@ -199,6 +199,9 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
 
     override suspend fun legalDocs() = LegalDocs.stealthnet(publicConfig())
 
+    override suspend fun referralInfo() = app.vpn.core.CommunityMapper.referrals(call("GET", "/client/referral-stats").body, publicConfig())
+    override suspend fun rouletteInfo() = app.vpn.core.CommunityMapper.roulette(call("GET", "/client/roulette").body)
+    override suspend fun spinRoulette(subscriptionId: String?) = app.vpn.core.CommunityMapper.result(call("POST", "/client/roulette/spin", if (subscriptionId == null) emptyMap() else mapOf("subscriptionId" to subscriptionId)).body)
     override suspend fun rouletteEnabled() = call("GET", "/client/roulette").body.asObj().bool("enabled")
 
     /** Запрос продлевает вход, если срок токена уже закончился. */

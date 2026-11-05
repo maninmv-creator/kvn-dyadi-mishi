@@ -157,6 +157,11 @@ class MainActivity : ComponentActivity() {
     /** Открываем только https и tg: адреса приходят с сервера. */
     private fun openExternal(url: String) {
         val uri = Uri.parse(url)
+        val cabinetHost = runCatching { Uri.parse(vm.config.value.cabinetBaseUrl).host }.getOrNull()
+        if (uri.host == cabinetHost && (uri.path.orEmpty().startsWith("/cabinet") || uri.path == "/" || uri.path.isNullOrEmpty())) {
+            vm.requestNativePage(uri.path.orEmpty())
+            return
+        }
         if (uri.scheme != "https" && uri.scheme != "tg") return
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -186,8 +191,6 @@ class MainActivity : ComponentActivity() {
             var showBypassIntro by remember { mutableStateOf((application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
             var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
-            val webCabinet = config.botType == "stealthnet" && WebCabinet.supported
-        val nativeCabinet = tab == 1 && cabinetPath in listOf("/cabinet/dashboard", "/cabinet/tariffs", "/cabinet/wallet")
         var telegramReminderDismissed by remember(loggedIn) { mutableStateOf(false) }
 
 
@@ -227,6 +230,19 @@ class MainActivity : ComponentActivity() {
                     snackbar.showSnackbar(it)
                 }
             }
+            LaunchedEffect(state.openNativePage) {
+    state.openNativePage?.let { path ->
+        vm.consumeNativePage()
+        when {
+            path.contains("roulette") -> tab = 9
+            path.contains("referral") -> tab = 10
+            path.contains("profile") -> tab = 3
+            path.contains("option") -> tab = 8
+            path.contains("wallet") || path.contains("balance") -> { cabinetPath = "/cabinet/wallet"; tab = 1 }
+            else -> { cabinetPath = "/cabinet/tariffs"; tab = 1 }
+        }
+    }
+}
             LaunchedEffect(state.paymentUrl) {
                 state.paymentUrl?.let {
                     vm.consumePaymentUrl()
@@ -248,32 +264,23 @@ class MainActivity : ComponentActivity() {
                         !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         else -> BrandBackground((application as VpnApp).config.resolveMediaUrl(config.backgroundUrl), config.backgroundDim) {
                             // Картинка из редактора важнее: сеть рисуем, только если её нет.
-                            val cyber = config.backgroundUrl.isEmpty() && !(loggedIn && webCabinet && tab == 1 && !nativeCabinet)
+                            val cyber = config.backgroundUrl.isEmpty()
                             if (cyber && tab != 6) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
                             CyberTheme(cyber) {
                             Scaffold(
                             containerColor = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onBackground,
                             bottomBar = {
-                                // В кабинете панели своё меню, второе снизу только мешало бы.
-                                if (loggedIn && !(webCabinet && tab == 1 && !nativeCabinet)) {
+                                if (loggedIn) {
                                     IosTabBar(
                                         items = buildList {
                                             add(TabItem("Главная", TabIcons.Home))
-                                            add(TabItem("Кабинет", TabIcons.Cabinet))
                                             add(TabItem("Новости", TabIcons.News))
                                             add(TabItem("Профиль", TabIcons.Account))
                                             add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                         },
-                                        selected = when {
-                                            tab == 8 -> 0
-                                        tab > 4 -> 4
-                                            else -> tab
-                                        },
-                                        onSelect = { index ->
-                                            cabinetPath = if (index == 3) "/cabinet/profile" else CABINET_HOME
-                                            tab = index
-                                        },
+                                        selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7 -> 3; else -> 0 },
+                                        onSelect = { index -> tab = listOf(0, 2, 3, 4)[index] },
                                     )
                                 }
                             },
@@ -303,7 +310,7 @@ class MainActivity : ComponentActivity() {
                                             tab = 1
                                         },
                                         onTrial = vm::activateTrial,
-                                        onOpenRoulette = if (webCabinet) ({ cabinetPath = "/cabinet/roulette"; tab = 1 }) else null,
+                                        onOpenRoulette = if (config.botType == "stealthnet") ({ tab = 9 }) else null,
                                         onOpenOptions = if (config.botType == "stealthnet") ({ tab = 8 }) else null,
                                         onCopyConnection = { url ->
                                             val clip = android.content.ClipData.newPlainText("Подписка VPN", url)
@@ -316,13 +323,21 @@ class MainActivity : ComponentActivity() {
                                             try { startActivity(Intent.createChooser(send, "Отправить ссылку подписки")) }
                                             catch (_: ActivityNotFoundException) { Toast.makeText(this@MainActivity, "Нет приложения для отправки", Toast.LENGTH_SHORT).show() }
                                         },
-                                        onOpenReferrals = if (webCabinet) ({ cabinetPath = "/cabinet/referral"; tab = 1 }) else null,
+                                        onOpenReferrals = if (config.botType == "stealthnet") ({ tab = 10 }) else null,
                                         onClearDevices = vm::clearDevices,
                                         onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                         onSupport = ::openExternal,
                                         onOpenSupport = { tab = 7 },
                                         onOpenUpdates = { tab = 5 },
                                     )
+                                tab == 9 -> app.vpn.client.ui.NativeRouletteScreen(state, { vm.loadCommunity(true) }, vm::spinRoulette, { tab = 0 })
+                                tab == 10 -> app.vpn.client.ui.NativeReferralsScreen(state, { vm.loadCommunity(false) }, { url ->
+      getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Реферальная ссылка", url))
+      Toast.makeText(this@MainActivity, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
+  }, { url ->
+      try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }, "Отправить реферальную ссылку")) }
+      catch (_: ActivityNotFoundException) { Toast.makeText(this@MainActivity, "Нет приложения для отправки", Toast.LENGTH_SHORT).show() }
+  }, { tab = 0 })
                                 tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
                                     state, vm::refreshCabinet, vm::linkTelegram, vm::linkEmail, vm::changePassword,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
@@ -344,6 +359,7 @@ class MainActivity : ComponentActivity() {
                                             tab = 0
                                         },
                                         onOpenBypass = { tab = 6 },
+                                        onOpenProfile = { tab = 3 },
                                         onAddQuickTile = ::requestQuickTile,
                                     )
                                     tab == 5 -> UpdatesScreen(
@@ -370,39 +386,6 @@ class MainActivity : ComponentActivity() {
                                         onSend = vm::sendTicketMessage,
                                         onOpenLink = ::openExternal,
                                     )
-                                    webCabinet && !nativeCabinet -> {
-                                        var attempt by rememberSaveable { mutableIntStateOf(0) }
-                                        var token by remember { mutableStateOf<String?>(null) }
-                                        var tokenFailed by remember { mutableStateOf(false) }
-                                        LaunchedEffect(attempt, loggedIn) {
-                                            tokenFailed = false
-                                            token = vm.webCabinetToken()
-                                            tokenFailed = token == null
-                                        }
-                                        // Покупка в кабинете сразу должна обновить подписку на главной.
-                                        DisposableEffect(Unit) { onDispose { if (vm.loggedIn.value) vm.refresh() } }
-                                        val current = token
-                                        // Отступы от системных панелей уже заданы Scaffold, повторять их не нужно.
-                                        Box(Modifier.fillMaxSize().consumeWindowInsets(padding)) { when {
-                                            current != null -> WebCabinetScreen(
-                                                apiBaseUrl = config.cabinetBaseUrl,
-                                                token = current,
-                                                path = cabinetPath,
-                                                onHome = {
-                                                    cabinetPath = CABINET_HOME
-                                                    tab = 0
-                                                },
-                                                onLoggedOut = {
-                                                    vm.logout()
-                                                    cabinetPath = CABINET_HOME
-                                                    tab = 0
-                                                },
-                                                onOpenExternal = ::openExternal,
-                                            )
-                                            tokenFailed -> WebCabinetError("Не удалось открыть кабинет. Проверьте интернет.") { attempt++ }
-                                            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                                        } }
-                                    }
                                     else -> CabinetScreen(
                                         state,
                                         onSelectSubscription = vm::selectSubscription,
@@ -416,7 +399,6 @@ class MainActivity : ComponentActivity() {
                                         onBuyDevices = vm::buyDevices,
                                     initialSection = if (cabinetPath == "/cabinet/wallet") 2 else 1,
                                     onRefresh = vm::refreshCabinet,
-                                    onOpenFullCabinet = { cabinetPath = "/cabinet/dashboard?full=1"; tab = 1 },
                                     )
                                 }
                             }

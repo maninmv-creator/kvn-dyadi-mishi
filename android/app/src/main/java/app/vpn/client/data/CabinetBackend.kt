@@ -63,6 +63,9 @@ interface CabinetBackend {
     suspend fun deviceOffers(subscription: Subscription): List<DeviceOffer>
     suspend fun buyDevices(subscription: Subscription, offer: DeviceOffer): String
     suspend fun legalDocs(): LegalDocs
+    suspend fun referralInfo(): app.vpn.core.ReferralInfo? = null
+    suspend fun rouletteInfo(): app.vpn.core.RouletteInfo? = null
+    suspend fun spinRoulette(subscriptionId: String?): app.vpn.core.RouletteResult = throw ApiException(0, "Рулетка недоступна.")
     suspend fun rouletteEnabled(): Boolean
     suspend fun tickets(): List<SupportTicket>
     suspend fun ticket(id: String): SupportTicketDetail
