@@ -104,6 +104,13 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         icon = icon,
         state = rememberWindowState(size = DpSize(860.dp, 680.dp)),
     ) {
+        androidx.compose.runtime.DisposableEffect(window, loggedIn) {
+            val listener = object : java.awt.event.WindowAdapter() {
+                override fun windowGainedFocus(event: java.awt.event.WindowEvent) { if (loggedIn) model.refreshCabinet() }
+            }
+            window.addWindowFocusListener(listener)
+            onDispose { window.removeWindowFocusListener(listener) }
+        }
         val snackbar = remember { SnackbarHostState() }
         var tab by remember { mutableIntStateOf(0) }
         var splash by remember { mutableStateOf(true) }
@@ -173,6 +180,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                         add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                     },
                                     selected = when {
+                                        tab == 8 -> 0
                                         tab > 4 -> 4
                                         else -> tab
                                     },
@@ -213,7 +221,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onOpenUpdates = { tab = 5 },
                                     onTrial = model::activateTrial,
                                     onOpenRoulette = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/roulette"; tab = 1 }) else null,
-                                    onOpenOptions = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/extra-options"; tab = 1 }) else null,
+                                    onOpenOptions = if (config.botType == "stealthnet") ({ tab = 8 }) else null,
                                     onCopyConnection = { url -> java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null) },
                                     onShareConnection = { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) },
                                     onOpenReferrals = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/referral"; tab = 1 }) else null,
@@ -221,6 +229,15 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openExternal,
+                                )
+                                tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
+                                    state, model::refreshCabinet, model::linkTelegram, model::linkEmail, model::changePassword,
+                                    onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
+                                    onLogout = { model.logout(); tab = 0 }, onBack = { tab = 0 },
+                                )
+                                tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
+                                    state, model::refreshCabinet, model::selectSubscription, model::buyExtraOption,
+                                    onBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 }, onBack = { tab = 0 },
                                 )
                                 tab == 4 -> MoreScreen(
                                     config,

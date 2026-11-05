@@ -70,6 +70,8 @@ data class UiState(
     val balance: Balance? = null,
     val cabinetLoading: Boolean = false,
     val telegramLinked: Boolean? = null,
+    val profile: app.vpn.core.AccountProfile? = null,
+    val extraOptions: app.vpn.core.ExtraOptionCatalog? = null,
     val options: PurchaseOptions? = null,
     val methods: List<PaymentMethod> = emptyList(),
     val trial: TrialInfo? = null,
@@ -230,6 +232,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onResume() {
+        if (loggedIn.value) refreshCabinet()
         if (_state.value.configReady && System.currentTimeMillis() - lastRefresh > 30_000) {
             checkUpdate()
             if (loggedIn.value) refresh() else lastRefresh = System.currentTimeMillis()
@@ -306,7 +309,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(cabinetLoading = true) }
         try {
             kotlinx.coroutines.coroutineScope {
-                launch { quiet { app.cabinet.telegramLinked() }?.let { value -> if (loggedIn.value) _state.update { it.copy(telegramLinked = value) } } }
+                launch { quiet { app.cabinet.accountProfile() }?.let { value -> if (loggedIn.value) _state.update { it.copy(profile = value, telegramLinked = value.telegramLinked) } } }
+                launch { quiet { app.cabinet.extraOptions() }?.let { value -> if (loggedIn.value) _state.update { it.copy(extraOptions = value) } } }
                 launch { quiet { app.cabinet.balance() }?.let { value -> if (loggedIn.value) _state.update { it.copy(balance = value) } } }
                 launch { quiet { app.cabinet.purchaseOptions() }?.let { value -> if (loggedIn.value) _state.update { it.copy(options = value) } } }
                 launch { quiet { app.cabinet.paymentMethods() }?.let { value -> if (loggedIn.value) _state.update { it.copy(methods = value) } } }
@@ -613,6 +617,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val selected = _state.value.subscription
         if (selected?.isSecondary == true && selected.tariffId != tariff.id) throw ApiException(0, "Для смены тарифа дополнительной подписки откройте полный кабинет.")
         show(app.cabinet.purchaseTariff(tariff, period, _state.value.subscription))
+        refresh()
+    }
+
+    fun linkEmail(email: String) = action {
+        show(app.cabinet.requestLinkEmail(email))
+        refreshCabinet()
+    }
+    fun changePassword(current: String, fresh: String) = action {
+        if (fresh.length < 8 || fresh.length > 128) throw ApiException(0, "Пароль должен содержать от 8 до 128 символов.")
+        show(app.cabinet.updatePassword(current, fresh))
+        refreshCabinet()
+    }
+    fun buyExtraOption(option: app.vpn.core.ExtraOption, subscription: Subscription) = action {
+        if (_state.value.extraOptions?.enabled != true || _state.value.subscriptions.none { it.id == subscription.id && it.isUsable }) throw ApiException(0, "Обновите подписки перед покупкой опции.")
+        show(app.cabinet.buyExtraOption(subscription, option))
         refresh()
     }
 

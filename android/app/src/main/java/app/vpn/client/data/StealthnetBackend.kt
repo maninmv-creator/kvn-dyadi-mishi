@@ -104,6 +104,21 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
 
     override suspend fun connectionUrl(subscription: Subscription): String? = subscription.subscriptionUrl
 
+    override suspend fun accountProfile() = StealthnetMapper.profile(me())
+    override suspend fun extraOptions() = StealthnetMapper.extraOptions(publicConfig())
+    override suspend fun buyExtraOption(subscription: Subscription, option: app.vpn.core.ExtraOption): String {
+        val body = linkedMapOf<String, Any?>("extraOption" to mapOf("kind" to option.kind, "productId" to option.id))
+        if (subscription.isSecondary) body["targetSubscriptionId"] = subscription.id
+        return call("POST", "/client/payments/balance/option", body).body.asObj().str("message", "Опция подключена")
+    }
+    override suspend fun requestLinkEmail(email: String): String = call("POST", "/client/link-email-request", mapOf("email" to email.trim())).body.asObj().str("message", "Письмо для подтверждения отправлено.")
+    override suspend fun updatePassword(current: String, fresh: String): String {
+        val hasPassword = me().asObj()["hasPassword"] as? Boolean ?: throw ApiException(0, "Обновите профиль и повторите попытку.")
+        val body = linkedMapOf("newPassword" to fresh)
+        if (hasPassword) body["currentPassword"] = current
+        return call("POST", if (hasPassword) "/client/change-password" else "/client/set-password", body).body.asObj().str("message", "Пароль сохранён.")
+    }
+
     override suspend fun telegramLinked(): Boolean? = StealthnetMapper.telegramLinked(me())
 
     override suspend fun requestTelegramLink(): String {

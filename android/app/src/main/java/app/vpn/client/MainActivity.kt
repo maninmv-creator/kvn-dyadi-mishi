@@ -242,7 +242,8 @@ class MainActivity : ComponentActivity() {
                                             add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                         },
                                         selected = when {
-                                            tab > 4 -> 4
+                                            tab == 8 -> 0
+                                        tab > 4 -> 4
                                             else -> tab
                                         },
                                         onSelect = { index ->
@@ -279,7 +280,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onTrial = vm::activateTrial,
                                         onOpenRoulette = if (webCabinet) ({ cabinetPath = "/cabinet/roulette"; tab = 1 }) else null,
-                                        onOpenOptions = if (webCabinet) ({ cabinetPath = "/cabinet/extra-options"; tab = 1 }) else null,
+                                        onOpenOptions = if (config.botType == "stealthnet") ({ tab = 8 }) else null,
                                         onCopyConnection = { url ->
                                             val clip = android.content.ClipData.newPlainText("Подписка VPN", url)
                                             if (Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
@@ -298,6 +299,15 @@ class MainActivity : ComponentActivity() {
                                         onOpenSupport = { tab = 7 },
                                         onOpenUpdates = { tab = 5 },
                                     )
+                                tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
+                                    state, vm::refreshCabinet, vm::linkTelegram, vm::linkEmail, vm::changePassword,
+                                    onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
+                                    onLogout = { vm.logout(); tab = 0 }, onBack = { tab = 0 },
+                                )
+                                tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
+                                    state, vm::refreshCabinet, vm::selectSubscription, vm::buyExtraOption,
+                                    onBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 }, onBack = { tab = 0 },
+                                )
                                     tab == 4 -> MoreScreen(
                                         config,
                                         legal = state.legal,

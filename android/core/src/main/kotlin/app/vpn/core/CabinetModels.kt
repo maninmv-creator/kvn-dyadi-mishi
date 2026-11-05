@@ -31,6 +31,24 @@ data class PaymentMethod(val id: String, val name: String, val minKopeks: Long =
 data class TrialInfo(val available: Boolean, val days: Int, val requiresPayment: Boolean, val id: String? = null)
 data class Balance(val label: String, val currencySymbol: String)
 
+data class AccountProfile(
+    val id: String, val email: String?, val telegramUsername: String?, val telegramLinked: Boolean?,
+    val language: String, val currency: String, val createdAt: String?, val hasPassword: Boolean?,
+    val totpEnabled: Boolean?, val autoRenewEnabled: Boolean?,
+)
+
+data class ExtraOption(val id: String, val kind: String, val title: String, val description: String, val price: Double, val currency: String) {
+    private fun label(amount: Double) = String.format(Locale.forLanguageTag("ru"), "%.2f %s", amount, StealthnetMapper.symbol(currency))
+    val basePriceLabel: String get() = label(price)
+    fun priceFor(subscription: Subscription, now: Long = System.currentTimeMillis()): Double {
+        if (kind != "devices") return price
+        val end = subscription.endDate?.let { raw -> runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull() ?: parseIsoEpochSeconds(raw)?.times(1000) } ?: return price
+        return kotlin.math.floor(price * kotlin.math.max(1.0, (end - now) / 86_400_000.0) / 30.0)
+    }
+    fun priceLabelFor(subscription: Subscription): String = label(priceFor(subscription))
+}
+data class ExtraOptionCatalog(val enabled: Boolean, val items: List<ExtraOption>)
+
 private const val BYTES_IN_GB = 1024.0 * 1024 * 1024
 
 fun parseIsoEpochSeconds(iso: String?): Long? {
@@ -129,6 +147,27 @@ object StealthnetMapper {
             )
         }
         return PurchaseOptions(true, tariffs)
+    }
+
+    fun profile(me: Any?): AccountProfile? {
+        val o = me.asObj()
+        if (o.str("id").isBlank()) return null
+        return AccountProfile(o.str("id"), o.strOrNull("email"), o.strOrNull("telegramUsername"), telegramLinked(me), o.str("preferredLang", "ru"), o.str("preferredCurrency", "rub"), o.strOrNull("createdAt"), o["hasPassword"] as? Boolean, o["totpEnabled"] as? Boolean, o["autoRenewEnabled"] as? Boolean)
+    }
+
+    fun extraOptions(body: Any?): ExtraOptionCatalog {
+        val o = body.asObj()
+        val enabled = o.bool("sellOptionsEnabled")
+        val items = if (!enabled) emptyList() else o["sellOptions"].asList().map { it.asObj() }.filter { it.str("kind") in setOf("devices", "traffic", "servers") && it.str("id").isNotBlank() && it["price"] is Number && it.dbl("price") >= 0 }.map { item ->
+            val kind = item.str("kind")
+            val detail = when (kind) {
+                "devices" -> "+${item.int("deviceCount")} устройств. Опция действует до окончания выбранной подписки."
+                "traffic" -> "+${item.dbl("trafficGb").toLong()} ГБ трафика для выбранной подписки."
+                else -> if (item.dbl("trafficGb") > 0) "Дополнительные серверы и ${item.dbl("trafficGb").toLong()} ГБ трафика." else "Доступ к дополнительным серверам для выбранной подписки."
+            }
+            ExtraOption(item.str("id"), kind, item.str("name").ifBlank { when (kind) { "devices" -> "Дополнительные устройства"; "traffic" -> "Дополнительный трафик"; else -> "Дополнительные серверы" } }, detail, item.dbl("price"), item.str("currency", "rub"))
+        }
+        return ExtraOptionCatalog(enabled, items)
     }
 
     fun telegramLinked(me: Any?): Boolean? {

@@ -43,6 +43,11 @@ interface CabinetBackend {
     suspend fun awaitTelegramLogin(login: TelegramLogin)
     suspend fun subscriptions(): List<Subscription>
     suspend fun connectionUrl(subscription: Subscription): String?
+    suspend fun accountProfile(): app.vpn.core.AccountProfile? = null
+    suspend fun extraOptions(): app.vpn.core.ExtraOptionCatalog? = null
+    suspend fun buyExtraOption(subscription: Subscription, option: app.vpn.core.ExtraOption): String = throw ApiException(0, "Опции недоступны.")
+    suspend fun requestLinkEmail(email: String): String = throw ApiException(0, "Привязка email недоступна.")
+    suspend fun updatePassword(current: String, fresh: String): String = throw ApiException(0, "Изменение пароля недоступно.")
     suspend fun telegramLinked(): Boolean? = null
     suspend fun requestTelegramLink(): String? = null
     suspend fun balance(): Balance

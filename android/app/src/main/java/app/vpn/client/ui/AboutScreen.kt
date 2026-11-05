@@ -7,6 +7,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
@@ -112,17 +113,18 @@ fun MoreScreen(
         BackHandler(onBack = { contactsOpen = false })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             BrandTextButton(onClick = { contactsOpen = false }) { Text("← Назад") }
-            Text("Контакты", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Контакты", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(48.dp))
             listOf(
                 Triple("Телеграм-бот", "Подписка, оплата и управление в Telegram", "https://t.me/Uncle_Misha_M_bot"),
                 Triple("Новостная группа", "Новости сервиса, объявления и общение", "https://t.me/KVN_from_Uncle_Misha"),
                 Triple("Личный кабинет", "Подписка и настройки аккаунта на сайте", "https://unclemisha.ru"),
                 Triple("Создатель проекта", "Михаил Манин — написать лично", "https://t.me/ManinMiha"),
             ).forEach { (title, description, url) ->
-                androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), shape = RoundedCornerShape(18.dp), colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF10232D), contentColor = Color(0xFFF1FAF7))) {
                     Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(title, fontWeight = FontWeight.Bold)
-                        Text(description, fontSize = 13.sp, textAlign = TextAlign.Center)
+                        Text(description, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, color = Color(0xFFCDDFDB))
                     }
                 }
             }
