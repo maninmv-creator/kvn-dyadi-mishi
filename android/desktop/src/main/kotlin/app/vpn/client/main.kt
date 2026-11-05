@@ -65,6 +65,7 @@ private fun openExternal(url: String) {
 }
 
 fun main(args: Array<String>) {
+    NativeRuntime.configureIpc()
     if (args.contentEquals(arrayOf("--startup-check"))) StartupCheck.main(args)
     else desktopApplication()
 }

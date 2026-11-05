@@ -26,6 +26,11 @@ object StartupCheck {
                 .bufferedReader().use { RemoteConfig.parse(it.readText()) }
             check(defaults.cabinetBaseUrl.startsWith("https://"))
             Tunnel(store) // Optional traffic metrics must not initialize Java's NIO selector at startup.
+            // Reproduce the non-ASCII Windows profile case even on English CI runners.
+            System.setProperty("java.io.tmpdir", java.io.File(store.dir, "проверка-пути").path)
+            NativeRuntime.configureIpc()
+            check(System.getProperty("jdk.net.unixdomain.tmpdir").all { it.code < 128 })
+            java.nio.channels.Selector.open().use { }
             println("Windows startup check passed: packaged configuration, encrypted storage, tunnel initialization")
             exitProcess(0)
         } catch (error: Throwable) {
