@@ -200,6 +200,8 @@ private fun desktopApplication() = application {
                                     onCopyConnection = { url -> java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null) },
                                     onShareConnection = { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) },
                                     onOpenReferrals = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/referral"; tab = 1 }) else null,
+                                    onClearDevices = model::clearDevices,
+                                    onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openExternal,
                                 )

@@ -42,6 +42,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -300,8 +302,9 @@ fun BrandTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled:
 
 /** Плитки «Подписка» и «Устройства» на главном экране. */
 @Composable
-fun StatTiles(state: UiState) {
+fun StatTiles(state: UiState, onClearDevices: (() -> Unit)? = null) {
     val sub = state.subscription ?: return
+    var confirmClear by remember { mutableStateOf(false) }
     val days = daysLeft(sub.endDate)
     val period = when {
         days == null -> sub.displayName
@@ -310,21 +313,40 @@ fun StatTiles(state: UiState) {
         else -> "$days дн."
     }
     val devices = when {
+        state.devicesLoaded && sub.deviceLimit > 0 -> "${state.devices.size} из ${sub.deviceLimit}"
         sub.deviceLimit <= 0 -> state.devices.size.toString()
         state.devices.isNotEmpty() -> "${state.devices.size} из ${sub.deviceLimit}"
         else -> "до ${sub.deviceLimit}"
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatTile("Подписка", period, Modifier.weight(1f))
-        StatTile("Устройства", devices, Modifier.weight(1f))
+        StatTile("Устройства", devices, Modifier.weight(1f), enabled = !state.busy, onAction = onClearDevices?.let { { confirmClear = true } })
     }
+    if (confirmClear) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Очистить устройства?") },
+        text = { Text("VPN отключится. Все привязки устройств текущей подписки будут удалены в сервисе. При новом подключении устройство сможет зарегистрироваться заново.") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; onClearDevices?.invoke() }) { Text("Очистить") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Отмена") } },
+    )
 }
 
 @Composable
-private fun StatTile(title: String, value: String, modifier: Modifier) {
+private fun StatTile(title: String, value: String, modifier: Modifier, enabled: Boolean = true, onAction: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(colors.surfaceVariant).border(1.dp, colors.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp)).padding(14.dp)) {
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
         Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = colors.onSurface, maxLines = 1)
+        if (onAction != null) TextButton(onClick = onAction, enabled = enabled) { Text("Очистить устройства", fontSize = 11.sp) }
+    }
+}
+
+@Composable
+fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatTiles(state, onClearDevices)
+        Text("Ваш баланс", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val amount = state.balance?.label?.filter { it.isDigit() || it == ',' || it == '.' || it == '-' }?.takeIf { it.isNotEmpty() } ?: "—"
+        GradientButton(amount, onBalance)
     }
 }

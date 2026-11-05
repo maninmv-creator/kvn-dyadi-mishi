@@ -96,6 +96,7 @@ data class UiState(
     val devices: List<DeviceInfo> = emptyList(),
     val deviceOffers: List<DeviceOffer> = emptyList(),
     val devicesLoading: Boolean = false,
+    val devicesLoaded: Boolean = false,
     val devicesError: String? = null,
     val currentHwid: String? = null,
     val subscriptionUpdatedAt: Long? = null,
@@ -374,7 +375,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val list = app.cabinet.devices(sub)
                 val offers = quiet { app.cabinet.deviceOffers(sub) }.orEmpty()
-                _state.update { it.copy(devices = list, deviceOffers = offers) }
+                _state.update { it.copy(devices = list, deviceOffers = offers, devicesLoaded = true) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -390,6 +391,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.cabinet.deleteDevice(sub, device.hwid)
         show("Устройство удалено.")
         loadDevices()
+    }
+
+    fun clearDevices() = action {
+        val sub = _state.value.subscription ?: return@action
+        disconnect()
+        try {
+            val devices = app.cabinet.devices(sub).distinctBy { it.hwid }
+            for (device in devices) app.cabinet.deleteDevice(sub, device.hwid)
+            val remaining = app.cabinet.devices(sub)
+            _state.update { it.copy(devices = remaining, devicesLoaded = true) }
+            if (remaining.isNotEmpty()) throw ApiException(0, "Часть устройств осталась. Обновите список и повторите очистку.")
+            show("Устройства очищены в сервисе.")
+        } finally { loadDevices() }
     }
 
     fun buyDevices(offer: DeviceOffer) = action {

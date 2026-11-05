@@ -276,6 +276,8 @@ class MainActivity : ComponentActivity() {
                                             catch (_: ActivityNotFoundException) { Toast.makeText(this@MainActivity, "Нет приложения для отправки", Toast.LENGTH_SHORT).show() }
                                         },
                                         onOpenReferrals = if (webCabinet) ({ cabinetPath = "/cabinet/referral"; tab = 1 }) else null,
+                                        onClearDevices = vm::clearDevices,
+                                        onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                         onSupport = ::openExternal,
                                         onOpenSupport = { tab = 7 },
                                         onOpenUpdates = { tab = 5 },

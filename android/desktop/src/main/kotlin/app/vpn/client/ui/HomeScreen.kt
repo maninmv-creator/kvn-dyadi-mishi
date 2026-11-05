@@ -123,6 +123,8 @@ fun HomeScreen(
     onCopyConnection: (String) -> Unit,
     onShareConnection: (String) -> Unit,
     onOpenReferrals: (() -> Unit)?,
+    onClearDevices: () -> Unit,
+    onOpenBalance: () -> Unit,
     onTrial: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenSupport: () -> Unit,
@@ -186,7 +188,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        "expiry" -> StatTiles(state)
+                        "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
                         "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             onOpenRoulette?.let { GradientButton("Рулетка удачи", it) }
                             GradientButton(config.text("buy"), onBuy)

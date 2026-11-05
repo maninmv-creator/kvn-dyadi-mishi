@@ -160,7 +160,7 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
     }
 
     override suspend fun deleteDevice(subscription: Subscription, hwid: String) {
-        call("POST", "/client/devices/delete", mapOf("hwid" to hwid, "subscriptionId" to subscription.id))
+        call("POST", "/client/devices/delete", mapOf("hwid" to hwid, "subscriptionId" to subscription.id, "subscriptionType" to if (subscription.isSecondary) "secondary" else "root"))
     }
 
     override suspend fun deviceOffers(subscription: Subscription) = DeviceMapper.stealthnetOffers(publicConfig())

@@ -112,6 +112,8 @@ fun HomeScreen(
     onCopyConnection: (String) -> Unit,
     onShareConnection: (String) -> Unit,
     onOpenReferrals: (() -> Unit)?,
+    onClearDevices: () -> Unit,
+    onOpenBalance: () -> Unit,
     onTrial: () -> Unit,
     onSupport: (String) -> Unit,
     onOpenSupport: () -> Unit,
@@ -160,7 +162,7 @@ fun HomeScreen(
                     if (tunnel is TunnelState.Connected && speed != null) SpeedPulse(speed)
                 }
                 "traffic" -> TrafficCard(state)
-                "expiry" -> StatTiles(state)
+                "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
                 "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     onOpenRoulette?.let { GradientButton("Рулетка удачи", it) }
                     GradientButton(config.text("buy"), onBuy)
