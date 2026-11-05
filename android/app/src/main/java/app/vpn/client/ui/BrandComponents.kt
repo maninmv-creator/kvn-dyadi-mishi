@@ -80,7 +80,14 @@ private fun icon(path: String): ImageVector =
 fun ActionHint(text: String, content: @Composable () -> Unit) {
     androidx.compose.material3.TooltipBox(
         positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { androidx.compose.material3.PlainTooltip { Text(text) } },
+        tooltip = {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 4.dp,
+            ) { Text(text, modifier = Modifier.padding(8.dp)) }
+        },
         state = androidx.compose.material3.rememberTooltipState(),
         content = content,
     )
@@ -365,3 +372,4 @@ fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: ()
         GradientButton("$amount рублей", onBalance, label = "Баланс")
     }
 }
+
