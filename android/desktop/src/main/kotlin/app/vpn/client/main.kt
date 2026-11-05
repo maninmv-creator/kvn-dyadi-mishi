@@ -111,6 +111,9 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         var dismissedUpdate by remember { mutableStateOf(-1L) }
         var cabinetPath by remember { mutableStateOf("/cabinet/dashboard") }
         val logoUrl = model.logoUrl
+        val nativeCabinet = tab == 1 && cabinetPath in listOf("/cabinet/dashboard", "/cabinet/tariffs", "/cabinet/wallet")
+        var telegramReminderDismissed by remember(loggedIn) { mutableStateOf(false) }
+
 
         LaunchedEffect(tab, loggedIn, visible, state.selectedNode?.id) {
             if (tab == 0 && loggedIn && visible) while (true) {
@@ -154,7 +157,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                     !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     else -> BrandBackground(model.backgroundUrl, config.backgroundDim) {
                         val cyber = config.backgroundUrl.isEmpty()
-                        if (cyber) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
+                        if (cyber && tab != 6) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
                         CyberTheme(cyber) {
                         Scaffold(
                         containerColor = Color.Transparent,
@@ -260,7 +263,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onSend = model::sendTicketMessage,
                                     onOpenLink = ::openExternal,
                                 )
-                                model.usesWebCabinet -> WebCabinetHost(cabinetPath, window.windowHandle, !visible || state.update?.mandatory == true, model)
+                                model.usesWebCabinet && !nativeCabinet -> WebCabinetHost(cabinetPath, window.windowHandle, !visible || state.update?.mandatory == true, model)
                                 else -> CabinetScreen(
                                     state,
                                     onSelectSubscription = model::selectSubscription,
@@ -275,6 +278,9 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onLoadDevices = model::loadDevices,
                                     onDeleteDevice = model::deleteDevice,
                                     onBuyDevices = model::buyDevices,
+                                    initialSection = if (cabinetPath == "/cabinet/wallet") 2 else 1,
+                                    onRefresh = model::refreshCabinet,
+                                    onOpenFullCabinet = { cabinetPath = "/cabinet/dashboard?full=1"; tab = 1 },
                                 )
                             }
                         }
@@ -287,8 +293,13 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             state.update?.takeIf { it.mandatory }?.let { update ->
                 MandatoryUpdateScreen(update, state) { model.installUpdate { exitApplication() } }
             }
+            val showTelegramReminder = visible && !splash && loggedIn && state.telegramLinked == false && !telegramReminderDismissed && !showBypassIntro && state.update?.mandatory != true
+            if (showTelegramReminder) app.vpn.client.ui.TelegramLinkDialog(
+                onLink = { telegramReminderDismissed = true; model.linkTelegram() },
+                onLater = { telegramReminderDismissed = true },
+            )
             val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
-            if (visible && !splash && !showBypassIntro && readyUpdate != null) androidx.compose.material3.AlertDialog(
+            if (visible && !splash && !showBypassIntro && !showTelegramReminder && readyUpdate != null) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
                 title = { Text("Обновление ${readyUpdate.versionName} готово") },
                 text = { Text("Новая версия уже скачана. Установить и перезапустить приложение?") },

@@ -131,6 +131,12 @@ object StealthnetMapper {
         return PurchaseOptions(true, tariffs)
     }
 
+    fun telegramLinked(me: Any?): Boolean? {
+        val profile = me.asObj()
+        if (!profile.containsKey("telegramId")) return null
+        return profile["telegramId"]?.toString()?.let { it.isNotBlank() && it != "0" } == true
+    }
+
     fun balance(me: Any?): Balance {
         val o = me.asObj()
         val currency = o.str("preferredCurrency", "rub")

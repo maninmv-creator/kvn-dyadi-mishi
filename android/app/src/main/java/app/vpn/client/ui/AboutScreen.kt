@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -143,7 +144,6 @@ fun MoreScreen(
 
     val appItems = buildList {
         if (onOpenUpdates != null) add(MoreItem("Обновления", TabIcons.Update, updateBadge, onOpenUpdates))
-        if (onOpenBypass != null) add(MoreItem("Приложения без VPN", TabIcons.Sort, onClick = onOpenBypass))
     }
     val contactItems = buildList {
         if (site.isNotBlank()) add(MoreItem("Сайт", TabIcons.Send) { onOpenLink(site) })
@@ -169,6 +169,7 @@ fun MoreScreen(
                 Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = colors.onBackground)
                 if (config.aboutDescription.isNotBlank()) Text(config.aboutDescription, fontSize = 14.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
             }
+            onOpenBypass?.let { GradientButton(BYPASS_BUTTON_TEXT, it, multiline = true) }
             MoreGroup("Приложение", appItems)
             trafficSettings?.let { settings ->
                 Text("Режим VPN", fontWeight = FontWeight.SemiBold)
@@ -226,7 +227,7 @@ fun BypassIntroDialog(onConfigure: () -> Unit, onLater: () -> Unit) {
         onDismissRequest = onLater,
         title = { androidx.compose.material3.Text("Настройте приложения без VPN") },
         text = { androidx.compose.material3.Text("Чтобы российские сервисы работали привычно при включённом VPN, добавьте банковские приложения, MAX, Ozon и другие нужные сервисы в раздел «Приложения без VPN».\n\nБраузеры рекомендуем оставить под защитой VPN. Выбранные исключения будут подключаться напрямую, через ваш обычный интернет и IP-адрес. Список можно изменить в любое время.") },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onConfigure) { androidx.compose.material3.Text("Приложения без VPN") } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onConfigure) { androidx.compose.material3.Text(BYPASS_BUTTON_TEXT) } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onLater) { androidx.compose.material3.Text("Позже") } },
     )
 }
@@ -242,4 +243,32 @@ fun SelectedServerPing(state: UiState) {
         else -> "Пинг: ${state.pings[node.id]} мс"
     }
     androidx.compose.material3.Text(text, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+
+@Composable
+fun TelegramLinkDialog(onLink: () -> Unit, onLater: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onLater,
+        title = { Text("Привяжите Telegram") },
+        text = { Text("Добавьте Telegram к своему аккаунту, чтобы входить через бота и получать сообщения сервиса. Откроется ваш Telegram-бот: подтвердите привязку, затем вернитесь в приложение. Новый аккаунт создавать не нужно.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onLink) { Text("Привязать Telegram") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onLater) { Text("Позже") } },
+    )
+}
+
+const val BYPASS_BUTTON_TEXT = "Выбери российские приложения, которые должны работать без VPN"
+
+
+@Composable
+fun BypassGuideCard() {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF10232D)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Какие приложения выбрать", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1FAF7))
+        Text("Выбирайте только те приложения, которые не должны работать через VPN: например, банковские приложения, Ozon, MAX и другие российские сервисы.", fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFFF1FAF7))
+        Text("Браузеры, в том числе российские, оставьте под VPN — не добавляйте их в исключения.", fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF1FAF7))
+        Text("Если какое-то приложение не запускается при включённом VPN, добавьте его в этот список. Включённый переключатель означает, что приложение работает без VPN, через ваш обычный интернет и IP-адрес. После изменения списка включённый VPN кратко переподключится.", fontSize = 15.sp, lineHeight = 23.sp, color = Color(0xFFCDDFDB))
+    }
 }

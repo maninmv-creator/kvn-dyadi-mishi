@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,16 +75,32 @@ fun CabinetScreen(
     onLoadDevices: () -> Unit,
     onDeleteDevice: (DeviceInfo) -> Unit,
     onBuyDevices: (DeviceOffer) -> Unit,
+    initialSection: Int = 1,
+    onRefresh: () -> Unit = {},
+    onOpenFullCabinet: (() -> Unit)? = null,
 ) {
     var amount by rememberSaveable { mutableStateOf("") }
     var promo by rememberSaveable { mutableStateOf("") }
-    var section by rememberSaveable { mutableStateOf(1) }
+    var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
+    var pendingPurchase by remember { mutableStateOf<Pair<Tariff, TariffPeriod>?>(null) }
+    LaunchedEffect(initialSection) { onRefresh() }
+    pendingPurchase?.let { (tariff, period) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingPurchase = null },
+            title = { Text("Подтвердите оплату") },
+            text = { Text("${tariff.name} · ${period.label}\n${period.priceLabel} будет списано с баланса аккаунта. Если средств недостаточно, сначала пополните баланс.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { pendingPurchase = null; onBuy(tariff, period) }, enabled = !state.busy) { Text("Оплатить ${period.priceLabel}") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingPurchase = null }) { Text("Отмена") } },
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Личный кабинет", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        if (state.cabinetLoading || state.refreshing) androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        BrandTextButton(onClick = onRefresh, enabled = !state.cabinetLoading) { Text("Обновить данные") }
 
         Section("Подписка") {
-            if (state.subscriptions.isEmpty()) Text("Подписки пока нет")
+            if (state.subscriptions.isEmpty()) Text(if (state.refreshing) "Загружаем подписки…" else "Подписки пока нет")
             for (sub in state.subscriptions) {
                 val selected = sub.id == state.selectedSubscriptionId
                 val days = daysLeft(sub.endDate)
@@ -112,17 +130,17 @@ fun CabinetScreen(
             1 -> {
                 val options = state.options
                 when {
-                    options == null -> Text("Тарифы не загружены", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    options == null -> Text(if (state.cabinetLoading) "Загружаем тарифы…" else "Не удалось загрузить тарифы. Нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     !options.supported -> Text("Покупка доступна в боте. В приложении поддерживается продажа по тарифам.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     options.tariffs.isEmpty() -> Text("Сейчас нет доступных тарифов", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else -> TariffPicker(options.tariffs, state.subscription?.tariffId, state.busy, onBuy)
+                    else -> TariffPicker(options.tariffs, state.subscription?.tariffId, state.busy) { tariff, period -> pendingPurchase = tariff to period }
                 }
             }
             else -> {
                 Section("Баланс") {
                     state.balance?.let { Text(it.label, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                     if (state.methods.isEmpty()) {
-                        Text("Способы оплаты недоступны", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (state.cabinetLoading) "Загружаем способы оплаты…" else "Способы оплаты недоступны", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         OutlinedTextField(
                             value = amount, onValueChange = { v -> amount = v.filter { it.isDigit() }.take(7) }, label = { Text("Сумма, ${state.balance?.currencySymbol ?: "₽"}") }, singleLine = true,
@@ -144,6 +162,7 @@ fun CabinetScreen(
             }
         }
 
+        onOpenFullCabinet?.let { open -> OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("Открыть полный кабинет") } }
         BrandTextButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта", color = MaterialTheme.colorScheme.error) }
         state.coreVersion?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp)) }
     }

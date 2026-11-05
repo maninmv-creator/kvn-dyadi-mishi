@@ -104,6 +104,16 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
 
     override suspend fun connectionUrl(subscription: Subscription): String? = subscription.subscriptionUrl
 
+    override suspend fun telegramLinked(): Boolean? = StealthnetMapper.telegramLinked(me())
+
+    override suspend fun requestTelegramLink(): String {
+        val o = call("POST", "/client/link-telegram-request", emptyMap()).body.asObj()
+        val username = o.str("botUsername").ifBlank { publicConfig().asObj().str("telegramBotUsername") }.removePrefix("@")
+        val code = o.str("code")
+        if (!Regex("[A-Za-z0-9_]{5,32}").matches(username) || code.isBlank()) throw ApiException(0, "Не удалось получить ссылку привязки Telegram.")
+        return "https://t.me/$username?start=link_" + java.net.URLEncoder.encode(code, "UTF-8")
+    }
+
     override suspend fun balance(): Balance = StealthnetMapper.balance(me())
 
     override suspend fun purchaseOptions(): PurchaseOptions {

@@ -102,6 +102,7 @@ fun HomeScreen(
     logoUrl: String,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onOpenBypass: () -> Unit,
     onSelectServer: (ServerNode) -> Unit,
     onPing: () -> Unit,
     onPingOne: (ServerNode) -> Unit,
@@ -157,6 +158,7 @@ fun HomeScreen(
             for (block in config.homeBlocks) when (block) {
                 "connect" -> {
                     ConnectButton(config, tunnel, logoUrl, textColor, mutedColor, needsPlan, hadPlan, onBuy, onConnect, onDisconnect)
+                    GradientButton(BYPASS_BUTTON_TEXT, onOpenBypass, multiline = true)
                     if (needsPlan) PlanOffers(state, onBuy, onTrial)
                     val speed = state.speed
                     if (tunnel is TunnelState.Connected && speed != null) SpeedPulse(speed)

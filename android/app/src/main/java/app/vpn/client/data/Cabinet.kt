@@ -38,6 +38,8 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     override suspend fun awaitTelegramLogin(login: TelegramLogin) = active.awaitTelegramLogin(login)
     override suspend fun subscriptions() = active.subscriptions()
     override suspend fun connectionUrl(subscription: app.vpn.core.Subscription) = active.connectionUrl(subscription)
+    override suspend fun telegramLinked() = active.telegramLinked()
+    override suspend fun requestTelegramLink() = active.requestTelegramLink()
     override suspend fun balance() = active.balance()
     override suspend fun purchaseOptions() = active.purchaseOptions()
     override suspend fun purchaseTariff(tariff: app.vpn.core.Tariff, period: app.vpn.core.TariffPeriod, subscription: app.vpn.core.Subscription?) =

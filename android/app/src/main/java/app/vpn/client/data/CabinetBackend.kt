@@ -43,6 +43,8 @@ interface CabinetBackend {
     suspend fun awaitTelegramLogin(login: TelegramLogin)
     suspend fun subscriptions(): List<Subscription>
     suspend fun connectionUrl(subscription: Subscription): String?
+    suspend fun telegramLinked(): Boolean? = null
+    suspend fun requestTelegramLink(): String? = null
     suspend fun balance(): Balance
     suspend fun purchaseOptions(): PurchaseOptions
     suspend fun purchaseTariff(tariff: Tariff, period: TariffPeriod, subscription: Subscription?): String

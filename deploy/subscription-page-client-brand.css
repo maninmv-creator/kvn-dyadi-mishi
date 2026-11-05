@@ -1,0 +1,77 @@
+:root,[data-mantine-color-scheme] {
+  color-scheme: dark;
+  --mantine-color-body: #100d0a !important;
+  --mantine-color-text: #f4eadc !important;
+  --mantine-color-dimmed: #baa58b !important;
+  --mantine-color-dark-4: #59402b !important;
+  --mantine-color-dark-5: #35261a !important;
+  --mantine-color-dark-6: #21180f !important;
+  --mantine-color-dark-7: #18120d !important;
+  --mantine-color-dark-8: #100d0a !important;
+  --mantine-color-dark-9: #080605 !important;
+  --mantine-primary-color-filled: #d6a363 !important;
+  --mantine-primary-color-filled-hover: #e0b47c !important;
+  --mantine-primary-color-light: #d6a3631f !important;
+  --mantine-primary-color-light-hover: #d6a36330 !important;
+  --mantine-primary-color-light-color: #e5bd88 !important;
+  --mantine-primary-color-contrast: #160e07 !important;
+  --mantine-color-anchor: #e5bd88 !important;
+  --mantine-color-default: #21180f !important;
+  --mantine-color-default-hover: #35261a !important;
+  --mantine-color-default-border: #493320 !important;
+}
+html { background: #080605 !important; }
+html body {
+  color: #f4eadc !important;
+  background-color: #080605 !important;
+  background-image: linear-gradient(90deg,rgba(8,6,5,.92),rgba(8,6,5,.73) 48%,rgba(8,6,5,.35)),url('/branding/unclemisha-background.png') !important;
+  background-position: center,right center !important;
+  background-size: cover,auto 140vh !important;
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+}
+.animated-background { display: none !important; }
+.header-wrapper {
+  background: rgba(24,18,13,.96) !important;
+  border-color: #493320 !important;
+}
+:is(.mantine-Paper-root,.mantine-Card-root,.mantine-Accordion-item,.mantine-Modal-content,.mantine-Drawer-content) {
+  background-color: rgba(27,20,14,.96) !important;
+  border-color: #493320 !important;
+  border-radius: 18px;
+}
+.mantine-Button-root[data-variant="filled"] {
+  --button-bg: #d6a363 !important;
+  --button-hover: #e0b47c !important;
+  --button-color: #160e07 !important;
+}
+.mantine-Button-root { border-radius: 13px; }
+.mantine-Input-input { background: #18120d !important; border-color: #59402b !important; color: #f4eadc !important; }
+:focus-visible { outline-color: #d6a363 !important; }
+::selection { background: #a96d3688; color: #fff6e8; }
+@media (max-width: 767px) {
+  html body {
+    background-image: linear-gradient(rgba(8,6,5,.60),rgba(8,6,5,.88)),url('/branding/unclemisha-background.png') !important;
+    background-position: center,center 66% !important;
+    background-size: cover,cover !important;
+    background-attachment: scroll !important;
+  }
+}
+.mantine-Button-root[data-variant="light"] {
+  --button-bg: #d6a3631f !important;
+  --button-hover: #d6a36333 !important;
+  --button-color: #e5bd88 !important;
+}
+[class*="_appButtonActive_"] { border-color: #d6a363 !important; color: #e5bd88 !important; background: #d6a3631f !important; }
+
+/* Keep the existing fixed bear visible in its own desktop column. */
+@media (min-width: 1024px) {
+  [class*="_content_ygasm_"] {
+    width: calc(100% - clamp(280px, 30vw, 520px)) !important;
+    flex: 0 0 auto;
+  }
+  [class*="_main_ygasm_"] {
+    width: calc(100% - 32px) !important;
+    max-width: 800px !important;
+  }
+}

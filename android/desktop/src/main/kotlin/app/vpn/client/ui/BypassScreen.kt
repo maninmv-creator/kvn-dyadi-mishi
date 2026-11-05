@@ -64,36 +64,40 @@ fun BypassScreen(state: UiState, onToggle: (String) -> Unit, onRefresh: () -> Un
     val runningNames = state.runningApps.map { it.name }.toSet()
     val excluded = state.bypassApps.sortedBy { it.lowercase() }.filter { text.isEmpty() || text in it.lowercase() }
     val others = running.filter { it.name !in state.bypassApps }
-    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BrandTextButton(onClick = onBack) { Text("← Назад") }
-            Text("Приложения без VPN", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = colors.onBackground)
-            Text("Отмеченные программы работают напрямую, остальные через VPN. Если VPN включён, он на секунду переподключится.", fontSize = 13.sp, color = colors.onSurfaceVariant)
-            OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Поиск") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (excluded.isNotEmpty()) {
-                    item { GroupTitle("Работают без VPN") }
-                    items(excluded, key = { "on-$it" }) { name ->
-                        val app = state.runningApps.firstOrNull { it.name == name }
-                        BypassRow(name, app?.path, if (name in runningNames) "Запущено" else "Сейчас не запущено", true) { onToggle(name) }
-                    }
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF07131A)), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp),
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    BrandTextButton(onClick = onBack) { Text("← Назад") }
+                    Text("Приложения без VPN", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = androidx.compose.ui.graphics.Color(0xFFF1FAF7))
+                    BypassGuideCard()
+                    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Поиск приложения") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
                 }
-                item { GroupTitle("Запущенные программы") }
-                if (others.isEmpty()) {
-                    item { Text(if (text.isEmpty()) "Ищем запущенные программы…" else "Ничего не найдено", fontSize = 14.sp, color = colors.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
-                }
-                items(others, key = { "off-${it.name}" }) { app ->
-                    BypassRow(app.name, app.path, if (app.hasWindow) "Открыто окно" else "В трее или в фоне", false) { onToggle(app.name) }
-                }
-                item { Spacer(Modifier.height(8.dp)) }
             }
+            if (excluded.isNotEmpty()) {
+                item { GroupTitle("Работают без VPN") }
+                items(excluded, key = { "on-$it" }) { name ->
+                    val app = state.runningApps.firstOrNull { it.name == name }
+                    BypassRow(name, app?.path, if (name in runningNames) "Запущено" else "Сейчас не запущено", true) { onToggle(name) }
+                }
+            }
+            item { GroupTitle("Запущенные программы") }
+            if (others.isEmpty()) item { Text(if (text.isEmpty()) "Ищем запущенные программы…" else "Ничего не найдено", fontSize = 16.sp, color = colors.onSurfaceVariant, modifier = Modifier.padding(6.dp)) }
+            items(others, key = { "off-${it.name}" }) { app ->
+                BypassRow(app.name, app.path, if (app.hasWindow) "Открыто окно" else "В трее или в фоне", false) { onToggle(app.name) }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
         }
     }
 }
 
 @Composable
 private fun GroupTitle(text: String) {
-    Text(text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+    Text(text.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
 }
 
 @Composable

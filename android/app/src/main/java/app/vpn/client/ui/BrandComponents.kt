@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -298,17 +299,17 @@ fun BrandBackground(url: String, dimPercent: Int, content: @Composable BoxScope.
 
 /** Главная кнопка действия: градиент из логотипа. */
 @Composable
-fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, highlight: Boolean = false, label: String? = null) {
+fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, highlight: Boolean = false, label: String? = null, multiline: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Box(
-        modifier.fillMaxWidth().height(if (label == null) 56.dp else 68.dp).clip(RoundedCornerShape(18.dp))
+        modifier.fillMaxWidth().then(if (multiline) Modifier.heightIn(min = 56.dp) else Modifier.height(if (label == null) 56.dp else 68.dp)).clip(RoundedCornerShape(18.dp))
             .background(if (enabled) Brush.horizontalGradient(if (highlight) listOf(Color(0xFFFFB33F), Color(0xFFFFDE79)) else listOf(colors.secondary, colors.primary)) else SolidColor(colors.onSurface.copy(alpha = 0.2f)))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = if (multiline) 12.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             label?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary) }
-            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = if (highlight) Color(0xFF291700) else colors.onPrimary)
+            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (highlight) Color(0xFF291700) else colors.onPrimary)
         }
     }
 }
@@ -372,4 +373,3 @@ fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: ()
         GradientButton("$amount рублей", onBalance, label = "Баланс")
     }
 }
-

@@ -163,6 +163,9 @@ class MainActivity : ComponentActivity() {
             var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
             val webCabinet = config.botType == "stealthnet" && WebCabinet.supported
+        val nativeCabinet = tab == 1 && cabinetPath in listOf("/cabinet/dashboard", "/cabinet/tariffs", "/cabinet/wallet")
+        var telegramReminderDismissed by remember(loggedIn) { mutableStateOf(false) }
+
 
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             LaunchedEffect(tab, loggedIn, lifecycleOwner, state.selectedNode?.id) {
@@ -221,15 +224,15 @@ class MainActivity : ComponentActivity() {
                         !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         else -> BrandBackground((application as VpnApp).config.resolveMediaUrl(config.backgroundUrl), config.backgroundDim) {
                             // Картинка из редактора важнее: сеть рисуем, только если её нет.
-                            val cyber = config.backgroundUrl.isEmpty() && !(loggedIn && webCabinet && tab == 1)
-                            if (cyber) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
+                            val cyber = config.backgroundUrl.isEmpty() && !(loggedIn && webCabinet && tab == 1 && !nativeCabinet)
+                            if (cyber && tab != 6) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
                             CyberTheme(cyber) {
                             Scaffold(
                             containerColor = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onBackground,
                             bottomBar = {
                                 // В кабинете панели своё меню, второе снизу только мешало бы.
-                                if (loggedIn && !(webCabinet && tab == 1)) {
+                                if (loggedIn && !(webCabinet && tab == 1 && !nativeCabinet)) {
                                     IosTabBar(
                                         items = buildList {
                                             add(TabItem("Главная", TabIcons.Home))
@@ -265,6 +268,7 @@ class MainActivity : ComponentActivity() {
                                         config, state, tunnel, logoUrl,
                                         onConnect = ::requestConnect,
                                         onDisconnect = vm::disconnect,
+                                        onOpenBypass = { tab = 6 },
                                         onSelectServer = vm::selectNode,
                                         onPing = vm::pingAll,
                                         onPingOne = vm::pingOne,
@@ -331,7 +335,7 @@ class MainActivity : ComponentActivity() {
                                         onSend = vm::sendTicketMessage,
                                         onOpenLink = ::openExternal,
                                     )
-                                    webCabinet -> {
+                                    webCabinet && !nativeCabinet -> {
                                         var attempt by rememberSaveable { mutableIntStateOf(0) }
                                         var token by remember { mutableStateOf<String?>(null) }
                                         var tokenFailed by remember { mutableStateOf(false) }
@@ -375,6 +379,9 @@ class MainActivity : ComponentActivity() {
                                         onLoadDevices = vm::loadDevices,
                                         onDeleteDevice = vm::deleteDevice,
                                         onBuyDevices = vm::buyDevices,
+                                    initialSection = if (cabinetPath == "/cabinet/wallet") 2 else 1,
+                                    onRefresh = vm::refreshCabinet,
+                                    onOpenFullCabinet = { cabinetPath = "/cabinet/dashboard?full=1"; tab = 1 },
                                     )
                                 }
                             }
@@ -387,8 +394,13 @@ class MainActivity : ComponentActivity() {
                 state.update?.takeIf { it.mandatory }?.let { update ->
                     MandatoryUpdateScreen(update, state) { vm.installUpdate(::installApk) }
                 }
+            val showTelegramReminder = !splash && loggedIn && state.telegramLinked == false && !telegramReminderDismissed && !showBypassIntro && state.update?.mandatory != true
+            if (showTelegramReminder) app.vpn.client.ui.TelegramLinkDialog(
+                onLink = { telegramReminderDismissed = true; vm.linkTelegram() },
+                onLater = { telegramReminderDismissed = true },
+            )
                 val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
-                if (!splash && !showBypassIntro && readyUpdate != null) androidx.compose.material3.AlertDialog(
+                if (!splash && !showBypassIntro && !showTelegramReminder && readyUpdate != null) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
                     title = { Text("Обновление ${readyUpdate.versionName} готово") },
                     text = { Text("Новая версия уже скачана. Подтвердить установку?") },

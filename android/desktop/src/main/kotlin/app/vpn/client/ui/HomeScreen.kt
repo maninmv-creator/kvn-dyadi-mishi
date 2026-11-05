@@ -174,7 +174,7 @@ fun HomeScreen(
                         "status" -> Unit // Статус показан под кнопкой.
                         "connect" -> {
                             if (needsPlan) PlanOffers(state, onBuy, onTrial) else {
-                                GradientButton("Приложения без VPN", onOpenBypass)
+                                GradientButton(BYPASS_BUTTON_TEXT, onOpenBypass, multiline = true)
                             }
                         }
                         "server" -> if (showServers) Info("Сервер") {

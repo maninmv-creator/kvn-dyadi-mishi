@@ -77,6 +77,8 @@ data class UiState(
     val meta: SubscriptionMeta? = null,
     val fromCache: Boolean = false,
     val balance: Balance? = null,
+    val cabinetLoading: Boolean = false,
+    val telegramLinked: Boolean? = null,
     val options: PurchaseOptions? = null,
     val methods: List<PaymentMethod> = emptyList(),
     val trial: TrialInfo? = null,
@@ -398,15 +400,27 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             } finally {
                 _state.update { it.copy(refreshing = false) }
             }
-            val balance = quiet { cabinet.balance() }
-            val options = quiet { cabinet.purchaseOptions() }
-            val methods = quiet { cabinet.paymentMethods() }
-            val trial = quiet { cabinet.trialInfo() }
-        val legal = quiet { cabinet.legalDocs() }
-            val roulette = quiet { cabinet.rouletteEnabled() } ?: false
-            _state.update { it.copy(rouletteEnabled = roulette, balance = balance ?: it.balance, options = options ?: it.options, methods = methods ?: it.methods, trial = trial, legal = legal ?: it.legal) }
-        loadDevices()
+            loadCabinet()
         }
+    }
+
+    fun refreshCabinet() { scope.launch { loadCabinet() } }
+
+    private suspend fun loadCabinet() {
+        if (_state.value.cabinetLoading || !loggedIn.value) return
+        _state.update { it.copy(cabinetLoading = true) }
+        try {
+            kotlinx.coroutines.coroutineScope {
+                launch { quiet { cabinet.telegramLinked() }?.let { value -> if (loggedIn.value) _state.update { it.copy(telegramLinked = value) } } }
+                launch { quiet { cabinet.balance() }?.let { value -> if (loggedIn.value) _state.update { it.copy(balance = value) } } }
+                launch { quiet { cabinet.purchaseOptions() }?.let { value -> if (loggedIn.value) _state.update { it.copy(options = value) } } }
+                launch { quiet { cabinet.paymentMethods() }?.let { value -> if (loggedIn.value) _state.update { it.copy(methods = value) } } }
+                launch { quiet { cabinet.trialInfo() }?.let { value -> if (loggedIn.value) _state.update { it.copy(trial = value) } } }
+                launch { quiet { cabinet.legalDocs() }?.let { value -> if (loggedIn.value) _state.update { it.copy(legal = value) } } }
+                launch { quiet { cabinet.rouletteEnabled() }?.let { value -> if (loggedIn.value) _state.update { it.copy(rouletteEnabled = value) } } }
+            }
+            if (loggedIn.value) loadDevices()
+        } finally { _state.update { it.copy(cabinetLoading = false) } }
     }
 
     private suspend fun <T> quiet(block: suspend () -> T): T? = try {
@@ -689,8 +703,15 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun buy(tariff: Tariff, period: TariffPeriod) = action {
+        val selected = _state.value.subscription
+        if (selected?.isSecondary == true && selected.tariffId != tariff.id) throw ApiException(0, "Для смены тарифа дополнительной подписки откройте полный кабинет.")
         show(cabinet.purchaseTariff(tariff, period, _state.value.subscription))
         refresh()
+    }
+
+    fun linkTelegram() = action {
+        val url = cabinet.requestTelegramLink() ?: throw ApiException(0, "Привязка Telegram недоступна.")
+        _state.update { it.copy(paymentUrl = url) }
     }
 
     fun topUp(amount: Long, method: PaymentMethod) = action {
