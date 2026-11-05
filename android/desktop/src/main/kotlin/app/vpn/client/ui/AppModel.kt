@@ -589,7 +589,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         cabinetToken = null
         cabinetWindow.clearData()
         for (key in listOf(KEY_SUB_CACHE, KEY_SUB_URL, KEY_NODE, KEY_SUB, KEY_SENT)) store.put(key, null)
-        _state.value = UiState(configReady = true, mode = _state.value.mode)
+        _state.value = UiState(configReady = true, mode = _state.value.mode, autoStartEnabled = _state.value.autoStartEnabled, bypassApps = _state.value.bypassApps)
     }
 
     fun refreshRunningApps() {

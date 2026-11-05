@@ -221,7 +221,7 @@ fun HomeScreen(
                     state, danger, mutedColor, config.pingAuto, onSelectServer, onPing, onPingOne, onFastest,
                     Modifier.width(paneWidth).fillMaxHeight().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(if (space) Color(0xE6081626) else MaterialTheme.colorScheme.surfaceVariant),
                 )
-            }
+            } else { Spacer(Modifier.width(paneWidth)) }
         }
       }
     }
