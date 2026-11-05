@@ -255,7 +255,7 @@ test('Установщик Windows публикуется вместе со сб
     assert.ok(Buffer.from(await file.arrayBuffer()).equals(msi));
     const directApk = await fetch(`${base}/download/android.apk`);
     assert.strictEqual(directApk.status, 200);
-    assert.match(directApk.headers.get('content-disposition'), /attachment; filename=".+-1\.0\.2\.apk"/);
+    assert.match(directApk.headers.get('content-disposition'), /attachment; filename="KVNUncleMisha\.apk"/);
     await directApk.arrayBuffer();
     const directMsi = await fetch(`${base}/download/windows.msi`);
     assert.strictEqual(directMsi.status, 200);
