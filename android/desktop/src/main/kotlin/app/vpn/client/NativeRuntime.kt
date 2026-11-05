@@ -12,8 +12,8 @@ object NativeRuntime {
     /** JDK 17 Windows selector pipes fail with some non-ASCII temporary socket paths. */
     fun configureIpc() {
         if (!System.getProperty("os.name").startsWith("Windows")) return
-        val temp = System.getProperty("java.io.tmpdir").orEmpty()
-        if (temp.all { it.code < 128 } && temp.length < 70) return
+        // Configure the actual NIO socket directory even when java.io.tmpdir uses an ASCII alias.
+        // Windows may resolve that alias back into a Cyrillic user-profile path.
         val base = System.getenv("PUBLIC")?.takeIf { it.all { c -> c.code < 128 } && it.length < 60 } ?: return
         var directory: Path? = null
         try {

@@ -11,6 +11,7 @@ object StartupCheck {
     @JvmStatic
     fun main(args: Array<String>) {
         try {
+            check(!System.getProperty("jdk.net.unixdomain.tmpdir").isNullOrBlank()) { "Windows NIO socket directory must be set at normal startup" }
             check(BuildInfo.APP_NAME == "KVN by Uncle Misha") { "Invalid native application identity" }
             check(app.vpn.client.ui.UiState().mode == app.vpn.client.tunnel.TunnelMode.TUN)
             val exampleExe = "C:\\Program Files\\KVN by Uncle Misha\\KVN by Uncle Misha.exe"
