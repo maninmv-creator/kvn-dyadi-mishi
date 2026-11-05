@@ -83,6 +83,30 @@ class MainActivity : ComponentActivity() {
         if (prepare != null) vpnPermission.launch(prepare) else vm.connect()
     }
 
+    private fun requestQuickTile() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
+                    android.content.ComponentName(this, app.vpn.client.vpn.VpnTileService::class.java),
+                    "Дядя Миша VPN",
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_notification),
+                    mainExecutor,
+                ) { result ->
+                    val message = when (result) {
+                        android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "VPN добавлен в шторку"
+                        android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Плитка VPN уже добавлена"
+                        else -> "Плитку можно добавить вручную: шторка → Изменить → Дядя Миша VPN"
+                    }
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this, "Откройте шторку → Изменить и добавьте «Дядя Миша VPN»", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(this, "Проведите сверху вниз два раза → Изменить → перетащите «Дядя Миша VPN» к активным кнопкам", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -320,6 +344,7 @@ class MainActivity : ComponentActivity() {
                                             tab = 0
                                         },
                                         onOpenBypass = { tab = 6 },
+                                        onAddQuickTile = ::requestQuickTile,
                                     )
                                     tab == 5 -> UpdatesScreen(
                                         state,

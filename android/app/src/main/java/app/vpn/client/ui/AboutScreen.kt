@@ -105,6 +105,7 @@ fun MoreScreen(
     autoStartEnabled: Boolean = true,
     onAutoStartChange: ((Boolean) -> Unit)? = null,
     trafficSettings: (@Composable () -> Unit)? = null,
+    onAddQuickTile: (() -> Unit)? = null,
 ) {
     var document by remember { mutableStateOf<Pair<String, String>?>(null) }
     var askLogout by remember { mutableStateOf(false) }
@@ -172,6 +173,7 @@ fun MoreScreen(
                 if (config.aboutDescription.isNotBlank()) Text(config.aboutDescription, fontSize = 14.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
             }
             onOpenBypass?.let { GradientButton(BYPASS_BUTTON_TEXT, it, multiline = true) }
+            onAddQuickTile?.let { GradientButton("Добавить VPN в шторку Android", it, multiline = true) }
             MoreGroup("Приложение", appItems)
             trafficSettings?.let { settings ->
                 Text("Режим VPN", fontWeight = FontWeight.SemiBold)
