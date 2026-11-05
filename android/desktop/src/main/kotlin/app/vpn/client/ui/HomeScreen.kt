@@ -136,18 +136,12 @@ fun HomeScreen(
     val space = config.backgroundUrl.isEmpty()
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
     val mutedColor = if (space) Color(0xFFB6D2E2) else MaterialTheme.colorScheme.onSurfaceVariant
-    val needsPlan = state.needsPlan
+    val needsPlan = state.needsPlan && state.nodes.isEmpty()
     val showServers = !(needsPlan && state.nodes.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
       val paneWidth = (maxWidth * 0.29f).coerceAtMost(340.dp)
       CompositionLocalProvider(LocalContentColor provides textColor) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
-            Column(
-                Modifier.width(paneWidth)
-                    .fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
                     val updated = state.subscriptionUpdatedAt
                     if (state.refreshing) {
@@ -159,6 +153,12 @@ fun HomeScreen(
                         )
                     }
                 }
+        Row(Modifier.fillMaxSize().padding(top = 68.dp), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
+            Column(
+                Modifier.width(paneWidth)
+                    .fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 if (state.fromCache) Text("Нет связи с сервером подписки, показаны сохранённые серверы", fontSize = 12.sp, color = mutedColor)
                 state.update?.let { update ->
                     Card(
@@ -181,8 +181,8 @@ fun HomeScreen(
                         "server" -> if (showServers) Info("Сервер") {
                             Text(state.selectedNode?.name ?: if (state.refreshing) "Загружаем…" else "Нет доступных серверов", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        "traffic" -> state.subscription?.let { sub ->
-                            Info("Трафик") {
+                        "traffic" -> Info("Трафик") {
+                            state.subscription?.let { sub ->
                                 if (sub.trafficLimitGb <= 0.0) {
                                     Text("%.1f ГБ, без лимита".format(sub.trafficUsedGb))
                                 } else {
@@ -190,7 +190,8 @@ fun HomeScreen(
                                     Spacer(Modifier.height(6.dp))
                                     LinearProgressIndicator(progress = { (sub.trafficUsedGb / sub.trafficLimitGb).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                                 }
-                            }
+                            } ?: Text("Данные подписки пока недоступны", fontSize = 12.sp)
+                            SelectedServerPing(state)
                         }
                         "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
                         "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -289,7 +290,7 @@ private fun ExpiryBanner(config: RemoteConfig, state: UiState, onBuy: () -> Unit
 @Composable
 private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelState, logoUrl: String, textColor: Color, mutedColor: Color, onBuy: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit) {
     val active = tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting
-    val askPlan = state.needsPlan && !active
+    val askPlan = state.needsPlan && state.nodes.isEmpty() && !active
     val onClick = if (active) onDisconnect else if (askPlan) onBuy else onConnect
     val colors = MaterialTheme.colorScheme
     val title: String

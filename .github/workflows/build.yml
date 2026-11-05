@@ -80,10 +80,12 @@ jobs:
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
           bash ./gradlew --no-daemon --stacktrace :core:coreChecks :app:assembleDebug "${ARGS[@]}"
           bash ./gradlew --no-daemon --stacktrace :app:assembleRelease "${ARGS[@]}"
+      - name: Назвать файл приложения
+        run: cp android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/release/KVNUncleMisha.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: apk
-          path: android/app/build/outputs/apk/**/*.apk
+          name: KVNUncleMisha-Android
+          path: android/app/build/outputs/apk/release/KVNUncleMisha.apk
       - name: Отправить сборку в админку
         if: github.event_name != 'push'
         env:
@@ -93,7 +95,7 @@ jobs:
           if [ -z "$EDITOR_URL" ] || [ -z "$DEPLOY_TOKEN" ]; then echo "Адрес админки или токен не заданы, пропускаем"; exit 0; fi
           if [ -z "$KEYSTORE_PATH" ]; then echo "::error::Нужен ключ подписи: без него клиенты не смогут обновляться"; exit 1; fi
           CORE=$(cat android/app/libs/core-version.txt)
-          curl --fail-with-body --retry 2 -T android/app/build/outputs/apk/release/app-release.apk \
+          curl --fail-with-body --retry 2 -T android/app/build/outputs/apk/release/KVNUncleMisha.apk \
             -H "Authorization: Bearer $DEPLOY_TOKEN" \
             "$EDITOR_URL/admin/api/releases?versionCode=$((GITHUB_RUN_NUMBER + 1))&versionName=1.0.$GITHUB_RUN_NUMBER&coreVersion=$CORE"
 
@@ -127,7 +129,10 @@ jobs:
           ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) -PVERSION_NAME=1.0.$GITHUB_RUN_NUMBER)
           if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
-          bash ./gradlew --no-daemon :desktop:createDistributable :desktop:packageMsi "${ARGS[@]}"
+          bash ./gradlew --no-daemon :desktop:createDistributable "${ARGS[@]}"
+      - name: Собрать русский установщик Windows
+        shell: pwsh
+        run: ./scripts/package-windows-ru.ps1 -Version "1.0.${{ github.run_number }}"
       - name: Проверить запуск упакованного клиента
         shell: pwsh
         run: |
@@ -147,7 +152,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
+          name: KVNUncleMisha-Windows
           path: android/desktop/build/compose/binaries/main/msi/*.msi
       - name: Отправить установщик в админку
         if: github.event_name != 'push'

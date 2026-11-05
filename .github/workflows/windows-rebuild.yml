@@ -41,7 +41,10 @@ jobs:
           ARGS=(-PwithDesktop=true "-PVERSION_CODE=$RELEASE_CODE" "-PVERSION_NAME=$RELEASE_NAME")
           if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
-          bash ./gradlew --no-daemon :desktop:createDistributable :desktop:packageMsi "${ARGS[@]}"
+          bash ./gradlew --no-daemon :desktop:createDistributable "${ARGS[@]}"
+      - name: Собрать русский установщик Windows
+        shell: pwsh
+        run: ./scripts/package-windows-ru.ps1 -Version "${{ inputs.version_name }}"
       - name: Проверить запуск упакованного клиента
         shell: pwsh
         run: |
@@ -61,7 +64,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
+          name: KVNUncleMisha-Windows
           path: android/desktop/build/compose/binaries/main/msi/*.msi
       - name: Отправить MSI в админку
         shell: bash

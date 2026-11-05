@@ -308,7 +308,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
         res.writeHead(200, {
           'Content-Type': download === 'msi' ? 'application/x-msi' : APK_TYPE,
           'Content-Length': fs.statSync(file).size,
-          'Content-Disposition': `attachment; filename="${name}-${release.versionName}.${download}"`,
+          'Content-Disposition': `attachment; filename="KVNUncleMisha.${download}"`,
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'no-cache',
         });

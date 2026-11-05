@@ -127,7 +127,7 @@ fun HomeScreen(
     val space = config.backgroundUrl.isEmpty()
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
     val mutedColor = if (space) Color(0xFFB6D2E2) else MaterialTheme.colorScheme.onSurfaceVariant
-    val needsPlan = state.needsPlan
+    val needsPlan = state.needsPlan && state.nodes.isEmpty()
     val hadPlan = state.hadPlan
     val hasServers = "server" in config.homeBlocks && !(needsPlan && state.nodes.isEmpty())
     BackHandler(enabled = expanded) { expanded = false }
@@ -283,6 +283,10 @@ private fun TrafficCard(state: UiState) {
         used = ((meta.uploadBytes ?: 0) + (meta.downloadBytes ?: 0)) / GIB
         total = meta.totalBytes!! / GIB
     } else {
+        InfoCard("Трафик") {
+            Text("Данные подписки пока недоступны")
+            SelectedServerPing(state)
+        }
         return
     }
     InfoCard("Трафик") {
@@ -293,6 +297,7 @@ private fun TrafficCard(state: UiState) {
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(progress = { (used / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         }
+        SelectedServerPing(state)
     }
 }
 

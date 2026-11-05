@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vpn.client.ui.BrandBackground
 import app.vpn.client.ui.BrandTheme
@@ -158,10 +159,20 @@ class MainActivity : ComponentActivity() {
             val logoUrl = (application as VpnApp).config.resolveMediaUrl(config.logoUrl)
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var splash by rememberSaveable { mutableStateOf(true) }
+            var showBypassIntro by remember { mutableStateOf((application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
             var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
             val webCabinet = config.botType == "stealthnet" && WebCabinet.supported
 
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            LaunchedEffect(tab, loggedIn, lifecycleOwner, state.selectedNode?.id) {
+                if (tab == 0 && loggedIn) lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                    while (true) {
+                        vm.state.value.selectedNode?.let(vm::pingOne)
+                        kotlinx.coroutines.delay(30_000)
+                    }
+                }
+            }
             LaunchedEffect(loggedIn, config.notificationsEnabled) {
                 if (loggedIn && config.notificationsEnabled) requestNotifications()
             }
@@ -241,6 +252,7 @@ class MainActivity : ComponentActivity() {
                         ) { padding ->
                             Box(Modifier.padding(padding)) {
                                 when {
+                                    tab == 6 -> BypassScreen(state, vm::loadInstalledApps, vm::toggleBypass) { tab = 0 }
                                     !loggedIn -> LoginScreen(
                                         config, state, logoUrl,
                                         onEmail = vm::loginEmail,
@@ -295,7 +307,6 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onOpenBypass = { tab = 6 },
                                     )
-                                    tab == 6 -> BypassScreen(state, vm::loadInstalledApps, vm::toggleBypass) { tab = 4 }
                                     tab == 5 -> UpdatesScreen(
                                         state,
                                         versionName = BuildConfig.VERSION_NAME,
@@ -377,13 +388,17 @@ class MainActivity : ComponentActivity() {
                     MandatoryUpdateScreen(update, state) { vm.installUpdate(::installApk) }
                 }
                 val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
-                if (!splash && readyUpdate != null) androidx.compose.material3.AlertDialog(
+                if (!splash && !showBypassIntro && readyUpdate != null) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
                     title = { Text("Обновление ${readyUpdate.versionName} готово") },
                     text = { Text("Новая версия уже скачана. Подтвердить установку?") },
                     confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; vm.installUpdate(::installApk) }) { Text("Установить") } },
                     dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode }) { Text("Позже") } },
                 )
+            if (!splash && state.configReady && state.update?.mandatory != true && showBypassIntro) app.vpn.client.ui.BypassIntroDialog(
+                onConfigure = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false; tab = 6 },
+                onLater = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
+            )
                 if (splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
             }
         }

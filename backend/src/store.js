@@ -73,7 +73,9 @@ class Store {
     return v ? fillDefaults(v.config, this.defaults) : null;
   }
 
-  get posts() { return this.state.posts; }
+  get posts() {
+    return [...this.state.posts].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) || b.id - a.id);
+  }
 
   addPost({ title, text, url = '', notify = false, news = false }) {
     const post = { id: this.state.nextPostId++, title: title.trim(), text: text.trim(), url, notify: notify === true, news: news === true, createdAt: new Date().toISOString() };
@@ -90,14 +92,17 @@ class Store {
   }
 
   upsertTelegramPost(post) {
-    const existing = this.state.posts.find((item) => item.url === post.url);
+    // Forum links and ordinary message links identify the same Telegram post.
+    const canonical = (url) => String(url || '').replace(/(https:\/\/t\.me\/[^/]+)\/\d+\/(\d+)(?=[?#]|$)/, '$1/$2');
+    const existing = this.state.posts.find((item) => canonical(item.url) === canonical(post.url));
     if (!existing) {
       const created = this.addPost(post);
       if (post.createdAt) { created.createdAt = post.createdAt; this.save(); }
       return created;
     }
-    if (existing.title !== post.title || existing.text !== post.text) {
+    if (existing.title !== post.title || existing.text !== post.text || (post.createdAt && existing.createdAt !== post.createdAt)) {
       existing.title = post.title; existing.text = post.text; existing.news = true;
+      if (post.createdAt) existing.createdAt = post.createdAt;
       this.save();
     }
     return existing;

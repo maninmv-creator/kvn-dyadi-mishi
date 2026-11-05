@@ -173,7 +173,7 @@ fun MoreScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Запуск вместе с Windows", fontWeight = FontWeight.SemiBold)
-                        Text("В трей, с обновлением подписки и подключением. Для TUN Windows может запросить права администратора.", fontSize = 12.sp, color = colors.onSurfaceVariant)
+                        Text("С открытым окном, обновлением подписки и подключением. Для TUN Windows может запросить права администратора.", fontSize = 12.sp, color = colors.onSurfaceVariant)
                     }
                     androidx.compose.material3.Switch(checked = autoStartEnabled, onCheckedChange = onAutoStartChange)
                 }
@@ -211,4 +211,30 @@ fun MoreScreen(
             dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } },
         )
     }
+}
+
+
+/** Shown once; exclusions always require an explicit user choice. */
+@androidx.compose.runtime.Composable
+fun BypassIntroDialog(onConfigure: () -> Unit, onLater: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onLater,
+        title = { androidx.compose.material3.Text("Настройте приложения без VPN") },
+        text = { androidx.compose.material3.Text("Чтобы российские сервисы работали привычно при включённом VPN, добавьте банковские приложения, MAX, Ozon и другие нужные сервисы в раздел «Приложения без VPN».\n\nБраузеры рекомендуем оставить под защитой VPN. Выбранные исключения будут подключаться напрямую, через ваш обычный интернет и IP-адрес. Список можно изменить в любое время.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onConfigure) { androidx.compose.material3.Text("Приложения без VPN") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onLater) { androidx.compose.material3.Text("Позже") } },
+    )
+}
+
+@androidx.compose.runtime.Composable
+fun SelectedServerPing(state: UiState) {
+    val node = state.selectedNode
+    val text = when {
+        node == null -> "Пинг: выберите сервер"
+        node.id in state.pinging -> "Пинг: проверяем…"
+        !state.pings.containsKey(node.id) -> "Пинг: ожидаем проверку"
+        state.pings[node.id] == null -> "Пинг: нет ответа"
+        else -> "Пинг: ${state.pings[node.id]} мс"
+    }
+    androidx.compose.material3.Text(text, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
 }

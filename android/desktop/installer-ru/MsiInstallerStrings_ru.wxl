@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="ru-ru" xmlns="http://schemas.microsoft.com/wix/2006/localization" Codepage="1251">
+  <String Id="message.install.dir.exist">Папка [INSTALLDIR] уже существует. Продолжить установку в эту папку?</String>
+  <String Id="MainFeatureTitle">Приложение</String>
+  <String Id="DowngradeErrorMessage">Уже установлена более новая версия [ProductName]. Установка старой версии недоступна.</String>
+  <String Id="DisallowUpgradeErrorMessage">Уже установлена предыдущая версия [ProductName]. Сначала удалите её.</String>
+  <String Id="ShortcutPromptDlg_Title">Установка [ProductName]</String>
+  <String Id="ShortcutPromptDlgTitle">{\WixUI_Font_Title}Ярлыки</String>
+  <String Id="ShortcutPromptDlgBannerBitmap">WixUI_Bmp_Banner</String>
+  <String Id="ShortcutPromptDlgDescription">Выберите, какие ярлыки создать.</String>
+  <String Id="ShortcutPromptDlgDesktopShortcutControlLabel">Создать ярлык на рабочем столе</String>
+  <String Id="ShortcutPromptDlgStartMenuShortcutControlLabel">Создать ярлык в меню «Пуск»</String>
+  <String Id="InstallDirNotEmptyDlg_Title">Установка [ProductName]</String>
+</WixLocalization>

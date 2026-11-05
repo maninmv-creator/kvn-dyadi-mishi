@@ -126,7 +126,7 @@ fun daysLeft(iso: String?): Long? {
     return Math.floorDiv(end - System.currentTimeMillis() / 1000, 86_400L)
 }
 
-class AppModel(private val notify: (String, String) -> Unit, private val openLink: (String) -> Unit, private val startInBackground: Boolean = false) {
+class AppModel(private val notify: (String, String) -> Unit, private val openLink: (String) -> Unit, private val autoConnectOnStartup: Boolean = false) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build()
     val store = SecureStore()
@@ -165,17 +165,17 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     init {
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         if (loggedIn.value) store.get(KEY_SUB_CACHE)?.let { SubscriptionParser.parse(it) }?.let { c ->
-            _state.update { it.copy(nodes = c.nodes, skippedNodes = c.skipped) }
+            _state.update { it.copy(nodes = c.nodes, skippedNodes = c.skipped, fromCache = true) }
         }
         scope.launch {
             withContext(Dispatchers.IO) { app.vpn.client.data.DesktopStartup.configure(_state.value.autoStartEnabled) }
         }
         loadConfig()
-        if (startInBackground) startupJob = scope.launch {
-            if (!loggedIn.value) { notify("Войдите в аккаунт", "Откройте приложение из трея для первого входа."); return@launch }
+        if (autoConnectOnStartup) startupJob = scope.launch {
+            if (!loggedIn.value) { notify("Войдите в аккаунт", "Войдите в аккаунт в открытом окне приложения."); return@launch }
             for (attempt in 0 until 4) {
                 val ready = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                    state.first { it.subscriptionUpdatedAt != null && !it.refreshing && it.nodes.isNotEmpty() }
+                    state.first { !it.refreshing && it.nodes.isNotEmpty() && (it.subscriptionUpdatedAt != null || it.fromCache) }
                 }
                 if (ready != null) {
                     ready.selectedNode?.let { measure(it) }
@@ -185,7 +185,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 }
                 if (attempt < 3) refresh()
             }
-            notify("VPN не подключён", "Не удалось обновить подписку. Проверьте сеть и откройте приложение из трея.")
+            notify("VPN не подключён", "Не удалось обновить подписку. Проверьте сеть. Сохранённые серверы доступны в приложении.")
         }
         Runtime.getRuntime().addShutdownHook(Thread { cabinetWindow.close() })
         scope.launch {
@@ -378,8 +378,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true) }
                 checkExpiry(subs)
                 if (selected == null) {
-                    store.put(KEY_SUB_CACHE, null)
-                    _state.update { it.copy(nodes = emptyList(), skippedNodes = 0, meta = null, fromCache = false) }
+                    useCache()
                 } else {
                     loadNodes(selected)
                 }
@@ -654,7 +653,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun pingAll() {
         // Для GET на каждый сервер запускается ядро, поэтому одновременно их меньше.
-        val limit = Semaphore(if (_config.value.pingMethod == "get") 4 else 8)
+        val limit = Semaphore(8)
         _state.value.nodes.forEach { node -> scope.launch { limit.withPermit { measure(node) } } }
     }
 
@@ -663,14 +662,13 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     private suspend fun measure(node: ServerNode) {
+        if (node.id in _state.value.pinging) return
         _state.update { it.copy(pinging = it.pinging + node.id) }
         val ms = withContext(Dispatchers.IO) { ping(node) }
         _state.update { it.copy(pings = it.pings + (node.id to ms), pinging = it.pinging - node.id) }
     }
 
     private fun ping(node: ServerNode): Long? {
-        val cfg = _config.value
-        if (cfg.pingMethod == "get") return tunnelController.delay(PingConfig.forDelay(cfg.raw, node.outbound, node.profile), cfg.pingUrl)
         val address = runCatching { InetSocketAddress(node.address, node.port) }.getOrNull()?.takeUnless { it.isUnresolved } ?: return null
         return (1..2).mapNotNull {
             runCatching {

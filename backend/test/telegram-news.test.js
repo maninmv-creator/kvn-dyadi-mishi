@@ -61,7 +61,8 @@ test('Telegram: only the configured chat and topic are imported; retries and edi
   assert.equal(store.posts[0].id, id);
   assert.equal(store.posts[0].text, 'Исправленный текст');
   news.receive({ message: { ...message, message_id: 42, date: 900, text: 'Старая запись' } });
-  assert.equal(store.posts[0].notify, false);
+  assert.equal(store.posts.find((p) => p.text === 'Старая запись').notify, false);
+  assert.equal(store.posts[0].id, id);
 }));
 
 test('Telegram: long text retains Unicode and hidden links without truncation', () => fixture(async (news, store) => {
@@ -72,4 +73,14 @@ test('Telegram: long text retains Unicode and hidden links without truncation', 
   news.receive({ message: { chat: { id: -100123 }, message_thread_id: 475, message_id: 5, date: 100,
     text: 'Подробности', entities: [{ type: 'text_link', url: 'https://example.com/info' }] } });
   assert.match(store.posts[0].text, /https:\/\/example.com\/info/);
+}));
+
+ test('Telegram: history is ordered by original date and forum aliases do not duplicate posts', () => fixture(async (news, store) => {
+  const original = store.addPost({title:'Imported',text:'Old',url:'https://t.me/KVN_from_Uncle_Misha/475/9579',news:true});
+  store.upsertTelegramPost({title:'Original',text:'Corrected',url:'https://t.me/KVN_from_Uncle_Misha/9579',createdAt:'2026-11-04T02:32:00.000Z',notify:false});
+  store.upsertTelegramPost({title:'New',text:'New',url:'https://t.me/KVN_from_Uncle_Misha/9999',createdAt:'2026-11-05T02:32:00.000Z',notify:false});
+  assert.equal(store.posts.length,2);
+  assert.equal(store.posts[0].title,'New');
+  assert.equal(store.posts[1].id,original.id);
+  assert.equal(store.posts[1].createdAt,'2026-11-04T02:32:00.000Z');
 }));

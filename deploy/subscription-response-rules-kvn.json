@@ -6,7 +6,14 @@
       "description": "System critical: do not delete or disable this rule.",
       "enabled": true,
       "operator": "AND",
-      "conditions": [{ "headerName": "accept", "operator": "CONTAINS", "value": "text/html", "caseSensitive": true }],
+      "conditions": [
+        {
+          "headerName": "accept",
+          "operator": "CONTAINS",
+          "value": "text/html",
+          "caseSensitive": true
+        }
+      ],
       "responseType": "BROWSER"
     },
     {
@@ -14,7 +21,14 @@
       "description": "Response with generated YAML config (Mihomo Template)",
       "enabled": true,
       "operator": "AND",
-      "conditions": [{ "headerName": "user-agent", "operator": "REGEX", "value": "^(?:flclash|rabbit|flowvy|murge|mihomo|prizrak-box|koala-clash|clash(?:-verge|-nyanpasu|x meta|[-.]?meta))", "caseSensitive": false }],
+      "conditions": [
+        {
+          "headerName": "user-agent",
+          "operator": "REGEX",
+          "value": "^(?:flclash|rabbit|flowvy|murge|mihomo|prizrak-box|koala-clash|clash(?:-verge|-nyanpasu|x meta|[-.]?meta))",
+          "caseSensitive": false
+        }
+      ],
       "responseType": "MIHOMO"
     },
     {
@@ -22,7 +36,14 @@
       "description": "Response with generated YAML config (Stash Template)",
       "enabled": true,
       "operator": "AND",
-      "conditions": [{ "headerName": "user-agent", "operator": "REGEX", "value": "^stash", "caseSensitive": false }],
+      "conditions": [
+        {
+          "headerName": "user-agent",
+          "operator": "REGEX",
+          "value": "^stash",
+          "caseSensitive": false
+        }
+      ],
       "responseType": "STASH"
     },
     {
@@ -30,7 +51,14 @@
       "description": "Response with generated JSON config (Singbox template)",
       "enabled": true,
       "operator": "AND",
-      "conditions": [{ "headerName": "user-agent", "operator": "REGEX", "value": "^sfa|sfi|sfm|sft|karing|singbox", "caseSensitive": false }],
+      "conditions": [
+        {
+          "headerName": "user-agent",
+          "operator": "REGEX",
+          "value": "^sfa|sfi|sfm|sft|karing|singbox",
+          "caseSensitive": false
+        }
+      ],
       "responseType": "SINGBOX"
     },
     {
@@ -38,7 +66,14 @@
       "description": "Response with generated YAML config (Clash Template)",
       "enabled": true,
       "operator": "AND",
-      "conditions": [{ "headerName": "user-agent", "operator": "REGEX", "value": "^clash", "caseSensitive": false }],
+      "conditions": [
+        {
+          "headerName": "user-agent",
+          "operator": "REGEX",
+          "value": "^clash",
+          "caseSensitive": false
+        }
+      ],
       "responseType": "CLASH"
     },
     {
@@ -46,15 +81,29 @@
       "description": "STEALTHNET VPN client (xray + sing-box for hysteria/TUN). Serve XRAY_JSON so hysteria nodes are included.",
       "enabled": true,
       "operator": "AND",
-      "conditions": [{ "headerName": "user-agent", "operator": "REGEX", "value": "^STEALTHNET", "caseSensitive": false }],
+      "conditions": [
+        {
+          "headerName": "user-agent",
+          "operator": "REGEX",
+          "value": "^STEALTHNET",
+          "caseSensitive": false
+        }
+      ],
       "responseType": "XRAY_JSON"
     },
     {
-      "name": "KVN Uncle Misha App",
+      "name": "КВН от дяди Миши",
       "description": "КВН от дяди Миши: фирменные клиенты Android, Windows и iOS. Формат Xray JSON.",
       "enabled": true,
       "operator": "AND",
-      "conditions": [{ "headerName": "user-agent", "operator": "REGEX", "value": "^KVNUncleMisha(?:[ /-]|$)", "caseSensitive": false }],
+      "conditions": [
+        {
+          "headerName": "user-agent",
+          "operator": "REGEX",
+          "value": "^KVNUncleMisha(?:[ /-]|$)",
+          "caseSensitive": false
+        }
+      ],
       "responseType": "XRAY_JSON"
     },
     {

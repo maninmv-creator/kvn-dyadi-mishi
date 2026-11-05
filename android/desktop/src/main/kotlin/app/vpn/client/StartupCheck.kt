@@ -14,7 +14,7 @@ object StartupCheck {
             check(BuildInfo.APP_NAME == "KVN by Uncle Misha") { "Invalid native application identity" }
             check(app.vpn.client.ui.UiState().mode == app.vpn.client.tunnel.TunnelMode.TUN)
             val exampleExe = "C:\\Program Files\\KVN by Uncle Misha\\KVN by Uncle Misha.exe"
-            check(app.vpn.client.data.DesktopStartup.startupCommand(exampleExe) == "\"$exampleExe\" --background")
+            check(app.vpn.client.data.DesktopStartup.startupCommand(exampleExe) == "\"$exampleExe\" --startup")
             val logo = javax.imageio.ImageIO.read(checkNotNull(StartupCheck::class.java.getResource("/logo.png")))
             check(logo.width > 100 && logo.colorModel.hasAlpha()) { "Bundled transparent bear logo is missing" }
             val store = SecureStore()

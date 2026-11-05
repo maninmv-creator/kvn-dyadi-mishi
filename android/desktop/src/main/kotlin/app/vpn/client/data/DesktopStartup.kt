@@ -10,7 +10,7 @@ object DesktopStartup {
 
     fun startupCommand(exe: String): String {
         require(exe.endsWith(".exe", ignoreCase = true) && exe.none { it == '"' || it == '\n' || it == '\r' })
-        return "\"$exe\" --background"
+        return "\"$exe\" --startup"
     }
 
     fun configure(enabled: Boolean): Boolean = runCatching {

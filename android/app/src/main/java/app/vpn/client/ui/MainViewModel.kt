@@ -113,7 +113,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val loggedIn = app.cabinet.loggedIn
     val tunnel: StateFlow<TunnelState> = Tunnel.state
 
-    private val _state = MutableStateFlow(UiState(selectedNodeId = app.store.get(KEY_NODE), selectedSubscriptionId = app.store.get(KEY_SUB)))
+    private val _state = MutableStateFlow(UiState(configReady = true, selectedNodeId = app.store.get(KEY_NODE), selectedSubscriptionId = app.store.get(KEY_SUB)))
     val state: StateFlow<UiState> = _state
 
     private var telegramJob: Job? = null
@@ -122,7 +122,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         app.subscriptions.cached()?.takeIf { loggedIn.value }?.let { c ->
-            _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped) }
+            _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped, fromCache = true) }
         }
         val savedBypass = app.store.get(XrayVpnService.KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty()
         _state.update { it.copy(bypassApps = savedBypass) }
@@ -161,11 +161,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadConfig() {
         _state.update { it.copy(configFailed = false) }
         viewModelScope.launch {
-            val ok = app.config.refresh()
-            app.cabinet.syncBackend()
-            val usable = ok || app.config.hasPublishedConfig
-            _state.update { it.copy(configReady = usable, configFailed = !usable) }
-            if (usable && loggedIn.value) refresh()
+            try {
+                app.config.refresh()
+                app.cabinet.syncBackend()
+                if (loggedIn.value) refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                show("Не удалось обновить настройки. Используются сохранённые настройки приложения.")
+            } finally {
+                _state.update { it.copy(configReady = true, configFailed = false) }
+            }
         }
     }
 
@@ -243,7 +249,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true) }
                 app.expiry.remember(subs)
                 app.expiry.check()
-                if (selected == null) clearNodes() else loadNodes(selected)
+                if (selected == null) useCachedNodes() else loadNodes(selected)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -510,6 +516,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun measure(node: ServerNode) {
+        if (node.id in _state.value.pinging) return
         _state.update { it.copy(pinging = it.pinging + node.id) }
         val ms = withContext(Dispatchers.IO) { ping(node) }
         _state.update { it.copy(pings = it.pings + (node.id to ms), pinging = it.pinging - node.id) }

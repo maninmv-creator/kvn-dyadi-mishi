@@ -67,14 +67,14 @@ private fun openExternal(url: String) {
 fun main(args: Array<String>) {
     NativeRuntime.configureIpc()
     if (args.contentEquals(arrayOf("--startup-check"))) StartupCheck.main(args)
-    else desktopApplication(args.contains("--background"))
+    else desktopApplication(args.any { it == "--startup" || it == "--background" })
 }
 
-private fun desktopApplication(startHidden: Boolean) = application {
+private fun desktopApplication(autoConnect: Boolean) = application {
     val tray = rememberTrayState()
-    val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal, startInBackground = startHidden) }
+    val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal, autoConnectOnStartup = autoConnect) }
     val icon = remember { BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/icon.png"))).toComposeImageBitmap()) }
-    var visible by remember { mutableStateOf(!startHidden) }
+    var visible by remember { mutableStateOf(true) }
 
     val config by model.config.collectAsState()
     val state by model.state.collectAsState()
@@ -107,10 +107,17 @@ private fun desktopApplication(startHidden: Boolean) = application {
         val snackbar = remember { SnackbarHostState() }
         var tab by remember { mutableIntStateOf(0) }
         var splash by remember { mutableStateOf(true) }
+        var showBypassIntro by remember { mutableStateOf(model.store.get("bypass_intro_seen_v1") != "true") }
         var dismissedUpdate by remember { mutableStateOf(-1L) }
         var cabinetPath by remember { mutableStateOf("/cabinet/dashboard") }
         val logoUrl = model.logoUrl
 
+        LaunchedEffect(tab, loggedIn, visible, state.selectedNode?.id) {
+            if (tab == 0 && loggedIn && visible) while (true) {
+                model.state.value.selectedNode?.let(model::pingOne)
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
         LaunchedEffect(state.openHome) {
             if (state.openHome) {
                 model.consumeOpenHome()
@@ -177,6 +184,7 @@ private fun desktopApplication(startHidden: Boolean) = application {
                     ) { padding ->
                         Box(Modifier.padding(padding)) {
                             when {
+                                tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 0 }
                                 !loggedIn -> LoginScreen(
                                     config, state, logoUrl,
                                     onEmail = model::loginEmail,
@@ -226,7 +234,6 @@ private fun desktopApplication(startHidden: Boolean) = application {
                                     autoStartEnabled = state.autoStartEnabled,
                                     onAutoStartChange = model::setAutoStart,
                                 )
-                                tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 4 }
                                 tab == 5 -> UpdatesScreen(
                                     state,
                                     versionName = BuildInfo.VERSION_NAME,
@@ -280,12 +287,16 @@ private fun desktopApplication(startHidden: Boolean) = application {
                 MandatoryUpdateScreen(update, state) { model.installUpdate { exitApplication() } }
             }
             val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
-            if (visible && !splash && readyUpdate != null) androidx.compose.material3.AlertDialog(
+            if (visible && !splash && !showBypassIntro && readyUpdate != null) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
                 title = { Text("Обновление ${readyUpdate.versionName} готово") },
                 text = { Text("Новая версия уже скачана. Установить и перезапустить приложение?") },
                 confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; model.installUpdate { exitApplication() } }) { Text("Установить") } },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode }) { Text("Позже") } },
+            )
+            if (visible && !splash && state.configReady && state.update?.mandatory != true && showBypassIntro) app.vpn.client.ui.BypassIntroDialog(
+                onConfigure = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false; tab = 6 },
+                onLater = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
             if (visible && splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
         }
