@@ -37,6 +37,17 @@ class DesktopUpdates(private val http: OkHttpClient, private val dir: File) {
     suspend fun download(update: AppUpdate, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val folder = File(dir, "updates").apply { mkdirs() }
         val target = File(folder, "update-${update.versionCode}.msi")
+        if (target.isFile && target.length() == update.size) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            target.inputStream().use { stream ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) { val n = stream.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+            }
+            if (digest.digest().joinToString("") { "%02x".format(it) } == update.sha256) {
+                onProgress(100)
+                return@withContext target
+            }
+        }
         folder.listFiles()?.filter { it != target }?.forEach { it.delete() }
         val partial = File(folder, "partial.tmp")
         try {

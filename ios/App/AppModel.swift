@@ -156,7 +156,7 @@ final class AppModel: ObservableObject {
         profiles = []
         guard let url = subscription?.url, url.scheme == "https" else { selectedServerID = ""; return }
         var request = URLRequest(url: url, timeoutInterval: 40)
-        request.setValue("v2rayNG/2.0.9", forHTTPHeaderField: "User-Agent")
+        request.setValue("KVNUncleMisha/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
         var hwid = SecureStore.get("device-id")
         if hwid == nil { hwid = UUID().uuidString; try SecureStore.set("device-id", hwid) }
         request.setValue(hwid, forHTTPHeaderField: "x-hwid")

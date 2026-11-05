@@ -102,6 +102,7 @@ private fun desktopApplication() = application {
         val snackbar = remember { SnackbarHostState() }
         var tab by remember { mutableIntStateOf(0) }
         var splash by remember { mutableStateOf(true) }
+        var dismissedUpdate by remember { mutableStateOf(-1L) }
         var cabinetPath by remember { mutableStateOf("/cabinet/dashboard") }
         val logoUrl = model.logoUrl
 
@@ -153,17 +154,17 @@ private fun desktopApplication() = application {
                                         add(TabItem("Главная", TabIcons.Home))
                                         add(TabItem("Кабинет", TabIcons.Account))
                                         add(TabItem("Новости", TabIcons.News))
-                                        if (config.supportTickets) add(TabItem(config.text("support"), TabIcons.Support))
+                                        add(TabItem("Профиль", TabIcons.Account))
                                         add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                     },
                                     selected = when {
-                                        tab >= 4 && !config.supportTickets -> 3
                                         tab > 4 -> 4
                                         else -> tab
                                     },
                                     onSelect = { index ->
                                         if (index == 1) cabinetPath = "/cabinet/dashboard"
-                                        tab = if (index == 3 && !config.supportTickets) 4 else index
+                                        if (index == 3) cabinetPath = "/cabinet/profile"
+                                        tab = index
                                     },
                                 )
                             }
@@ -194,7 +195,12 @@ private fun desktopApplication() = application {
                                     },
                                     onOpenUpdates = { tab = 5 },
                                     onTrial = model::activateTrial,
-                                    onOpenSupport = { tab = 3 },
+                                    onOpenRoulette = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/roulette"; tab = 1 }) else null,
+                                    onOpenOptions = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/extra-options"; tab = 1 }) else null,
+                                    onCopyConnection = { url -> java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null) },
+                                    onShareConnection = { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) },
+                                    onOpenReferrals = if (model.usesWebCabinet) ({ cabinetPath = "/cabinet/referral"; tab = 1 }) else null,
+                                    onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openExternal,
                                 )
                                 tab == 4 -> MoreScreen(
@@ -204,12 +210,6 @@ private fun desktopApplication() = application {
                                     updateBadge = if (state.update != null) "Новая версия" else null,
                                     onOpenUpdates = { tab = 5 },
                                     onOpenLink = ::openExternal,
-                                    onOpenRoulette = if (model.usesWebCabinet && state.rouletteEnabled) {
-                                        {
-                                            cabinetPath = "/cabinet/roulette"
-                                            tab = 1
-                                        }
-                                    } else null,
                                     onLogout = {
                                         model.logout()
                                         tab = 0
@@ -231,7 +231,7 @@ private fun desktopApplication() = application {
                                     onClose = model::closeNews,
                                     onOpenLink = ::openExternal,
                                 )
-                                tab == 3 && config.supportTickets -> SupportScreen(
+                                tab == 7 && config.supportTickets -> SupportScreen(
                                     state,
                                     supportUrl = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() },
                                     onLoad = model::loadTickets,
@@ -269,6 +269,14 @@ private fun desktopApplication() = application {
             state.update?.takeIf { it.mandatory }?.let { update ->
                 MandatoryUpdateScreen(update, state) { model.installUpdate { exitApplication() } }
             }
+            val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
+            if (!splash && readyUpdate != null) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
+                title = { Text("Обновление ${readyUpdate.versionName} готово") },
+                text = { Text("Новая версия уже скачана. Установить и перезапустить приложение?") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; model.installUpdate { exitApplication() } }) { Text("Установить") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode }) { Text("Позже") } },
+            )
             if (splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
         }
     }

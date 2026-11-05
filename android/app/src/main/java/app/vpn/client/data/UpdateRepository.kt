@@ -12,6 +12,8 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -21,6 +23,7 @@ import okhttp3.Request
  */
 class UpdateRepository(private val context: Context, http: OkHttpClient) {
     private val client = http
+    private val downloadLock = Mutex()
     private val downloader = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
     private fun resolve(path: String) = URI(BuildConfig.CONFIG_URL).resolve(path).toString()
@@ -44,8 +47,21 @@ class UpdateRepository(private val context: Context, http: OkHttpClient) {
     suspend fun check(): AppUpdate? = runCatching { fetch() }.getOrNull()
 
     suspend fun download(update: AppUpdate, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+      downloadLock.withLock {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val target = File(dir, "update-${update.versionCode}.apk")
+        if (target.isFile && target.length() == update.size) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            target.inputStream().use { stream ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) { val n = stream.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+            }
+            if (digest.digest().joinToString("") { "%02x".format(it) } == update.sha256) {
+                onProgress(100)
+                return@withLock target
+            }
+        }
+        target.delete()
         dir.listFiles()?.filter { it != target }?.forEach { it.delete() }
         val partial = File(dir, "partial.tmp")
         try {
@@ -84,5 +100,6 @@ class UpdateRepository(private val context: Context, http: OkHttpClient) {
         } finally {
             partial.delete()
         }
+      }
     }
 }

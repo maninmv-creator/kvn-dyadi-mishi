@@ -109,7 +109,15 @@ class ExpiryNotifications(private val context: Context, private val store: Secur
 class ExpiryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as VpnApp
-        app.updates.check()?.let { notifyUpdate(app, it) }
+        app.updates.check()?.let { update ->
+            // An unavailable update server must not prevent subscription reminders.
+            try {
+                app.updates.download(update) { }
+                notifyUpdate(app, update)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { /* Retry on the next background or foreground check. */ }
+        }
         if (!app.cabinet.loggedIn.value) return Result.success()
         // Если бот недоступен, проверка идёт по последней известной дате.
         runCatching { app.expiry.remember(app.cabinet.subscriptions()) }
@@ -127,8 +135,8 @@ class ExpiryWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val open = PendingIntent.getActivity(app, 2, Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_UPDATES, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(app, if (update.mandatory) CHANNEL_REQUIRED else CHANNEL_UPDATES)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (update.mandatory) "Нужно обновить приложение" else "Доступно обновление ${update.versionName}")
-            .setContentText(if (update.mandatory) "Без обновления ${update.versionName} приложением нельзя пользоваться. Нажмите, чтобы установить." else "Откройте приложение, чтобы установить его.")
+            .setContentTitle("Обновление ${update.versionName} готово")
+            .setContentText("Новая версия уже скачана. Нажмите и подтвердите установку в приложении.")
             .setPriority(if (update.mandatory) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(open)
             .setAutoCancel(true)

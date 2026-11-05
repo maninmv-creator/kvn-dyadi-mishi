@@ -98,7 +98,6 @@ fun MoreScreen(
     updateBadge: String?,
     onOpenUpdates: (() -> Unit)?,
     onOpenLink: (String) -> Unit,
-    onOpenRoulette: (() -> Unit)? = null,
     onLogout: (() -> Unit)? = null,
     onOpenBypass: (() -> Unit)? = null,
 ) {
@@ -120,7 +119,6 @@ fun MoreScreen(
     val appItems = buildList {
         if (onOpenUpdates != null) add(MoreItem("Обновления", TabIcons.Update, updateBadge, onOpenUpdates))
         if (onOpenBypass != null) add(MoreItem("Приложения без VPN", TabIcons.Sort, onClick = onOpenBypass))
-        if (onOpenRoulette != null) add(MoreItem("Рулетка удачи", TabIcons.Bolt, onClick = onOpenRoulette))
     }
     val contactItems = buildList {
         if (site.isNotBlank()) add(MoreItem("Сайт", TabIcons.Send) { onOpenLink(site) })

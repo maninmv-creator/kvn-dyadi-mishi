@@ -1,0 +1,33 @@
+package app.vpn.client.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun ManualSetupCard(url: String?, onCopy: (String) -> Unit, onShare: (String) -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Ручная настройка", style = MaterialTheme.typography.titleSmall)
+            if (url.isNullOrBlank()) {
+                Text("Ссылка появится после загрузки действующей подписки.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(url, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BrandTextButton(onClick = { onCopy(url) }, modifier = Modifier.weight(1f)) { Text("Скопировать") }
+                    BrandTextButton(onClick = { onShare(url) }, modifier = Modifier.weight(1f)) { Text("Отправить") }
+                }
+            }
+        }
+    }
+}

@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
             val logoUrl = (application as VpnApp).config.resolveMediaUrl(config.logoUrl)
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var splash by rememberSaveable { mutableStateOf(true) }
+            var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
             val webCabinet = config.botType == "stealthnet" && WebCabinet.supported
 
@@ -223,17 +224,16 @@ class MainActivity : ComponentActivity() {
                                             add(TabItem("Главная", TabIcons.Home))
                                             add(TabItem("Кабинет", TabIcons.Account))
                                             add(TabItem("Новости", TabIcons.News))
-                                            if (config.supportTickets) add(TabItem(config.text("support"), TabIcons.Support))
+                                            add(TabItem("Профиль", TabIcons.Account))
                                             add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                         },
                                         selected = when {
-                                            tab >= 4 && !config.supportTickets -> 3
                                             tab > 4 -> 4
                                             else -> tab
                                         },
                                         onSelect = { index ->
-                                            cabinetPath = CABINET_HOME
-                                            tab = if (index == 3 && !config.supportTickets) 4 else index
+                                            cabinetPath = if (index == 3) "/cabinet/profile" else CABINET_HOME
+                                            tab = index
                                         },
                                     )
                                 }
@@ -262,8 +262,22 @@ class MainActivity : ComponentActivity() {
                                             tab = 1
                                         },
                                         onTrial = vm::activateTrial,
+                                        onOpenRoulette = if (webCabinet) ({ cabinetPath = "/cabinet/roulette"; tab = 1 }) else null,
+                                        onOpenOptions = if (webCabinet) ({ cabinetPath = "/cabinet/extra-options"; tab = 1 }) else null,
+                                        onCopyConnection = { url ->
+                                            val clip = android.content.ClipData.newPlainText("Подписка VPN", url)
+                                            if (Build.VERSION.SDK_INT >= 33) clip.description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                                            getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                                            Toast.makeText(this@MainActivity, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onShareConnection = { url ->
+                                            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }
+                                            try { startActivity(Intent.createChooser(send, "Отправить ссылку подписки")) }
+                                            catch (_: ActivityNotFoundException) { Toast.makeText(this@MainActivity, "Нет приложения для отправки", Toast.LENGTH_SHORT).show() }
+                                        },
+                                        onOpenReferrals = if (webCabinet) ({ cabinetPath = "/cabinet/referral"; tab = 1 }) else null,
                                         onSupport = ::openExternal,
-                                        onOpenSupport = { tab = 3 },
+                                        onOpenSupport = { tab = 7 },
                                         onOpenUpdates = { tab = 5 },
                                     )
                                     tab == 4 -> MoreScreen(
@@ -273,12 +287,6 @@ class MainActivity : ComponentActivity() {
                                         updateBadge = if (state.update != null) "Новая версия" else null,
                                         onOpenUpdates = { tab = 5 },
                                         onOpenLink = ::openExternal,
-                                        onOpenRoulette = if (webCabinet && state.rouletteEnabled) {
-                                            {
-                                                cabinetPath = "/cabinet/roulette"
-                                                tab = 1
-                                            }
-                                        } else null,
                                         onLogout = {
                                             vm.logout()
                                             tab = 0
@@ -299,7 +307,7 @@ class MainActivity : ComponentActivity() {
                                         onClose = vm::closeNews,
                                         onOpenLink = ::openExternal,
                                     )
-                                    tab == 3 && config.supportTickets -> SupportScreen(
+                                    tab == 7 && config.supportTickets -> SupportScreen(
                                         state,
                                         supportUrl = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() },
                                         onLoad = vm::loadTickets,
@@ -366,6 +374,14 @@ class MainActivity : ComponentActivity() {
                 state.update?.takeIf { it.mandatory }?.let { update ->
                     MandatoryUpdateScreen(update, state) { vm.installUpdate(::installApk) }
                 }
+                val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
+                if (!splash && readyUpdate != null) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
+                    title = { Text("Обновление ${readyUpdate.versionName} готово") },
+                    text = { Text("Новая версия уже скачана. Подтвердить установку?") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; vm.installUpdate(::installApk) }) { Text("Установить") } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode }) { Text("Позже") } },
+                )
                 if (splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
             }
         }

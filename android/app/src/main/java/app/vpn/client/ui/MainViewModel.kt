@@ -175,7 +175,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(updateChecking = true, updateCheckFailed = null) }
             try {
                 val found = app.updates.fetch()
-                _state.update { it.copy(update = found, updateCheckedAt = System.currentTimeMillis()) }
+                _state.update { it.copy(update = found, updateFile = it.updateFile?.takeIf { file -> file.name == "update-${found?.versionCode}.apk" }, updateCheckedAt = System.currentTimeMillis()) }
+                if (found != null && _state.value.updateProgress == null) {
+                    _state.update { it.copy(updateProgress = 0, updateError = null) }
+                    try {
+                        val file = app.updates.download(found) { p -> _state.update { it.copy(updateProgress = p) } }
+                        _state.update { it.copy(updateFile = file) }
+                    } finally {
+                        _state.update { it.copy(updateProgress = null) }
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

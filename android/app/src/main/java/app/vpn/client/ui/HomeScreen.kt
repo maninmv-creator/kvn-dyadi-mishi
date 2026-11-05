@@ -107,6 +107,11 @@ fun HomeScreen(
     onPingOne: (ServerNode) -> Unit,
     onFastest: () -> Unit,
     onBuy: () -> Unit,
+    onOpenRoulette: (() -> Unit)?,
+    onOpenOptions: (() -> Unit)?,
+    onCopyConnection: (String) -> Unit,
+    onShareConnection: (String) -> Unit,
+    onOpenReferrals: (() -> Unit)?,
     onTrial: () -> Unit,
     onSupport: (String) -> Unit,
     onOpenSupport: () -> Unit,
@@ -156,8 +161,14 @@ fun HomeScreen(
                 }
                 "traffic" -> TrafficCard(state)
                 "expiry" -> StatTiles(state)
-                "buy" -> if (!needsPlan) GradientButton(config.text("buy"), onBuy)
+                "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    onOpenRoulette?.let { GradientButton("Рулетка удачи", it) }
+                    GradientButton(config.text("buy"), onBuy)
+                    onOpenOptions?.let { GradientButton("Опции", it) }
+                }
                 "support" -> {
+                    ManualSetupCard(state.subscription?.subscriptionUrl, onCopyConnection, onShareConnection)
+                    onOpenReferrals?.let { GradientButton("Рефералы", it) }
                     val url = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() }
                     if (config.supportTickets) {
                         BrandTextButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }

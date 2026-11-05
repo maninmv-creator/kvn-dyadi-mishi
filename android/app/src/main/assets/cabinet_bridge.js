@@ -37,4 +37,26 @@
       localStorage.setItem('stealthnet_client_token', session);
     }
   } catch (e) { /* без хранилища кабинет покажет вход */ }
+  // Keep the service's referral descriptions and personalized site/bot links.
+  // Add an explicit share action alongside its existing copy and QR controls.
+  var enhanceReferralLinks = function () {
+    if (!/\/cabinet\/referral\/?$/.test(window.location.pathname)) return;
+    document.querySelectorAll('.cabinet-share-link').forEach(function (row) {
+      var input = row.querySelector('input');
+      if (!input || row.querySelector('[data-kvn-share]')) return;
+      var button = document.createElement('button');
+      var existing = row.querySelector('button');
+      if (existing) button.className = existing.className;
+      button.type = 'button'; button.setAttribute('data-kvn-share', '');
+      button.setAttribute('aria-label', 'Отправить реферальную ссылку');
+      button.textContent = 'Отправить';
+      button.style.width = 'auto'; button.style.padding = '0 12px';
+      button.addEventListener('click', function () {
+        if (/^https:\/\//.test(input.value)) open('https://t.me/share/url?url=' + encodeURIComponent(input.value));
+      });
+      input.parentElement.appendChild(button);
+    });
+  };
+  new MutationObserver(enhanceReferralLinks).observe(document, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', enhanceReferralLinks);
 })();

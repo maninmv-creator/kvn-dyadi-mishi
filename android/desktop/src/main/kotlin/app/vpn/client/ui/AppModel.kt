@@ -232,11 +232,19 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun checkUpdate() {
+        if (_state.value.updateChecking) return
         scope.launch {
             _state.update { it.copy(updateChecking = true, updateCheckFailed = null) }
             try {
                 val found = updates.fetch()
-                _state.update { it.copy(update = found, updateCheckedAt = System.currentTimeMillis()) }
+                _state.update { it.copy(update = found, updateFile = it.updateFile?.takeIf { file -> file.name == "update-${found?.versionCode}.msi" }, updateCheckedAt = System.currentTimeMillis()) }
+                if (found != null && _state.value.updateProgress == null) {
+                    _state.update { it.copy(updateProgress = 0, updateError = null) }
+                    try {
+                        val file = updates.download(found) { p -> _state.update { it.copy(updateProgress = p) } }
+                        _state.update { it.copy(updateFile = file) }
+                    } finally { _state.update { it.copy(updateProgress = null) } }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

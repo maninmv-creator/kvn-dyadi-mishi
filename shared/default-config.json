@@ -19,7 +19,7 @@
     },
     "cornerRadius": 18,
     "connectButton": "circle",
-    "supportUrl": "https://t.me/ManinMiha",
+    "supportUrl": "https://t.me/KVN_from_Uncle_Misha",
     "texts": {
       "connect": "Подключить",
       "disconnect": "Отключить",
@@ -66,7 +66,7 @@
   "about": {
     "description": "КВН от дяди Миши — подключение к сервису, личный кабинет, подписки и поддержка.",
     "siteUrl": "https://unclemisha.ru",
-    "contactUrl": "https://t.me/ManinMiha",
+    "contactUrl": "https://t.me/KVN_from_Uncle_Misha",
     "privacyUrl": "https://telegra.ph/Politika-konfidencialnosti-07-22-69",
     "privacyText": "",
     "offerUrl": "https://telegra.ph/Polzovatelskoe-soglashenie-07-22-36",
@@ -77,7 +77,7 @@
     "cabinetBaseUrl": "https://unclemisha.ru/api"
   },
   "subscription": {
-    "userAgent": ""
+    "userAgent": "KVNUncleMisha/1.0"
   },
   "ping": {
     "method": "get",
