@@ -161,6 +161,7 @@ fun MoreScreen(
                 }
             }
             Text(versionLabel, fontSize = 12.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+            Text("Created by Mikhail Manin, 2026", fontSize = 12.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
         }
     }
     if (askLogout && onLogout != null) {
