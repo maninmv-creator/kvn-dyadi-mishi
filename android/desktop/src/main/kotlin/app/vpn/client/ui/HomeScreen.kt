@@ -135,7 +135,7 @@ fun HomeScreen(
     val danger = config.c("danger")
     val space = config.backgroundUrl.isEmpty()
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
-    val mutedColor = if (space) Color(0xFFB6D2E2) else MaterialTheme.colorScheme.onSurfaceVariant
+    val mutedColor = if (space) Color(0xFFBAA58B) else MaterialTheme.colorScheme.onSurfaceVariant
     val needsPlan = state.needsPlan && state.nodes.isEmpty()
     val showServers = !(needsPlan && state.nodes.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -219,7 +219,7 @@ fun HomeScreen(
             if (showServers) {
                 ServerList(
                     state, danger, mutedColor, config.pingAuto, onSelectServer, onPing, onPingOne, onFastest,
-                    Modifier.width(paneWidth).fillMaxHeight().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(if (space) Color(0xE6081626) else MaterialTheme.colorScheme.surfaceVariant),
+                    Modifier.width(paneWidth).fillMaxHeight().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(if (space) Color(0xF51B140E) else MaterialTheme.colorScheme.surfaceVariant),
                 )
             } else { Spacer(Modifier.width(paneWidth)) }
         }
@@ -303,7 +303,7 @@ private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelSt
         }
         tunnel is TunnelState.Connected -> {
             title = config.text("connected")
-            subtitle = "Нажмите на щит, чтобы отключить"
+            subtitle = "Нажмите на медведя, чтобы отключить"
             titleColor = config.c("success")
         }
         tunnel == TunnelState.Connecting -> {
@@ -313,7 +313,7 @@ private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelSt
         }
         tunnel is TunnelState.Failed -> {
             title = tunnel.message
-            subtitle = "Нажмите на щит, чтобы повторить"
+            subtitle = "Нажмите на медведя, чтобы повторить"
             titleColor = config.c("danger")
         }
         else -> {
@@ -332,7 +332,7 @@ private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelSt
             TunnelState.Connecting -> OrbPhase.CONNECTING
             else -> OrbPhase.IDLE
         }
-        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick, orbSize = 232, logoSize = 172)
+        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick, orbSize = 284, logoSize = 224)
     }
 }
 

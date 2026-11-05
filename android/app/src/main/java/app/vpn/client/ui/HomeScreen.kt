@@ -127,7 +127,7 @@ fun HomeScreen(
 
     val space = config.backgroundUrl.isEmpty()
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
-    val mutedColor = if (space) Color(0xFFB6D2E2) else MaterialTheme.colorScheme.onSurfaceVariant
+    val mutedColor = if (space) Color(0xFFBAA58B) else MaterialTheme.colorScheme.onSurfaceVariant
     val needsPlan = state.needsPlan && state.nodes.isEmpty()
     val hadPlan = state.hadPlan
     val hasServers = "server" in config.homeBlocks && !(needsPlan && state.nodes.isEmpty())
@@ -227,7 +227,7 @@ private fun ServerPanel(
     val shape = RoundedCornerShape(16.dp)
     val surface = if (space) Color(0xEB081626) else colors.surfaceVariant
     val content = if (space) Color(0xFFE8F6FF) else colors.onSurface
-    val muted = if (space) Color(0xFFB6D2E2) else colors.onSurfaceVariant
+    val muted = if (space) Color(0xFFBAA58B) else colors.onSurfaceVariant
     val ordered = if (sortByPing) ServerPing.sorted(state.nodes, state.pings) else state.nodes
     val selected = state.selectedNode
     val visible = if (showAll) ordered else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
@@ -321,7 +321,7 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
         }
         tunnel is TunnelState.Connected -> {
             title = config.text("connected")
-            subtitle = "Нажмите на щит, чтобы отключить"
+            subtitle = "Нажмите на медведя, чтобы отключить"
             titleColor = config.c("success")
         }
         tunnel == TunnelState.Connecting -> {
@@ -331,7 +331,7 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
         }
         tunnel is TunnelState.Failed -> {
             title = tunnel.message
-            subtitle = "Нажмите на щит, чтобы повторить"
+            subtitle = "Нажмите на медведя, чтобы повторить"
             titleColor = config.c("danger")
         }
         else -> {

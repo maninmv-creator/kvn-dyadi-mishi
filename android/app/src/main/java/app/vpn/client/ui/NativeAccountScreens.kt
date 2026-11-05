@@ -40,10 +40,10 @@ import app.vpn.core.Subscription
 @Composable
 private fun NativeAccountPage(title: String, loading: Boolean, onBack: () -> Unit, onRefresh: () -> Unit, content: @Composable () -> Unit) {
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(Color(0xFF07131A)).verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().background(Color(0xFF100D0A)).verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             TextButton(onClick = onBack) { Text("← Назад") }
-            Text(title, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1FAF7))
+            Text(title, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF4EADC))
             TextButton(onClick = onRefresh, enabled = !loading) { Text("Обновить данные") }
             if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             content()
@@ -53,7 +53,7 @@ private fun NativeAccountPage(title: String, loading: Boolean, onBack: () -> Uni
 
 @Composable
 private fun AccountCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF10232D), contentColor = Color(0xFFF1FAF7))) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B140E), contentColor = Color(0xFFF4EADC))) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             content()
@@ -109,7 +109,7 @@ fun NativeProfileScreen(
     if (askLogout) AlertDialog(onDismissRequest = { askLogout = false }, title = { Text("Выйти из аккаунта?") }, text = { Text("VPN отключится, а сохранённые данные аккаунта будут удалены с этого устройства.") }, confirmButton = { TextButton(onClick = { askLogout = false; onLogout() }) { Text("Выйти") } }, dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } })
     NativeAccountPage("Профиль", state.cabinetLoading, onBack, onRefresh) {
         if (profile == null) {
-            Text(if (state.cabinetLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = Color(0xFFF1FAF7))
+            Text(if (state.cabinetLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = Color(0xFFF4EADC))
         } else {
             AccountCard("Электронная почта") {
                 Text(profile.email ?: "Не привязана", fontSize = 17.sp)
@@ -173,8 +173,8 @@ fun NativeOptionsScreen(state: UiState, onRefresh: () -> Unit, onSelect: (String
         }
         val catalog = state.extraOptions
         when {
-            catalog == null -> Text(if (state.cabinetLoading) "Загружаем доступные опции…" else "Не удалось получить список опций. Нажмите «Обновить данные».", color = Color(0xFFF1FAF7))
-            !catalog.enabled || catalog.items.isEmpty() -> Text("Сейчас нет доступных дополнительных опций.", color = Color(0xFFF1FAF7))
+            catalog == null -> Text(if (state.cabinetLoading) "Загружаем доступные опции…" else "Не удалось получить список опций. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
+            !catalog.enabled || catalog.items.isEmpty() -> Text("Сейчас нет доступных дополнительных опций.", color = Color(0xFFF4EADC))
             else -> catalog.items.forEach { option ->
                 AccountCard(option.title) {
                     if (option.description.isNotBlank()) Text(option.description, fontSize = 15.sp, lineHeight = 22.sp)

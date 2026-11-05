@@ -303,13 +303,13 @@ fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
     val colors = MaterialTheme.colorScheme
     Box(
         modifier.fillMaxWidth().then(if (multiline) Modifier.heightIn(min = 56.dp) else Modifier.height(if (label == null) 56.dp else 68.dp)).clip(RoundedCornerShape(18.dp))
-            .background(if (enabled) Brush.horizontalGradient(if (highlight) listOf(Color(0xFFFFB33F), Color(0xFFFFDE79)) else listOf(colors.secondary, colors.primary)) else SolidColor(colors.onSurface.copy(alpha = 0.2f)))
+            .background(if (enabled) Brush.horizontalGradient(if (highlight) listOf(Color(0xFF8E75DF), Color(0xFFBDA2FF)) else listOf(colors.secondary, colors.primary)) else SolidColor(colors.onSurface.copy(alpha = 0.2f)))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = if (multiline) 12.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             label?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary) }
-            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (highlight) Color(0xFF291700) else colors.onPrimary)
+            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (highlight) Color(0xFF190D32) else colors.onPrimary)
         }
     }
 }

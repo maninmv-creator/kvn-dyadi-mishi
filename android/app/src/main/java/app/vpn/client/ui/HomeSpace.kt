@@ -289,13 +289,13 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
         val middle = Offset(cx, cy)
         val charge = scene.charge
         val t = scene.time
-        val energy = androidx.compose.ui.graphics.lerp(Color(0xFF3DA5B0), Color(0xFF46FF91), charge)
-        drawRect(Color(0xFF030A0D))
+        val energy = androidx.compose.ui.graphics.lerp(Color(0xFFD6A363), Color(0xFF46FF91), charge)
+        drawRect(Color(0xFF100D0A))
         drawCircle(
             Brush.radialGradient(
-                0f to Color(lerpFloat(8f, 12f, charge) / 255f, lerpFloat(38f, 83f, charge) / 255f, lerpFloat(45f, 54f, charge) / 255f),
-                0.42f to Color(0xFF071A1C),
-                1f to Color(0xFF030A0D),
+                0f to androidx.compose.ui.graphics.lerp(Color(0xFF382314), Color(0xFF123523), charge),
+                0.42f to Color(0xFF1B140E),
+                1f to Color(0xFF100D0A),
                 center = middle,
                 radius = 620 * u,
             ),
@@ -328,7 +328,7 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             val blink = 0.5f + 0.5f * sin(t * node.speed + node.phase)
             val radius = (1.7f - node.depth * 0.8f) * (1f + node.flash * 1.5f) * u
             drawCircle(
-                if (node.flash > 0.1f) Color.White else Color(0xFF6FE3C6), radius, at,
+                if (node.flash > 0.1f) Color.White else Color(0xFFD6A363), radius, at,
                 alpha = ((0.16f + 0.42f * blink * blink) * (1f - node.depth * 0.3f) + 0.2f * charge + node.flash).coerceIn(0f, 1f),
             )
             if (node.flash > 0.05f) drawCircle(Color(0xFF39FF91), radius * 4f, at, alpha = node.flash * 0.35f, blendMode = BlendMode.Plus)
@@ -355,7 +355,7 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
         drawCircle(
             Brush.radialGradient(listOf(energy, Color.Transparent), middle, (118f + 20f * charge) * u),
             140 * u, middle,
-            alpha = (0.14f + 0.1f * pulse + 0.28f * charge).coerceIn(0f, 1f),
+            alpha = (0.06f + 0.04f * pulse + 0.15f * charge).coerceIn(0f, 1f),
             blendMode = BlendMode.Plus,
         )
         drawCircle(
@@ -394,8 +394,8 @@ fun CyberOrb(
     subtitleColor: Color,
     logoUrl: String,
     onClick: () -> Unit,
-    orbSize: Int = 176,
-    logoSize: Int = 124,
+    orbSize: Int = 216,
+    logoSize: Int = 172,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -417,38 +417,18 @@ fun CyberOrb(
                 .clickable(interaction, indication = null, role = Role.Button, onClickLabel = title, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.size(logoSize.dp)
-                    .graphicsLayer {
-                        val scale = press * (1f + 0.06f * power + 0.02f * pulse * power)
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = 0.72f + 0.28f * power
-                        // Отдельный слой нужен, чтобы блик ложился только на сам щит, а не на квадрат вокруг.
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        if (connected) {
-                            val x = size.width * shine
-                            val band = size.width * 0.28f
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.9f), Color.Transparent),
-                                    Offset(x - band, 0f),
-                                    Offset(x + band, size.height * 0.45f),
-                                ),
-                                blendMode = BlendMode.SrcAtop,
-                            )
-                        }
-                    },
-            ) {
-                if (logoUrl.isEmpty()) {
-                    Image(appLogoPainter(), contentDescription = null, contentScale = ContentScale.Fit, colorFilter = logoFilter, modifier = Modifier.fillMaxSize())
-                } else {
-                    RemoteImage(logoUrl, Modifier.fillMaxSize(), ContentScale.Fit)
-                }
-            }
+            // The bundled bear is always visible, including offline and on first launch.
+            // Keep the logo outside an offscreen blend layer: some GPU drivers rendered it blank.
+            Image(
+                painter = appLogoPainter(),
+                contentDescription = "Медведь — " + title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(logoSize.dp).graphicsLayer {
+                    val scale = press * (1f + 0.025f * pulse * power)
+                    scaleX = scale
+                    scaleY = scale
+                },
+            )
             if (connected) Canvas(Modifier.fillMaxSize()) {
                 val radius = (logoSize * 0.54f).dp.toPx() * (1f + 0.06f * power + 0.02f * pulse * power)
                 val green = Color(0xFF53FF99)
@@ -512,7 +492,7 @@ fun CyberToastHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
                     Icon(kind.icon, contentDescription = null, tint = kind.color, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(text, color = Color(0xFFE8F8F2), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(text, color = Color(0xFFF4EADC), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             }
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(left.value).height(2.dp).background(kind.color))
         }
@@ -666,18 +646,18 @@ fun CyberTheme(enabled: Boolean, content: @Composable () -> Unit) {
         content()
         return
     }
-    val panel = Color(0xFF09191E)
-    val text = Color(0xFFE8F8F2)
-    val muted = Color(0xFF9DBCB3)
+    val panel = Color(0xFF1B140E)
+    val text = Color(0xFFF4EADC)
+    val muted = Color(0xFFBAA58B)
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme.copy(
-            primary = Color(0xFF35E8B0), onPrimary = Color(0xFF031710),
-            secondary = Color(0xFF24AEC5), onSecondary = Color(0xFF031710),
-            background = Color(0xFF030A0D), onBackground = text,
+            primary = Color(0xFFD6A363), onPrimary = Color(0xFF160E07),
+            secondary = Color(0xFFBF864C), onSecondary = Color(0xFF160E07),
+            background = Color(0xFF100D0A), onBackground = text,
             surface = panel, onSurface = text,
-            surfaceVariant = Color(0xEB09191E), onSurfaceVariant = muted,
+            surfaceVariant = Color(0xF51B140E), onSurfaceVariant = muted,
             surfaceContainer = panel, surfaceContainerHigh = panel, surfaceContainerLow = panel,
-            outline = Color(0xFF327B72), error = Color(0xFFFF8A94), onError = Color(0xFF2B0A10),
+            outline = Color(0xFF493320), error = Color(0xFFFF8A94), onError = Color(0xFF2B0A10),
         ),
         shapes = MaterialTheme.shapes,
         typography = MaterialTheme.typography,
@@ -728,9 +708,9 @@ fun SpeedPulse(speed: Speed, modifier: Modifier = Modifier) {
         }
     }
     val shape = RoundedCornerShape(14.dp)
-    val accent = Color(0xFF35E8B0)
+    val accent = Color(0xFFD6A363)
     Row(
-        modifier.fillMaxWidth().clip(shape).background(Color(0xEB09191E)).border(1.dp, Color(0x8046BEE6), shape).padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().clip(shape).background(Color(0xF51B140E)).border(1.dp, Color(0x80493320), shape).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.weight(1f).height(46.dp)) {

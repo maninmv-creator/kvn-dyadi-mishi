@@ -121,10 +121,10 @@ fun MoreScreen(
                 Triple("Личный кабинет", "Подписка и настройки аккаунта на сайте", "https://unclemisha.ru"),
                 Triple("Создатель проекта", "Михаил Манин — написать лично", "https://t.me/ManinMiha"),
             ).forEach { (title, description, url) ->
-                androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), shape = RoundedCornerShape(18.dp), colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF10232D), contentColor = Color(0xFFF1FAF7))) {
+                androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), shape = RoundedCornerShape(18.dp), colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF1B140E), contentColor = Color(0xFFF4EADC))) {
                     Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(title, fontWeight = FontWeight.Bold)
-                        Text(description, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, color = Color(0xFFCDDFDB))
+                        Text(description, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, color = Color(0xFFBAA58B))
                     }
                 }
             }
@@ -265,12 +265,12 @@ const val BYPASS_BUTTON_TEXT = "Выбери российские приложе
 @Composable
 fun BypassGuideCard() {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF10232D)).padding(18.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1B140E)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Какие приложения выбрать", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1FAF7))
-        Text("Выбирайте только те приложения, которые не должны работать через VPN: например, банковские приложения, Ozon, MAX и другие российские сервисы.", fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFFF1FAF7))
-        Text("Браузеры, в том числе российские, оставьте под VPN — не добавляйте их в исключения.", fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF1FAF7))
-        Text("Если какое-то приложение не запускается при включённом VPN, добавьте его в этот список. Включённый переключатель означает, что приложение работает без VPN, через ваш обычный интернет и IP-адрес. После изменения списка включённый VPN кратко переподключится.", fontSize = 15.sp, lineHeight = 23.sp, color = Color(0xFFCDDFDB))
+        Text("Какие приложения выбрать", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF4EADC))
+        Text("Выбирайте только те приложения, которые не должны работать через VPN: например, банковские приложения, Ozon, MAX и другие российские сервисы.", fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFFF4EADC))
+        Text("Браузеры, в том числе российские, оставьте под VPN — не добавляйте их в исключения.", fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF4EADC))
+        Text("Если какое-то приложение не запускается при включённом VPN, добавьте его в этот список. Включённый переключатель означает, что приложение работает без VPN, через ваш обычный интернет и IP-адрес. После изменения списка включённый VPN кратко переподключится.", fontSize = 15.sp, lineHeight = 23.sp, color = Color(0xFFBAA58B))
     }
 }

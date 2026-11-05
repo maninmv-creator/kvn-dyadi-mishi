@@ -64,7 +64,7 @@ fun BypassScreen(state: UiState, onToggle: (String) -> Unit, onRefresh: () -> Un
     val runningNames = state.runningApps.map { it.name }.toSet()
     val excluded = state.bypassApps.sortedBy { it.lowercase() }.filter { text.isEmpty() || text in it.lowercase() }
     val others = running.filter { it.name !in state.bypassApps }
-    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF07131A)), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF100D0A)), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -73,7 +73,7 @@ fun BypassScreen(state: UiState, onToggle: (String) -> Unit, onRefresh: () -> Un
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     BrandTextButton(onClick = onBack) { Text("← Назад") }
-                    Text("Приложения без VPN", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = androidx.compose.ui.graphics.Color(0xFFF1FAF7))
+                    Text("Приложения без VPN", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = androidx.compose.ui.graphics.Color(0xFFF4EADC))
                     BypassGuideCard()
                     OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Поиск приложения") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
                 }
