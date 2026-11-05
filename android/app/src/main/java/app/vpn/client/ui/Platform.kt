@@ -15,7 +15,7 @@ fun appLogoPainter(): Painter = painterResource(R.drawable.app_logo)
 
 @Composable
 fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
-    AsyncImage(model = url, contentDescription = null, contentScale = contentScale, modifier = modifier)
+    AsyncImage(model = url, placeholder = appLogoPainter(), error = appLogoPainter(), contentDescription = null, contentScale = contentScale, modifier = modifier)
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package app.vpn.client.ui
 
+import kotlinx.coroutines.flow.first
+
 import app.vpn.client.BuildInfo
 import app.vpn.client.data.DesktopUpdates
 import app.vpn.client.data.RunningApp
@@ -97,11 +99,12 @@ data class UiState(
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
     val openNews: NewsItem? = null,
-    val mode: TunnelMode = TunnelMode.PROXY,
+    val mode: TunnelMode = TunnelMode.TUN,
     val message: String? = null,
     val paymentUrl: String? = null,
     val rouletteEnabled: Boolean = false,
     val runningApps: List<RunningApp> = emptyList(),
+    val autoStartEnabled: Boolean = true,
     val bypassApps: Set<String> = emptySet(),
     val speed: app.vpn.core.Speed? = null,
     val subscriptionsLoaded: Boolean = false,
@@ -123,7 +126,7 @@ fun daysLeft(iso: String?): Long? {
     return Math.floorDiv(end - System.currentTimeMillis() / 1000, 86_400L)
 }
 
-class AppModel(private val notify: (String, String) -> Unit, private val openLink: (String) -> Unit) {
+class AppModel(private val notify: (String, String) -> Unit, private val openLink: (String) -> Unit, private val startInBackground: Boolean = false) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build()
     val store = SecureStore()
@@ -151,18 +154,39 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             selectedNodeId = store.get(KEY_NODE),
             selectedSubscriptionId = store.get(KEY_SUB),
             bypassApps = store.get(KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty(),
-            mode = if (store.get(KEY_MODE) == "tun") TunnelMode.TUN else TunnelMode.PROXY,
+            mode = if (store.get(KEY_MODE) == "proxy") TunnelMode.PROXY else TunnelMode.TUN,
+            autoStartEnabled = store.get("autostart_enabled") != "false",
         ),
     )
     val state: StateFlow<UiState> = _state
     private var telegramJob: Job? = null
+    private var startupJob: Job? = null
 
     init {
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         if (loggedIn.value) store.get(KEY_SUB_CACHE)?.let { SubscriptionParser.parse(it) }?.let { c ->
             _state.update { it.copy(nodes = c.nodes, skippedNodes = c.skipped) }
         }
+        scope.launch {
+            withContext(Dispatchers.IO) { app.vpn.client.data.DesktopStartup.configure(_state.value.autoStartEnabled) }
+        }
         loadConfig()
+        if (startInBackground) startupJob = scope.launch {
+            if (!loggedIn.value) { notify("Войдите в аккаунт", "Откройте приложение из трея для первого входа."); return@launch }
+            for (attempt in 0 until 4) {
+                val ready = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                    state.first { it.subscriptionUpdatedAt != null && !it.refreshing && it.nodes.isNotEmpty() }
+                }
+                if (ready != null) {
+                    ready.selectedNode?.let { measure(it) }
+                    pingAll()
+                    connect()
+                    return@launch
+                }
+                if (attempt < 3) refresh()
+            }
+            notify("VPN не подключён", "Не удалось обновить подписку. Проверьте сеть и откройте приложение из трея.")
+        }
         Runtime.getRuntime().addShutdownHook(Thread { cabinetWindow.close() })
         scope.launch {
             val sampler = app.vpn.core.SpeedSampler()
@@ -559,6 +583,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun logout() {
+        startupJob?.cancel()
         tunnelController.stop()
         cabinet.logout()
         cabinetToken = null
@@ -584,14 +609,24 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         bypassApply?.cancel()
         bypassApply = scope.launch {
             delay(1200)
-            if (tunnel.value is TunnelState.Connected) connect()
+            if (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Connecting) connect()
+        }
+    }
+
+    fun setAutoStart(enabled: Boolean) {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { app.vpn.client.data.DesktopStartup.configure(enabled) }
+            if (saved) {
+                store.put("autostart_enabled", enabled.toString())
+                _state.update { it.copy(autoStartEnabled = enabled) }
+            } else show("Не удалось изменить автозапуск Windows.")
         }
     }
 
     fun setMode(mode: TunnelMode) {
         store.put(KEY_MODE, if (mode == TunnelMode.TUN) "tun" else "proxy")
         _state.update { it.copy(mode = mode) }
-        if (tunnel.value is TunnelState.Connected) connect()
+        if (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Connecting) connect()
     }
 
     fun selectSubscription(id: String) {
@@ -603,7 +638,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     fun selectNode(node: ServerNode) {
         store.put(KEY_NODE, node.id)
         _state.update { it.copy(selectedNodeId = node.id) }
-        if (tunnel.value is TunnelState.Connected) connect()
+        if (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Connecting) connect()
     }
 
     fun connect() {
@@ -615,7 +650,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         tunnelController.start(node, _config.value, _state.value.mode, _state.value.bypassApps)
     }
 
-    fun disconnect() = tunnelController.stop()
+    fun disconnect() { startupJob?.cancel(); tunnelController.stop() }
 
     fun pingAll() {
         // Для GET на каждый сервер запускается ядро, поэтому одновременно их меньше.

@@ -222,7 +222,7 @@ class MainActivity : ComponentActivity() {
                                     IosTabBar(
                                         items = buildList {
                                             add(TabItem("Главная", TabIcons.Home))
-                                            add(TabItem("Кабинет", TabIcons.Account))
+                                            add(TabItem("Кабинет", TabIcons.Cabinet))
                                             add(TabItem("Новости", TabIcons.News))
                                             add(TabItem("Профиль", TabIcons.Account))
                                             add(TabItem("Ещё", TabIcons.More, badge = state.update != null))

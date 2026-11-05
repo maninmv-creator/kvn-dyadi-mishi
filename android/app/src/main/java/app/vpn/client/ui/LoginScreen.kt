@@ -164,8 +164,10 @@ private fun LoginField(
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
         trailingIcon = if (secret) {
             {
-                IconButton(onClick = { visible = !visible }) {
-                    Icon(if (visible) TabIcons.EyeOff else TabIcons.Eye, contentDescription = if (visible) "Скрыть пароль" else "Показать пароль", modifier = Modifier.size(20.dp))
+                ActionHint(if (visible) "Скрыть пароль" else "Показать пароль") {
+                    IconButton(onClick = { visible = !visible }) {
+                        Icon(if (visible) TabIcons.EyeOff else TabIcons.Eye, contentDescription = if (visible) "Скрыть пароль" else "Показать пароль", modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         } else null,

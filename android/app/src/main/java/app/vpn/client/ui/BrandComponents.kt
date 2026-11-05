@@ -75,8 +75,20 @@ private fun icon(path: String): ImageVector =
         .addPath(pathData = PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.Black))
         .build()
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun ActionHint(text: String, content: @Composable () -> Unit) {
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { androidx.compose.material3.PlainTooltip { Text(text) } },
+        state = androidx.compose.material3.rememberTooltipState(),
+        content = content,
+    )
+}
+
 object TabIcons {
     val Home = icon("M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z")
+    val Cabinet = icon("M3 3h18v18H3V3zm2 2v5h5V5H5zm9 0v5h5V5h-5zM5 14v5h5v-5H5zm9 0v5h5v-5h-5z")
     val Account = icon("M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z")
     val News = icon("M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14H7v-2h5v2zm5-4H7v-2h10v2zm0-4H7V7h10v2z")
     val Update = icon("M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z")
@@ -99,6 +111,7 @@ object TabIcons {
 data class TabItem(val title: String, val icon: ImageVector, val badge: Boolean = false)
 
 /** Нижнее меню: плавающая панель из значков, активная вкладка выделена светящимся кругом. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun IosTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -118,7 +131,7 @@ fun IosTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
                 val active = index == selected
                 val tint by animateColorAsState(if (active) colors.onPrimary else colors.onBackground.copy(alpha = 0.88f))
                 val scale by animateFloatAsState(if (active) 1f else 0.82f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
-                Box(
+                ActionHint(item.title) { Box(
                     Modifier.size(58.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Tab, onClickLabel = item.title) { onSelect(index) },
@@ -136,7 +149,7 @@ fun IosTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
                     if (item.badge) {
                         Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 9.dp).size(10.dp).clip(CircleShape).background(colors.error))
                     }
-                }
+                } }
             }
         }
     }
@@ -278,15 +291,18 @@ fun BrandBackground(url: String, dimPercent: Int, content: @Composable BoxScope.
 
 /** Главная кнопка действия: градиент из логотипа. */
 @Composable
-fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, highlight: Boolean = false) {
+fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, highlight: Boolean = false, label: String? = null) {
     val colors = MaterialTheme.colorScheme
     Box(
-        modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp))
+        modifier.fillMaxWidth().height(if (label == null) 56.dp else 68.dp).clip(RoundedCornerShape(18.dp))
             .background(if (enabled) Brush.horizontalGradient(if (highlight) listOf(Color(0xFFFFB33F), Color(0xFFFFDE79)) else listOf(colors.secondary, colors.primary)) else SolidColor(colors.onSurface.copy(alpha = 0.2f)))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = if (highlight) Color(0xFF291700) else colors.onPrimary)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            label?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary) }
+            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = if (highlight) Color(0xFF291700) else colors.onPrimary)
+        }
     }
 }
 
@@ -346,6 +362,6 @@ fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: ()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StatTiles(state, onClearDevices)
         val amount = state.balance?.label?.filter { it.isDigit() || it == ',' || it == '.' || it == '-' }?.takeIf { it.isNotEmpty() } ?: "—"
-        GradientButton("$amount рублей", onBalance)
+        GradientButton("$amount рублей", onBalance, label = "Баланс")
     }
 }

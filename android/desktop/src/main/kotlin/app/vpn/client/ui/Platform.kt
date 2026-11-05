@@ -33,7 +33,8 @@ fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = Co
             null
         }
     }
-    image?.let { Image(it, contentDescription = null, contentScale = contentScale, modifier = modifier) }
+    if (image != null) Image(image!!, contentDescription = null, contentScale = contentScale, modifier = modifier)
+    else Image(appLogoPainter(), contentDescription = null, contentScale = contentScale, modifier = modifier)
 }
 
 @Composable

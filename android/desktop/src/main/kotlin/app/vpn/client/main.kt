@@ -67,34 +67,38 @@ private fun openExternal(url: String) {
 fun main(args: Array<String>) {
     NativeRuntime.configureIpc()
     if (args.contentEquals(arrayOf("--startup-check"))) StartupCheck.main(args)
-    else desktopApplication()
+    else desktopApplication(args.contains("--background"))
 }
 
-private fun desktopApplication() = application {
+private fun desktopApplication(startHidden: Boolean) = application {
     val tray = rememberTrayState()
-    val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal) }
+    val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal, startInBackground = startHidden) }
     val icon = remember { BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/icon.png"))).toComposeImageBitmap()) }
-    var visible by remember { mutableStateOf(true) }
+    var visible by remember { mutableStateOf(!startHidden) }
 
     val config by model.config.collectAsState()
     val state by model.state.collectAsState()
     val loggedIn by model.loggedIn.collectAsState()
     val tunnel by model.tunnel.collectAsState()
 
+    LaunchedEffect(tunnel) {
+        if (!visible && tunnel is TunnelState.Failed) tray.sendNotification(Notification("VPN не подключён", (tunnel as TunnelState.Failed).message))
+    }
     Tray(
         icon = icon,
         state = tray,
-        tooltip = config.appName,
+        tooltip = config.appName + if (tunnel is TunnelState.Connected) " — VPN подключён" else " — VPN отключён",
         onAction = { visible = true },
         menu = {
             Item("Открыть", onClick = { visible = true })
-            Item("Выйти", onClick = { exitApplication() })
+            Item(if (tunnel is TunnelState.Connected) "Отключить VPN" else "Подключить VPN", onClick = { if (tunnel is TunnelState.Connected) model.disconnect() else model.connect() })
+            Item("Выйти", onClick = { model.disconnect(); exitApplication() })
         },
     )
 
     Window(
         // Пока VPN включён, закрытие окна только сворачивает приложение в трей.
-        onCloseRequest = { if (tunnel is TunnelState.Connected) visible = false else exitApplication() },
+        onCloseRequest = { visible = false },
         visible = visible,
         title = config.appName,
         icon = icon,
@@ -153,7 +157,7 @@ private fun desktopApplication() = application {
                                 IosTabBar(
                                     items = buildList {
                                         add(TabItem("Главная", TabIcons.Home))
-                                        add(TabItem("Кабинет", TabIcons.Account))
+                                        add(TabItem("Кабинет", TabIcons.Cabinet))
                                         add(TabItem("Новости", TabIcons.News))
                                         add(TabItem("Профиль", TabIcons.Account))
                                         add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
@@ -186,6 +190,7 @@ private fun desktopApplication() = application {
                                     onConnect = model::connect,
                                     onDisconnect = model::disconnect,
                                     onMode = model::setMode,
+                                    onOpenBypass = { tab = 6 },
                                     onSelectServer = model::selectNode,
                                     onPing = model::pingAll,
                                     onPingOne = model::pingOne,
@@ -218,6 +223,8 @@ private fun desktopApplication() = application {
                                         tab = 0
                                     },
                                     onOpenBypass = { tab = 6 },
+                                    autoStartEnabled = state.autoStartEnabled,
+                                    onAutoStartChange = model::setAutoStart,
                                 )
                                 tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 4 }
                                 tab == 5 -> UpdatesScreen(
@@ -245,7 +252,7 @@ private fun desktopApplication() = application {
                                     onSend = model::sendTicketMessage,
                                     onOpenLink = ::openExternal,
                                 )
-                                model.usesWebCabinet -> WebCabinetHost(cabinetPath, window.windowHandle, state.update?.mandatory == true, model)
+                                model.usesWebCabinet -> WebCabinetHost(cabinetPath, window.windowHandle, !visible || state.update?.mandatory == true, model)
                                 else -> CabinetScreen(
                                     state,
                                     onSelectSubscription = model::selectSubscription,
@@ -273,14 +280,14 @@ private fun desktopApplication() = application {
                 MandatoryUpdateScreen(update, state) { model.installUpdate { exitApplication() } }
             }
             val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
-            if (!splash && readyUpdate != null) androidx.compose.material3.AlertDialog(
+            if (visible && !splash && readyUpdate != null) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
                 title = { Text("Обновление ${readyUpdate.versionName} готово") },
                 text = { Text("Новая версия уже скачана. Установить и перезапустить приложение?") },
                 confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; model.installUpdate { exitApplication() } }) { Text("Установить") } },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode }) { Text("Позже") } },
             )
-            if (splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
+            if (visible && splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
         }
     }
 }

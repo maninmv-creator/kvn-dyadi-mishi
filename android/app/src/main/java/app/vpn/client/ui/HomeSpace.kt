@@ -394,6 +394,8 @@ fun CyberOrb(
     subtitleColor: Color,
     logoUrl: String,
     onClick: () -> Unit,
+    orbSize: Int = 176,
+    logoSize: Int = 124,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -410,13 +412,13 @@ fun CyberOrb(
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(
-            Modifier.size(176.dp)
+            Modifier.size(orbSize.dp)
                 .cyberAnchor()
                 .clickable(interaction, indication = null, role = Role.Button, onClickLabel = title, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier.size(124.dp)
+                Modifier.size(logoSize.dp)
                     .graphicsLayer {
                         val scale = press * (1f + 0.06f * power + 0.02f * pulse * power)
                         scaleX = scale
@@ -448,7 +450,7 @@ fun CyberOrb(
                 }
             }
             if (connected) Canvas(Modifier.fillMaxSize()) {
-                val radius = 67.dp.toPx() * (1f + 0.06f * power + 0.02f * pulse * power)
+                val radius = (logoSize * 0.54f).dp.toPx() * (1f + 0.06f * power + 0.02f * pulse * power)
                 val green = Color(0xFF53FF99)
                 drawCircle(green, radius, alpha = 0.18f, style = Stroke(9.dp.toPx()))
                 drawCircle(green, radius, alpha = 0.95f, style = Stroke(1.2.dp.toPx()))
@@ -644,7 +646,7 @@ fun ServerRow(node: ServerNode, state: UiState, mutedColor: Color, onSelect: () 
         }
         if (selected) Icon(TabIcons.Check, contentDescription = "Выбран", tint = Color(0xFF65E6A8), modifier = Modifier.padding(horizontal = 6.dp).size(20.dp))
         PingBadge(node, state)
-        Box(
+        ActionHint("Проверить пинг сервера") { Box(
             Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(enabled = node.id !in state.pinging, role = Role.Button, onClickLabel = "Проверить пинг", onClick = onPing),
             contentAlignment = Alignment.Center,
         ) {
@@ -653,7 +655,7 @@ fun ServerRow(node: ServerNode, state: UiState, mutedColor: Color, onSelect: () 
             } else {
                 Icon(TabIcons.Refresh, contentDescription = "Проверить пинг", tint = mutedColor, modifier = Modifier.size(20.dp))
             }
-        }
+        } }
     }
 }
 

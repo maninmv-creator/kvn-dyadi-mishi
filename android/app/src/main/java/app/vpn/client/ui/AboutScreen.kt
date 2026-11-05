@@ -100,9 +100,33 @@ fun MoreScreen(
     onOpenLink: (String) -> Unit,
     onLogout: (() -> Unit)? = null,
     onOpenBypass: (() -> Unit)? = null,
+    autoStartEnabled: Boolean = true,
+    onAutoStartChange: ((Boolean) -> Unit)? = null,
 ) {
     var document by remember { mutableStateOf<Pair<String, String>?>(null) }
     var askLogout by remember { mutableStateOf(false) }
+    var contactsOpen by remember { mutableStateOf(false) }
+    if (contactsOpen) {
+        BackHandler(onBack = { contactsOpen = false })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            BrandTextButton(onClick = { contactsOpen = false }) { Text("← Назад") }
+            Text("Контакты", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            listOf(
+                Triple("Телеграм-бот", "Подписка, оплата и управление в Telegram", "https://t.me/Uncle_Misha_M_bot"),
+                Triple("Новостная группа", "Новости сервиса, объявления и общение", "https://t.me/KVN_from_Uncle_Misha"),
+                Triple("Личный кабинет", "Подписка и настройки аккаунта на сайте", "https://unclemisha.ru"),
+                Triple("Создатель проекта", "Михаил Манин — написать лично", "https://t.me/ManinMiha"),
+            ).forEach { (title, description, url) ->
+                androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(title, fontWeight = FontWeight.Bold)
+                        Text(description, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        }
+        return
+    }
     val open = document
     if (open != null) {
         DocumentView(open.first, open.second) { document = null }
@@ -122,7 +146,7 @@ fun MoreScreen(
     }
     val contactItems = buildList {
         if (site.isNotBlank()) add(MoreItem("Сайт", TabIcons.Send) { onOpenLink(site) })
-        if (contact.isNotBlank()) add(MoreItem("Контакты", TabIcons.Support) { onOpenLink(contact) })
+        add(MoreItem("Контакты", TabIcons.Support) { contactsOpen = true })
     }
     val docItems = buildList {
         if (privacyText.isNotBlank() || privacyUrl.isNotBlank()) {
@@ -145,6 +169,15 @@ fun MoreScreen(
                 if (config.aboutDescription.isNotBlank()) Text(config.aboutDescription, fontSize = 14.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
             }
             MoreGroup("Приложение", appItems)
+            if (onAutoStartChange != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Запуск вместе с Windows", fontWeight = FontWeight.SemiBold)
+                        Text("В трей, с обновлением подписки и подключением. Для TUN Windows может запросить права администратора.", fontSize = 12.sp, color = colors.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(checked = autoStartEnabled, onCheckedChange = onAutoStartChange)
+                }
+            }
             MoreGroup("Связь", contactItems)
             MoreGroup("Документы", docItems)
             if (onLogout != null) {

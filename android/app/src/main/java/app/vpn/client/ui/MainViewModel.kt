@@ -455,7 +455,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bypassApply?.cancel()
         bypassApply = viewModelScope.launch {
             delay(1200)
-            if (tunnel.value is TunnelState.Connected) connect()
+            if (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Connecting) connect()
         }
     }
 
@@ -480,7 +480,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectNode(node: ServerNode) {
         app.store.put(KEY_NODE, node.id)
         _state.update { it.copy(selectedNodeId = node.id) }
-        if (tunnel.value is TunnelState.Connected) connect()
+        if (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Connecting) connect()
     }
 
     fun connect() {

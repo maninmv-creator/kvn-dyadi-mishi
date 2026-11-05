@@ -114,6 +114,7 @@ fun HomeScreen(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onMode: (TunnelMode) -> Unit,
+    onOpenBypass: () -> Unit,
     onSelectServer: (ServerNode) -> Unit,
     onPing: () -> Unit,
     onPingOne: (ServerNode) -> Unit,
@@ -138,11 +139,11 @@ fun HomeScreen(
     val needsPlan = state.needsPlan
     val showServers = !(needsPlan && state.nodes.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
-      val paneWidth = (maxWidth / 2).coerceAtMost(380.dp)
+      val paneWidth = (maxWidth * 0.29f).coerceAtMost(340.dp)
       CompositionLocalProvider(LocalContentColor provides textColor) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
             Column(
-                (if (showServers) Modifier.width(paneWidth) else Modifier.widthIn(max = 440.dp).fillMaxWidth())
+                Modifier.width(paneWidth)
                     .fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -172,10 +173,10 @@ fun HomeScreen(
                     when (block) {
                         "status" -> Unit // Статус показан под кнопкой.
                         "connect" -> {
-                            ConnectButton(config, state, tunnel, logoUrl, textColor, mutedColor, onBuy, onConnect, onDisconnect)
-                            val speed = state.speed
-                            if (tunnel is TunnelState.Connected && speed != null) SpeedPulse(speed)
-                            if (needsPlan) PlanOffers(state, onBuy, onTrial) else ModePicker(state.mode, mutedColor, onMode)
+                            if (needsPlan) PlanOffers(state, onBuy, onTrial) else {
+                                ModePicker(state.mode, mutedColor, onMode)
+                                GradientButton("Приложения без VPN", onOpenBypass)
+                            }
                         }
                         "server" -> if (showServers) Info("Сервер") {
                             Text(state.selectedNode?.name ?: if (state.refreshing) "Загружаем…" else "Нет доступных серверов", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -210,6 +211,10 @@ fun HomeScreen(
                     }
                 }
                 if (needsPlan && "connect" !in config.homeBlocks) PlanOffers(state, onBuy, onTrial)
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                ConnectButton(config, state, tunnel, logoUrl, textColor, mutedColor, onBuy, onConnect, onDisconnect)
+                state.speed?.takeIf { tunnel is TunnelState.Connected }?.let { SpeedPulse(it) }
             }
             if (showServers) {
                 ServerList(
@@ -327,7 +332,7 @@ private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelSt
             TunnelState.Connecting -> OrbPhase.CONNECTING
             else -> OrbPhase.IDLE
         }
-        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick)
+        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick, orbSize = 232, logoSize = 172)
     }
 }
 
