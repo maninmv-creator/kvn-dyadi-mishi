@@ -318,36 +318,10 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         }
     }
 
-    val usesWebCabinet: Boolean get() = _config.value.botType == "stealthnet"
+    val usesWebCabinet: Boolean get() = false
 
-    /** Показывает кабинет бота внутри окна приложения и входит в него сам. */
-    fun showCabinet(path: String, parentHandle: Long) = action {
-        if (cabinetWindow.isRunning && cabinetPath == path) {
-            cabinetWindow.show()
-            return@action
-        }
-        val token = cabinet.webSessionToken() ?: throw ApiException(0, "Не удалось открыть кабинет.")
-        cabinetToken = token
-        val base = _config.value.cabinetBaseUrl
-        if (cabinetOrigin != base) {
-            cabinetServer?.stop()
-            cabinetServer = null
-        }
-        val server = cabinetServer ?: withContext(Dispatchers.IO) {
-            val bridge = checkNotNull(AppModel::class.java.getResourceAsStream("/cabinet_bridge.js")).bufferedReader().use { it.readText() }
-            WebCabinetServer(
-                base, bridge,
-                token = { cabinetToken },
-                onEvent = { name -> scope.launch { onCabinetEvent(name) } },
-                onOpen = openLink,
-            )
-        }.also {
-            cabinetServer = it
-            cabinetOrigin = base
-        }
-        cabinetPath = path
-        cabinetWindow.open(server.enterUrl(path), parentHandle) { scope.launch { if (loggedIn.value) refresh() } }
-    }
+    /** Legacy entry point now routes to native app content. */
+    fun showCabinet(path: String, parentHandle: Long) { requestNativePage(path) }
 
     fun placeCabinet(x: Int, y: Int, width: Int, height: Int) = cabinetWindow.place(x, y, width, height)
 
@@ -609,6 +583,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun logout() {
+        communityRequest++
         startupJob?.cancel()
         tunnelController.stop()
         cabinet.logout()
@@ -723,16 +698,18 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun requestNativePage(path: String) { _state.update { it.copy(openNativePage = path) } }
     fun consumeNativePage() { _state.update { it.copy(openNativePage = null) } }
+    private var communityRequest = 0
     fun loadCommunity(roulette: Boolean) {
+        val request = ++communityRequest
         scope.launch {
-            if (_state.value.communityLoading) return@launch
+            if (!loggedIn.value) return@launch
             _state.update { it.copy(communityLoading = true, communityError = null) }
             try {
-                if (roulette) { val value = cabinet.rouletteInfo(); _state.update { it.copy(rouletteInfo = value) } }
-                else { val value = cabinet.referralInfo(); _state.update { it.copy(referralInfo = value) } }
+                if (roulette) { val value = cabinet.rouletteInfo(); if (request == communityRequest && loggedIn.value) _state.update { it.copy(rouletteInfo = value) } }
+                else { val value = cabinet.referralInfo(); if (request == communityRequest && loggedIn.value) _state.update { it.copy(referralInfo = value) } }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _state.update { it.copy(communityError = errorText(e)) } }
-            finally { _state.update { it.copy(communityLoading = false) } }
+            catch (e: Exception) { if (request == communityRequest && loggedIn.value) _state.update { it.copy(communityError = errorText(e)) } }
+            finally { if (request == communityRequest) _state.update { it.copy(communityLoading = false) } }
         }
     }
     fun spinRoulette(subscriptionId: String?) = action {

@@ -486,6 +486,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        communityRequest++
         Tunnel.stop(app)
         WebCabinet.clearData()
         app.cabinet.logout()
@@ -628,16 +629,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestNativePage(path: String) { _state.update { it.copy(openNativePage = path) } }
     fun consumeNativePage() { _state.update { it.copy(openNativePage = null) } }
+    private var communityRequest = 0
     fun loadCommunity(roulette: Boolean) {
+        val request = ++communityRequest
         viewModelScope.launch {
-            if (_state.value.communityLoading) return@launch
+            if (!loggedIn.value) return@launch
             _state.update { it.copy(communityLoading = true, communityError = null) }
             try {
-                if (roulette) { val value = app.cabinet.rouletteInfo(); _state.update { it.copy(rouletteInfo = value) } }
-                else { val value = app.cabinet.referralInfo(); _state.update { it.copy(referralInfo = value) } }
+                if (roulette) { val value = app.cabinet.rouletteInfo(); if (request == communityRequest && loggedIn.value) _state.update { it.copy(rouletteInfo = value) } }
+                else { val value = app.cabinet.referralInfo(); if (request == communityRequest && loggedIn.value) _state.update { it.copy(referralInfo = value) } }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _state.update { it.copy(communityError = errorText(e)) } }
-            finally { _state.update { it.copy(communityLoading = false) } }
+            catch (e: Exception) { if (request == communityRequest && loggedIn.value) _state.update { it.copy(communityError = errorText(e)) } }
+            finally { if (request == communityRequest) _state.update { it.copy(communityLoading = false) } }
         }
     }
     fun spinRoulette(subscriptionId: String?) = action {

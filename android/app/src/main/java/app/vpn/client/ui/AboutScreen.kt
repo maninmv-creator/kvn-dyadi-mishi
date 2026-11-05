@@ -106,7 +106,6 @@ fun MoreScreen(
     onAutoStartChange: ((Boolean) -> Unit)? = null,
     trafficSettings: (@Composable () -> Unit)? = null,
     onAddQuickTile: (() -> Unit)? = null,
-    onOpenProfile: (() -> Unit)? = null,
 ) {
     var document by remember { mutableStateOf<Pair<String, String>?>(null) }
     var askLogout by remember { mutableStateOf(false) }
@@ -149,7 +148,6 @@ fun MoreScreen(
         if (onOpenUpdates != null) add(MoreItem("Обновления", TabIcons.Update, updateBadge, onOpenUpdates))
     }
     val contactItems = buildList {
-        if (onOpenProfile != null) add(MoreItem("Личный кабинет", TabIcons.Account, onClick = onOpenProfile))
         add(MoreItem("Контакты", TabIcons.Support) { contactsOpen = true })
     }
     val docItems = buildList {

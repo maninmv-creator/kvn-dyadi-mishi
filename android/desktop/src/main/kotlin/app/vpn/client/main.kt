@@ -261,7 +261,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                         tab = 0
                                     },
                                     onOpenBypass = { tab = 6 },
-                                        onOpenProfile = { tab = 3 },
                                     autoStartEnabled = state.autoStartEnabled,
                                     onAutoStartChange = model::setAutoStart,
                                     trafficSettings = { app.vpn.client.ui.ModePicker(state.mode, MaterialTheme.colorScheme.onSurfaceVariant, model::setMode) },

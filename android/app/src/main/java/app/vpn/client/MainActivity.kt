@@ -359,7 +359,6 @@ class MainActivity : ComponentActivity() {
                                             tab = 0
                                         },
                                         onOpenBypass = { tab = 6 },
-                                        onOpenProfile = { tab = 3 },
                                         onAddQuickTile = ::requestQuickTile,
                                     )
                                     tab == 5 -> UpdatesScreen(
