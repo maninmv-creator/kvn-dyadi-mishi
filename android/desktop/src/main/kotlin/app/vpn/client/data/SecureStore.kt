@@ -10,7 +10,10 @@ import java.util.Properties
 
 /** Хранит токены и подписку, зашифрованные средствами Windows: прочитать их может только этот пользователь. */
 class SecureStore {
-    val dir: File = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), BuildInfo.APP_NAME).apply { mkdirs() }
+    // Storage identity must not depend on a translated brand or command-line encoding.
+    val dir: File = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "ru.unclemisha.kvn").apply {
+        check(isDirectory || mkdirs()) { "Не удалось создать папку настроек приложения." }
+    }
     private val file = File(dir, "secure.properties")
     private val data = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
 

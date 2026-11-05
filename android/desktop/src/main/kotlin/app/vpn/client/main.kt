@@ -64,7 +64,12 @@ private fun openExternal(url: String) {
     runCatching { Desktop.getDesktop().browse(uri) }
 }
 
-fun main() = application {
+fun main(args: Array<String>) {
+    if (args.contentEquals(arrayOf("--startup-check"))) StartupCheck.main(args)
+    else desktopApplication()
+}
+
+private fun desktopApplication() = application {
     val tray = rememberTrayState()
     val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal) }
     val icon = remember { BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/icon.png"))).toComposeImageBitmap()) }

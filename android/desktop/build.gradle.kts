@@ -41,7 +41,8 @@ val sharedSources by tasks.registering(Sync::class) {
 val buildInfo by tasks.registering {
     val file = layout.buildDirectory.file("generated/info/app/vpn/client/BuildInfo.kt")
     val configUrl = prop("CONFIG_URL")
-    val appName = prop("APP_NAME")
+    // The displayed brand comes from RemoteConfig. Keep native identity ASCII on Windows.
+    val appName = "KVN by Uncle Misha"
     val userAgent = prop("SUBSCRIPTION_USER_AGENT")
     val versionCode = prop("VERSION_CODE")
     val versionName = prop("VERSION_NAME")

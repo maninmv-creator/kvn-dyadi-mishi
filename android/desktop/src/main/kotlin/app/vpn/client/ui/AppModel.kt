@@ -146,6 +146,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     private val _state = MutableStateFlow(
         UiState(
+            configReady = true, // Bundled configuration can render login while the network refreshes.
             selectedNodeId = store.get(KEY_NODE),
             selectedSubscriptionId = store.get(KEY_SUB),
             bypassApps = store.get(KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty(),
@@ -204,6 +205,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     fun loadConfig() {
         _state.update { it.copy(configFailed = false) }
         scope.launch {
+          try {
             val fetched = withContext(Dispatchers.IO) {
                 runCatching {
                     http.newCall(Request.Builder().url(BuildInfo.CONFIG_URL).build()).execute().use { r ->
@@ -213,13 +215,19 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             }
             val parsed = fetched?.let { runCatching { RemoteConfig.parse(it) }.getOrNull() }?.takeIf { it.version > 0 }
             if (parsed != null) {
-                store.put(KEY_CONFIG, fetched)
                 _config.value = parsed
+                withContext(Dispatchers.IO) { store.put(KEY_CONFIG, fetched) }
             }
             cabinet.syncBackend()
-            val usable = parsed != null || store.get(KEY_CONFIG) != null
-            _state.update { it.copy(configReady = usable, configFailed = !usable) }
-            if (usable && loggedIn.value) refresh()
+            if (loggedIn.value) refresh()
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            show("Не удалось обновить настройки. Используются сохранённые настройки приложения.")
+          } finally {
+            // A failed download or cache write must never leave the startup spinner forever.
+            _state.update { it.copy(configReady = true, configFailed = false) }
+          }
         }
     }
 

@@ -14,10 +14,9 @@ import com.sun.jna.win32.StdCallLibrary
 import java.io.File
 import java.net.ServerSocket
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +91,10 @@ class Tunnel(private val store: SecureStore) {
     @Volatile private var metricsPort: Int? = null
     @Volatile private var bypassProcesses: List<String> = emptyList()
     private val delayProbe = DelayProbe({ xray }, { resources }, store.dir)
-    private val metricsClient = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(500)).build()
+    private val metricsClient by lazy {
+        OkHttpClient.Builder().connectTimeout(500, TimeUnit.MILLISECONDS)
+            .callTimeout(800, TimeUnit.MILLISECONDS).proxy(java.net.Proxy.NO_PROXY).build()
+    }
 
     private val resources: File get() = File(System.getProperty("compose.application.resources.dir") ?: error("Нет файлов ядра"))
     private val xray: File get() = File(resources, "xray.exe")
@@ -146,9 +148,10 @@ class Tunnel(private val store: SecureStore) {
     fun traffic(): Pair<Long, Long>? {
         val port = metricsPort ?: return null
         return runCatching {
-            val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$port/debug/vars")).timeout(Duration.ofMillis(800)).build()
-            val response = metricsClient.send(request, HttpResponse.BodyHandlers.ofString())
-            if (response.statusCode() == 200) XrayMetrics.totals(Json.parse(response.body())) else null
+            val request = Request.Builder().url("http://127.0.0.1:$port/debug/vars").build()
+            metricsClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) XrayMetrics.totals(Json.parse(response.body?.string().orEmpty())) else null
+            }
         }.getOrNull()
     }
 

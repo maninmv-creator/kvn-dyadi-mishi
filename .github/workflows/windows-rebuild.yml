@@ -42,6 +42,15 @@ jobs:
           if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
           bash ./gradlew --no-daemon :desktop:packageMsi "${ARGS[@]}"
+      - name: Проверить запуск упакованного клиента
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem android/desktop/build/compose/binaries/main/app -Recurse -Filter 'KVN by Uncle Misha.exe' | Select-Object -First 1
+          if (!$exe) { throw 'Packaged application is missing' }
+          $check = Start-Process -FilePath $exe.FullName -ArgumentList '--startup-check' -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput "$env:RUNNER_TEMP/startup-out.log" -RedirectStandardError "$env:RUNNER_TEMP/startup-err.log"
+          Get-Content "$env:RUNNER_TEMP/startup-out.log"
+          Get-Content "$env:RUNNER_TEMP/startup-err.log"
+          if ($check.ExitCode -ne 0) { throw 'Packaged Windows startup check failed' }
       - name: Показать журнал упаковки при ошибке
         if: failure()
         shell: pwsh
