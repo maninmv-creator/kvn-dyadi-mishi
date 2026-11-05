@@ -159,8 +159,8 @@ fun main(args: Array<String>) {
     eq("Нет Telegram: показать приглашение", StealthnetMapper.telegramLinked(mapOf("telegramId" to null)), false)
     eq("Telegram уже привязан", StealthnetMapper.telegramLinked(mapOf("telegramId" to "123456789")), true)
     eq("Профиль без идентификатора неизвестен", StealthnetMapper.profile(emptyMap<String, Any?>()), null)
-    val profile = StealthnetMapper.profile(mapOf("id" to "owner", "email" to "owner@example.com", "telegramId" to null, "hasPassword" to true))!!
-    eq("Поля собственного профиля", Triple(profile.email, profile.telegramLinked, profile.hasPassword), Triple("owner@example.com", false, true))
+    val accountProfile = StealthnetMapper.profile(mapOf("id" to "owner", "email" to "owner@example.com", "telegramId" to null, "hasPassword" to true))!!
+    eq("Поля собственного профиля", Triple(accountProfile.email, accountProfile.telegramLinked, accountProfile.hasPassword), Triple("owner@example.com", false, true))
     val extras = StealthnetMapper.extraOptions(Json.parse("""{"sellOptionsEnabled":true,"sellOptions":[{"id":"dev","kind":"devices","deviceCount":1,"price":49,"currency":"rub"},{"id":"server","kind":"servers","name":"Белые списки","price":149,"currency":"rub"},{"id":"unsupported","kind":"unknown","price":1}]}"""))
     eq("Только поддерживаемые опции", extras.items.map { it.id }, listOf("dev", "server"))
     val nowForOptions = 1_700_000_000_000L
