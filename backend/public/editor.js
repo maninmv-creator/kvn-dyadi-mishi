@@ -297,7 +297,16 @@ function renderService() {
 function renderPosts() {
   const botToken = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Токен @maninmbot', 'aria-label': 'Токен бота @maninmbot' });
   const botStatus = h('p', { class: 'hint', role: 'status' }, 'Проверка подключения…');
-  const showBotStatus = (s) => { botStatus.textContent = s.configured ? `@maninmbot подключён к теме 475.${s.lastMessageAt ? ` Последнее сообщение: ${new Date(s.lastMessageAt).toLocaleString('ru-RU')}` : ' Ожидание новых сообщений.'}` : 'Бот пока не подключён.'; };
+  const showBotStatus = (s) => {
+    if (!s.configured) { botStatus.textContent = 'Бот пока не подключён.'; return; }
+    const d = s.delivery;
+    const status = !d ? 'Проверка доставки ещё не выполнена.'
+      : d.state === 'connected' ? (d.hasDeliveryError ? 'Адрес доставки подключён, но Telegram сообщает об ошибках. Проверьте сервер.' : 'Доставка подключена.')
+      : d.state === 'missing' ? 'У Telegram не задан адрес доставки. Нажмите «Подключить новости Telegram» для восстановления.'
+      : d.state === 'external' ? 'Бот подключён к другому сервису. Его адрес доставки сохранён; используйте отдельного бота.'
+      : 'Не удалось проверить соединение с Telegram. Повторите проверку позже.';
+    botStatus.textContent = `@maninmbot, тема 475. ${status}${s.lastMessageAt ? ` Последнее сообщение: ${new Date(s.lastMessageAt).toLocaleString('ru-RU')}` : ' Полученных сообщений пока нет.'}`;
+  };
   api('/admin/api/integrations/telegram').then(showBotStatus).catch((e) => { botStatus.textContent = e.message; });
   const connectBot = h('button', { class: 'primary', type: 'button', onclick: async () => {
     connectBot.disabled = true; botStatus.textContent = 'Проверяем бота и доступ к теме…';

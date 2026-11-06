@@ -17,7 +17,7 @@ async function fixture(fn, responses = {}) {
     calls.push({ method, data: JSON.parse(request.body) });
     const values = { getMe: { id: 123, username: 'maninmbot' }, getChat: { id: -100123, is_forum: true },
       getChatMember: { status: 'administrator' }, getWebhookInfo: { url: '' }, setWebhook: true, ...responses };
-    return { json: async () => ({ ok: true, result: values[method] }) };
+    return { json: async () => ({ ok: true, result: typeof values[method] === 'function' ? values[method](calls) : values[method] }) };
   };
   const news = new TelegramNews(directory, store, fakeFetch);
   try { await fn(news, store, calls); }
@@ -84,3 +84,34 @@ test('Telegram: long text retains Unicode and hidden links without truncation', 
   assert.equal(store.posts[1].id,original.id);
   assert.equal(store.posts[1].createdAt,'2026-11-04T02:32:00.000Z');
 }));
+
+test('Telegram: missing receiver is reported instead of claiming a live connection', () => fixture(async (news, store, calls) => {
+  news.save({ token: '123:' + 'a'.repeat(35), secret: 'private-secret', chatId: -100123, topicId: 475 });
+  const status = await news.checkDelivery();
+  assert.equal(status.delivery.state, 'missing');
+  assert.ok(!calls.some(c => c.method === 'setWebhook'));
+  assert.ok(!JSON.stringify(status).includes('private-secret'));
+}));
+
+test('Telegram: missing receiver recovers without dropping news or rotating the secret', () => fixture(async (news, store, calls) => {
+  news.save({ token: '123:' + 'a'.repeat(35), secret: 'kept-secret', chatId: -100123, topicId: 475 });
+  const status = await news.checkDelivery(true);
+  assert.equal(status.delivery.state, 'connected');
+  const set = calls.find(c => c.method === 'setWebhook');
+  assert.equal(set.data.secret_token, 'kept-secret');
+  assert.equal(set.data.drop_pending_updates, false);
+}, { getWebhookInfo: calls => ({ url: calls.some(c => c.method === 'setWebhook') ? 'https://app.unclemisha.ru/integrations/telegram' : '', pending_update_count: 2 }) }));
+
+test('Telegram: automatic repair retains another service receiver', () => fixture(async (news, store, calls) => {
+  news.save({ token: '123:' + 'a'.repeat(35), secret: 'secret', chatId: -100123, topicId: 475 });
+  const status = await news.checkDelivery(true);
+  assert.equal(status.delivery.state, 'external');
+  assert.ok(!calls.some(c => c.method === 'setWebhook'));
+}, { getWebhookInfo: { url: 'https://another.example/receiver' } }));
+
+test('Telegram: connection errors produce a safe delivery status', () => fixture(async (news) => {
+  news.save({ token: '123:' + 'a'.repeat(35), secret: 'secret', chatId: -100123, topicId: 475 });
+  const status = await news.checkDelivery(true);
+  assert.equal(status.delivery.state, 'error');
+  assert.ok(!JSON.stringify(status).includes('sensitive'));
+}, { getWebhookInfo: () => { throw new Error('sensitive transport details'); } }));

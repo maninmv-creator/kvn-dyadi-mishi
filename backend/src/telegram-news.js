@@ -23,6 +23,7 @@ class TelegramNews {
     this.store = store;
     this.fetch = fetchImpl;
     this.config = null;
+    this.delivery = null;
     if (fs.existsSync(this.file)) this.config = JSON.parse(fs.readFileSync(this.file, 'utf8'));
   }
 
@@ -36,7 +37,31 @@ class TelegramNews {
 
   status() {
     return { configured: Boolean(this.config), botUsername: 'maninmbot', groupUsername: GROUP, topicId: TOPIC,
-      lastMessageAt: this.config?.lastMessageAt || null };
+      lastMessageAt: this.config?.lastMessageAt || null, delivery: this.delivery };
+  }
+
+  async checkDelivery(repairMissing = false) {
+    const config = this.config;
+    if (!config) return this.status();
+    const checkedAt = new Date().toISOString();
+    try {
+      let info = await this.call(config.token, 'getWebhookInfo');
+      if (this.config !== config) return this.status();
+      // Restore only a missing receiver. A webhook belonging to another service is retained.
+      if (!info.url && repairMissing) {
+        await this.call(config.token, 'setWebhook', { url: WEBHOOK, secret_token: config.secret,
+          allowed_updates: ['message', 'edited_message'], drop_pending_updates: false });
+        info = await this.call(config.token, 'getWebhookInfo');
+      }
+      if (this.config === config) this.delivery = {
+        state: info.url === WEBHOOK ? 'connected' : info.url ? 'external' : 'missing',
+        checkedAt, pending: Number(info.pending_update_count) || 0,
+        hasDeliveryError: Boolean(info.last_error_message),
+      };
+    } catch (_) {
+      if (this.config === config) this.delivery = { state: 'error', checkedAt };
+    }
+    return this.status();
   }
 
   authorized(secret) {
@@ -82,6 +107,7 @@ class TelegramNews {
       else { fs.rmSync(this.file, { force: true }); this.config = null; }
       throw error;
     }
+    this.delivery = { state: 'connected', checkedAt: new Date().toISOString(), pending: 0, hasDeliveryError: false };
     return this.status();
   }
 

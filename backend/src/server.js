@@ -30,7 +30,7 @@ class HttpError extends Error {
   constructor(status, message, details) { super(message); this.status = status; this.details = details; }
 }
 
-function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(32), deployToken = '', github = {} }) {
+function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(32), deployToken = '', github = {}, monitorTelegram = false }) {
   if (!adminPassword || adminPassword.length < 12) throw new Error('ADMIN_PASSWORD должен быть не короче 12 символов');
   const defaultsPath = DEFAULTS_CANDIDATES.find((p) => fs.existsSync(p));
   const store = new Store(dataDir, JSON.parse(fs.readFileSync(defaultsPath, 'utf8')));
@@ -204,7 +204,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       const auth = req.headers.authorization || '';
       if (!auth.startsWith('Bearer ') || !tokenValid(auth.slice(7))) throw new HttpError(401, 'Войдите заново');
       const route = pathname.slice('/admin/api/'.length);
-      if (method === 'GET' && route === 'integrations/telegram') return send(res, 200, telegram.status());
+      if (method === 'GET' && route === 'integrations/telegram') return send(res, 200, await telegram.checkDelivery());
       if (method === 'POST' && route === 'integrations/telegram') {
         const { token } = await readJson(req);
         try { return send(res, 200, await telegram.connect(token)); }
@@ -331,6 +331,12 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       send(res, 500, { error: 'Внутренняя ошибка' });
     }
   });
+  if (monitorTelegram) {
+    const check = () => { void telegram.checkDelivery(true); };
+    server.on('listening', check);
+    const timer = setInterval(check, 5 * 60 * 1000); timer.unref();
+    server.on('close', () => clearInterval(timer));
+  }
   // Большие сборки загружаются дольше стандартного лимита Node.js в 5 минут.
   server.requestTimeout = 60 * 60 * 1000;
   return { server, store };
@@ -342,6 +348,7 @@ if (require.main === module) {
     adminPassword: process.env.ADMIN_PASSWORD,
     sessionSecret: process.env.SESSION_SECRET || undefined,
     deployToken: process.env.DEPLOY_TOKEN || '',
+    monitorTelegram: true,
     github: { repo: process.env.GITHUB_REPO, token: process.env.GITHUB_TOKEN, ref: process.env.GITHUB_BRANCH },
   });
   const port = Number(process.env.PORT || 8088);
