@@ -142,6 +142,7 @@ fun HomeScreen(
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = textColor)
                 SubscriptionStatus(state, mutedColor)
+                RemnaClientId(state)
             }
             if (state.fromCache) Text("Нет связи с сервером подписки, показаны сохранённые серверы", fontSize = 12.sp, color = mutedColor)
 

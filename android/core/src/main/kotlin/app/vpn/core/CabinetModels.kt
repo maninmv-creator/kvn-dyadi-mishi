@@ -35,6 +35,7 @@ data class AccountProfile(
     val id: String, val email: String?, val telegramUsername: String?, val telegramLinked: Boolean?,
     val language: String, val currency: String, val createdAt: String?, val hasPassword: Boolean?,
     val totpEnabled: Boolean?, val autoRenewEnabled: Boolean?,
+    val remnawaveUuid: String? = null,
 )
 
 data class ExtraOption(val id: String, val kind: String, val title: String, val description: String, val price: Double, val currency: String) {
@@ -152,7 +153,7 @@ object StealthnetMapper {
     fun profile(me: Any?): AccountProfile? {
         val o = me.asObj()
         if (o.str("id").isBlank()) return null
-        return AccountProfile(o.str("id"), o.strOrNull("email"), o.strOrNull("telegramUsername"), telegramLinked(me), o.str("preferredLang", "ru"), o.str("preferredCurrency", "rub"), o.strOrNull("createdAt"), o["hasPassword"] as? Boolean, o["totpEnabled"] as? Boolean, o["autoRenewEnabled"] as? Boolean)
+        return AccountProfile(o.str("id"), o.strOrNull("email"), o.strOrNull("telegramUsername"), telegramLinked(me), o.str("preferredLang", "ru"), o.str("preferredCurrency", "rub"), o.strOrNull("createdAt"), o["hasPassword"] as? Boolean, o["totpEnabled"] as? Boolean, o["autoRenewEnabled"] as? Boolean, o.strOrNull("remnawaveUuid")?.takeIf { Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matches(it) })
     }
 
     fun extraOptions(body: Any?): ExtraOptionCatalog {

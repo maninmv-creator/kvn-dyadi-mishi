@@ -152,8 +152,9 @@ fun HomeScreen(
                             fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor,
                         )
                     }
+                    RemnaClientId(state)
                 }
-        Row(Modifier.fillMaxSize().padding(top = 68.dp), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
+        Row(Modifier.fillMaxSize().padding(top = 112.dp), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
             Column(
                 Modifier.width(paneWidth)
                     .fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),

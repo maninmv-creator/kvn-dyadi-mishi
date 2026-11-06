@@ -95,12 +95,14 @@ private val TAU = (2 * PI).toFloat()
 /** Точка, к которой сходится сеть. Её сообщает кнопка: она может сместиться при прокрутке. */
 private object CyberAnchor {
     var center by mutableStateOf(Offset.Unspecified)
+    var ringRadiusPx by mutableStateOf(Float.NaN)
 }
 
 /** Отмеченный элемент становится точкой, к которой сходится сеть. */
 fun Modifier.cyberAnchor(): Modifier = onGloballyPositioned { place ->
     val at = place.positionInRoot()
     CyberAnchor.center = Offset(at.x + place.size.width / 2f, at.y + place.size.height / 2f)
+    CyberAnchor.ringRadiusPx = place.size.width * 0.42f
 }
 
 private class Star(val x: Float, val y: Float, val radius: Float, val speed: Float, val phase: Float, val cold: Boolean)
@@ -288,6 +290,7 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
         val cy = if (anchored && anchor.isSpecified) anchor.y else h * 0.18f
         val middle = Offset(cx, cy)
         val charge = scene.charge
+        val ringScale = if (anchored && CyberAnchor.ringRadiusPx.isFinite()) (CyberAnchor.ringRadiusPx / u / 67f).coerceIn(0.8f, 2.4f) else 1f
         val t = scene.time
         val energy = androidx.compose.ui.graphics.lerp(Color(0xFFD6A363), Color(0xFF46FF91), charge)
         drawRect(Color(0xFF100D0A))
@@ -304,7 +307,7 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
         )
         for (star in scene.stars) {
             val twinkle = 0.45f + 0.55f * sin(t * star.speed + star.phase)
-            drawCircle(if (star.cold) Color(0xFF9FE9FF) else Color(0xFFDDEBFF), star.radius * u, Offset(star.x * w, star.y * h), alpha = (0.18f + 0.62f * twinkle * twinkle).coerceIn(0f, 1f))
+            drawCircle(if (star.cold) Color(0xFFFFD9A0) else Color(0xFFFFF2DE), star.radius * u, Offset(star.x * w, star.y * h), alpha = (0.18f + 0.62f * twinkle * twinkle).coerceIn(0f, 1f))
         }
         for (edge in scene.edges) {
             val ax = cx + edge.a.x * u
@@ -313,7 +316,7 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             val by = cy + edge.b.y * u
             if (max(ax, bx) < 0f || min(ax, bx) > w || max(ay, by) < 0f || min(ay, by) > h) continue
             val wave = 0.5f + 0.5f * sin(t * 0.55f + edge.a.phase)
-            val base = (0.05f + 0.1f * wave) * (1f - edge.a.depth * 0.55f) + 0.1f * charge * (1f - edge.a.depth * 0.5f)
+            val base = (0.09f + 0.1f * wave) * (1f - edge.a.depth * 0.55f) + 0.1f * charge * (1f - edge.a.depth * 0.5f)
             drawLine(
                 if (edge.heat > 0.05f) Color(0xFF8DFFBF) else energy,
                 Offset(ax, ay), Offset(bx, by),
@@ -359,19 +362,19 @@ fun CyberBackdrop(connected: Boolean, anchored: Boolean, modifier: Modifier = Mo
             blendMode = BlendMode.Plus,
         )
         drawCircle(
-            energy, 69 * u, middle, alpha = (0.28f + 0.5f * charge).coerceIn(0f, 1f),
+            energy, 69 * ringScale * u, middle, alpha = (0.28f + 0.5f * charge).coerceIn(0f, 1f),
             style = Stroke(1.3f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * u, 7 * u), -t * lerpFloat(4f, 26f, charge) * u)),
         )
         for (arc in scene.arcs) {
             val line = Path()
             arc.points.forEachIndexed { i, p ->
-                if (i == 0) line.moveTo(cx + p.x * u, cy + p.y * u) else line.lineTo(cx + p.x * u, cy + p.y * u)
+                if (i == 0) line.moveTo(cx + p.x * ringScale * u, cy + p.y * ringScale * u) else line.lineTo(cx + p.x * ringScale * u, cy + p.y * ringScale * u)
             }
             drawPath(line, Color(0xFF46FF91), alpha = 0.4f, style = Stroke(3.6f * u), blendMode = BlendMode.Plus)
             drawPath(line, Color.White, alpha = 0.95f, style = Stroke(1f * u), blendMode = BlendMode.Plus)
         }
         for (spark in scene.sparks) {
-            val head = Offset(cx + spark.x * u, cy + spark.y * u)
+            val head = Offset(cx + spark.x * ringScale * u, cy + spark.y * ringScale * u)
             drawLine(
                 if (spark.life > 0.25f) Color.White else Color(0xFF59FF9A),
                 head, Offset(head.x - spark.vx * 0.022f * u, head.y - spark.vy * 0.022f * u),

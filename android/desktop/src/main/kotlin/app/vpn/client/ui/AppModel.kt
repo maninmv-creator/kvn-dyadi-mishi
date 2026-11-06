@@ -655,7 +655,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun pingAll() {
         // Для GET на каждый сервер запускается ядро, поэтому одновременно их меньше.
-        val limit = Semaphore(if (config.value.pingMethod == "get") 2 else 8)
+        val limit = Semaphore(8)
         _state.value.nodes.forEach { node -> scope.launch { limit.withPermit { measure(node) } } }
     }
 
@@ -671,9 +671,6 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     private fun ping(node: ServerNode): Long? {
-        if (config.value.pingMethod == "get") return runCatching {
-            tunnelController.delay(app.vpn.core.PingConfig.forDelay(config.value.raw, node.outbound, node.profile), config.value.pingUrl)
-        }.getOrNull()
         val address = runCatching { InetSocketAddress(node.address, node.port) }.getOrNull()?.takeUnless { it.isUnresolved } ?: return null
         return (1..2).mapNotNull {
             runCatching {

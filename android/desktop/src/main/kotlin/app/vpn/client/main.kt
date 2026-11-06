@@ -255,6 +255,11 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     versionLabel = "Версия ${BuildInfo.VERSION_NAME}",
                                     updateBadge = if (state.update != null) "Новая версия" else null,
                                     onOpenUpdates = { tab = 5 },
+                                    onOpenAnnouncements = { tab = 2 },
+                                    onOpenCabinetBrowser = {
+                                        val base = runCatching { java.net.URI(config.cabinetBaseUrl) }.getOrNull()
+                                        if (base?.scheme == "https" && base.host != null) openExternal(java.net.URI("https", base.authority, "/cabinet/dashboard", null, null).toASCIIString())
+                                    },
                                     onOpenLink = ::openAppLink,
                                     onLogout = {
                                         model.logout()

@@ -343,6 +343,11 @@ fun main(args: Array<String>) {
     eq("Приз берётся из серверного ответа", CommunityMapper.result(Json.parse("""{"spinId":"spin-1","sectorId":"win","reward":{"label":"Ваш приз"}}""")).label, "Ваш приз")
     check("Пустой результат не создаёт выдуманный приз", runCatching { CommunityMapper.result(emptyMap<String, Any?>()) }.isFailure)
 
+    val remnaIdFixture = "01234567-89ab-cdef-0123-456789abcdef"
+    eq("Ваш ID — именно Remnawave UUID", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to remnaIdFixture))?.remnawaveUuid, remnaIdFixture)
+    eq("ID кабинета не подменяет Remnawave UUID", StealthnetMapper.profile(mapOf("id" to "cabinet-account"))?.remnawaveUuid, null)
+    eq("Некорректный Remnawave ID не показывается", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to "null"))?.remnawaveUuid, null)
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }
