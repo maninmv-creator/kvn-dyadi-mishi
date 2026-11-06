@@ -432,6 +432,7 @@ fun CyberOrb(
                     scaleY = scale
                 },
             )
+            if (phase == OrbPhase.CONNECTING) ConnectingIgnition(logoSize)
             if (connected) Canvas(Modifier.fillMaxSize()) {
                 val radius = (logoSize * 0.54f).dp.toPx() * (1f + 0.06f * power + 0.02f * pulse * power)
                 val green = Color(0xFF53FF99)
@@ -451,6 +452,44 @@ fun CyberOrb(
         }
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, textAlign = TextAlign.Center, color = titleColor)
         Text(subtitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center, color = subtitleColor)
+    }
+}
+
+/** Искры запуска существуют только во время подключения и не меняют фон сети. */
+@Composable
+private fun ConnectingIgnition(logoSize: Int) {
+    val transition = rememberInfiniteTransition()
+    val turn by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart))
+    Canvas(Modifier.fillMaxSize()) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = (logoSize * 0.54f).dp.toPx()
+        val gold = Color(0xFFFFBF69)
+        val hot = Color(0xFFFFF1CF)
+        drawCircle(gold, radius, center, alpha = 0.1f, style = Stroke(6.dp.toPx()))
+        repeat(3) { cluster ->
+            val headAngle = (turn + cluster / 3f) * TAU
+            val flicker = 0.45f + 0.55f * (0.5f + 0.5f * sin(turn * TAU * 11f + cluster * 2f))
+            val arc = Path()
+            repeat(9) { point ->
+                val a = headAngle - 0.36f + point * 0.045f
+                val jitter = if (point == 0 || point == 8) 0f else sin(point * 7f + turn * TAU * 13f + cluster) * 2.8.dp.toPx()
+                val at = center + Offset(cos(a), sin(a)) * (radius + jitter)
+                if (point == 0) arc.moveTo(at.x, at.y) else arc.lineTo(at.x, at.y)
+            }
+            drawPath(arc, gold, alpha = 0.22f * flicker, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(arc, hot, alpha = flicker, style = Stroke(1.3.dp.toPx(), cap = StrokeCap.Round))
+        }
+        repeat(18) { index ->
+            val life = (turn * 4f + index * 0.618034f) % 1f
+            val angle = index * 2.399963f + turn * 0.7f
+            val direction = Offset(cos(angle), sin(angle))
+            val head = center + direction * (radius + life * 18.dp.toPx())
+            val tail = head - direction * ((2f + life * 5f).dp.toPx())
+            val fade = (1f - life) * (1f - life)
+            drawLine(gold, tail, head, strokeWidth = 3.dp.toPx(), alpha = fade * 0.2f, cap = StrokeCap.Round)
+            drawLine(hot, tail, head, strokeWidth = 0.9.dp.toPx(), alpha = fade, cap = StrokeCap.Round)
+            drawCircle(hot, 0.9.dp.toPx(), head, alpha = fade)
+        }
     }
 }
 
