@@ -150,10 +150,20 @@ object StealthnetMapper {
         return PurchaseOptions(true, tariffs)
     }
 
+    // STEALTHNET retains this field name for both numeric Remna IDs and legacy UUIDs.
+    private fun remnaClientId(value: Any?): String? {
+        val id = when (value) {
+            is String -> value.trim()
+            is Byte, is Short, is Int, is Long -> value.toString()
+            else -> return null
+        }
+        return id.takeIf { Regex("[1-9][0-9]{0,18}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matches(it) }
+    }
+
     fun profile(me: Any?): AccountProfile? {
         val o = me.asObj()
         if (o.str("id").isBlank()) return null
-        return AccountProfile(o.str("id"), o.strOrNull("email"), o.strOrNull("telegramUsername"), telegramLinked(me), o.str("preferredLang", "ru"), o.str("preferredCurrency", "rub"), o.strOrNull("createdAt"), o["hasPassword"] as? Boolean, o["totpEnabled"] as? Boolean, o["autoRenewEnabled"] as? Boolean, o.strOrNull("remnawaveUuid")?.takeIf { Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matches(it) })
+        return AccountProfile(o.str("id"), o.strOrNull("email"), o.strOrNull("telegramUsername"), telegramLinked(me), o.str("preferredLang", "ru"), o.str("preferredCurrency", "rub"), o.strOrNull("createdAt"), o["hasPassword"] as? Boolean, o["totpEnabled"] as? Boolean, o["autoRenewEnabled"] as? Boolean, remnaClientId(o["remnawaveUuid"]))
     }
 
     fun extraOptions(body: Any?): ExtraOptionCatalog {

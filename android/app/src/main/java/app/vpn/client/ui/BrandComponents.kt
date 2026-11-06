@@ -380,7 +380,7 @@ fun RemnaClientId(state: UiState) {
     val id = state.profile?.remnawaveUuid
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     androidx.compose.material3.TextButton(onClick = { id?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) } }, enabled = id != null) {
-        Text("Ваш ID — " + (id ?: if (state.cabinetLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
+        Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.widthIn(max = 700.dp))

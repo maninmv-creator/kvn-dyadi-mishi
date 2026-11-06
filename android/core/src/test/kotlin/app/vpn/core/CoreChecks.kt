@@ -348,6 +348,12 @@ fun main(args: Array<String>) {
     eq("ID кабинета не подменяет Remnawave UUID", StealthnetMapper.profile(mapOf("id" to "cabinet-account"))?.remnawaveUuid, null)
     eq("Некорректный Remnawave ID не показывается", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to "null"))?.remnawaveUuid, null)
 
+    eq("Числовой ID Remna из реального ответа пользователя 230", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to "230"))?.remnawaveUuid, "230")
+    eq("ID Remna числом JSON", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to 230L))?.remnawaveUuid, "230")
+    for (invalid in listOf(null, "", "null", "undefined", "0", "-230", "230.5", "cabinet-account", true, 230.5)) {
+        eq("Некорректный ID Remna: $invalid", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to invalid))?.remnawaveUuid, null)
+    }
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }

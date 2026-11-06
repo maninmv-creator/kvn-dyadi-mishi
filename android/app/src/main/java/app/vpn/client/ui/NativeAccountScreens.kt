@@ -115,9 +115,9 @@ fun NativeProfileScreen(
         dismissButton = { TextButton(onClick = { editPassword = false; currentPassword = ""; newPassword = ""; repeatedPassword = "" }) { Text("Отмена") } },
     )
     if (askLogout) AlertDialog(onDismissRequest = { askLogout = false }, title = { Text("Выйти из аккаунта?") }, text = { Text("VPN отключится, а сохранённые данные аккаунта будут удалены с этого устройства.") }, confirmButton = { TextButton(onClick = { askLogout = false; onLogout() }) { Text("Выйти") } }, dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } })
-    NativeAccountPage("Профиль", state.cabinetLoading, onBack, onRefresh) {
+    NativeAccountPage("Профиль", state.profileLoading, onBack, onRefresh) {
         if (profile == null) {
-            Text(if (state.cabinetLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = Color(0xFFF4EADC))
+            Text(if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = Color(0xFFF4EADC))
         } else {
             AccountCard("Электронная почта") {
                 Text(profile.email ?: "Не привязана", fontSize = 17.sp)

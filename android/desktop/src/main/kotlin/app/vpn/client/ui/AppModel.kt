@@ -78,6 +78,7 @@ data class UiState(
     val fromCache: Boolean = false,
     val balance: Balance? = null,
     val cabinetLoading: Boolean = false,
+    val profileLoading: Boolean = false,
     val telegramLinked: Boolean? = null,
     val profile: app.vpn.core.AccountProfile? = null,
     val extraOptions: app.vpn.core.ExtraOptionCatalog? = null,
@@ -390,10 +391,15 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     private suspend fun loadCabinet() {
         if (_state.value.cabinetLoading || !loggedIn.value) return
-        _state.update { it.copy(cabinetLoading = true) }
+        _state.update { it.copy(cabinetLoading = true, profileLoading = true) }
         try {
             kotlinx.coroutines.coroutineScope {
-                launch { quiet { cabinet.accountProfile() }?.let { value -> if (loggedIn.value) _state.update { it.copy(profile = value, telegramLinked = value.telegramLinked) } } }
+                launch {
+                    try {
+                        kotlinx.coroutines.withTimeoutOrNull(20_000L) { quiet { cabinet.accountProfile() } }
+                            ?.let { value -> if (loggedIn.value) _state.update { it.copy(profile = value, telegramLinked = value.telegramLinked) } }
+                    } finally { _state.update { it.copy(profileLoading = false) } }
+                }
                 launch { quiet { cabinet.extraOptions() }?.let { value -> if (loggedIn.value) _state.update { it.copy(extraOptions = value) } } }
                 launch { quiet { cabinet.balance() }?.let { value -> if (loggedIn.value) _state.update { it.copy(balance = value) } } }
                 launch { quiet { cabinet.purchaseOptions() }?.let { value -> if (loggedIn.value) _state.update { it.copy(options = value) } } }
