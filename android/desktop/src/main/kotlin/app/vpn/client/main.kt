@@ -21,7 +21,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,11 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Notification
-import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import app.vpn.client.tunnel.TunnelState
 import app.vpn.client.ui.AppModel
@@ -60,6 +59,13 @@ import app.vpn.client.ui.CyberToastHost
 import app.vpn.client.ui.SupportScreen
 import app.vpn.client.ui.UpdatesScreen
 import java.awt.Desktop
+import java.awt.EventQueue
+import java.awt.MenuItem
+import java.awt.PopupMenu
+import java.awt.SystemTray
+import java.awt.TrayIcon
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import java.net.URI
 import javax.imageio.ImageIO
 
@@ -77,15 +83,21 @@ fun main(args: Array<String>) {
 }
 
 private fun desktopApplication(autoConnect: Boolean) = application {
-    val tray = rememberTrayState()
-    val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal, autoConnectOnStartup = autoConnect) }
-    val icon = remember { BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/icon.png"))).toComposeImageBitmap()) }
+    val iconImage = remember { ImageIO.read(checkNotNull(AppModel::class.java.getResource("/icon.png"))) }
+    val icon = remember { BitmapPainter(iconImage.toComposeImageBitmap()) }
+    val trayIcon = remember { if (SystemTray.isSupported()) TrayIcon(iconImage).apply { isImageAutoSize = true } else null }
+    fun notifyTray(title: String, text: String) {
+        EventQueue.invokeLater { trayIcon?.displayMessage(title, text, TrayIcon.MessageType.INFO) }
+    }
+    val model = remember { AppModel(::notifyTray, ::openExternal, autoConnectOnStartup = autoConnect) }
     var visible by remember { mutableStateOf(true) }
+    var restoreRequest by remember { mutableIntStateOf(0) }
     val windowState = rememberWindowState(placement = WindowPlacement.Fullscreen)
     fun restoreWindow() {
         windowState.placement = WindowPlacement.Fullscreen
         windowState.isMinimized = false
         visible = true
+        restoreRequest++
     }
     LaunchedEffect(visible, windowState.placement) {
         if (visible && windowState.placement != WindowPlacement.Fullscreen) windowState.placement = WindowPlacement.Fullscreen
@@ -98,23 +110,54 @@ private fun desktopApplication(autoConnect: Boolean) = application {
     val tunnel by model.tunnel.collectAsState()
 
     LaunchedEffect(tunnel) {
-        if (!visible && tunnel is TunnelState.Failed) tray.sendNotification(Notification("VPN не подключён", (tunnel as TunnelState.Failed).message))
+        if (!visible && tunnel is TunnelState.Failed) notifyTray("VPN не подключён", (tunnel as TunnelState.Failed).message)
     }
-    Tray(
-        icon = icon,
-        state = tray,
-        tooltip = config.appName + if (tunnel is TunnelState.Connected) " — VPN подключён" else " — VPN отключён",
-        onAction = ::restoreWindow,
-        menu = {
-            Item("Открыть", onClick = ::restoreWindow)
-            Item(if (tunnel is TunnelState.Connected) "Отключить VPN" else "Подключить VPN", onClick = { if (tunnel is TunnelState.Connected) model.disconnect() else model.connect() })
-            Item("Выйти", onClick = { model.disconnect(); exitApplication() })
-        },
-    )
+    val vpnMenuItem = remember { if (trayIcon != null) MenuItem() else null }
+    var trayAvailable by remember { mutableStateOf(false) }
+    fun closeWindow() {
+        if (trayAvailable) visible = false
+        else {
+            model.disconnect()
+            exitApplication()
+        }
+    }
+    DisposableEffect(trayIcon) {
+        if (trayIcon != null && vpnMenuItem != null) {
+            val systemTray = SystemTray.getSystemTray()
+            trayIcon.popupMenu = PopupMenu().apply {
+                add(MenuItem("Открыть").apply { addActionListener { restoreWindow() } })
+                add(vpnMenuItem.apply {
+                    addActionListener { if (model.tunnel.value is TunnelState.Connected) model.disconnect() else model.connect() }
+                })
+                add(MenuItem("Выйти").apply { addActionListener { model.disconnect(); exitApplication() } })
+            }
+            val mouseListener = object : MouseAdapter() {
+                override fun mouseClicked(event: MouseEvent) {
+                    if (event.button == MouseEvent.BUTTON1 && event.clickCount == 1) restoreWindow()
+                }
+            }
+            val actionListener = java.awt.event.ActionListener { restoreWindow() }
+            trayIcon.addMouseListener(mouseListener)
+            trayIcon.addActionListener(actionListener)
+            trayAvailable = runCatching { systemTray.add(trayIcon) }.isSuccess
+            onDispose {
+                systemTray.remove(trayIcon)
+                trayIcon.removeMouseListener(mouseListener)
+                trayIcon.removeActionListener(actionListener)
+            }
+        } else {
+            onDispose {}
+        }
+    }
+    SideEffect {
+        val connected = tunnel is TunnelState.Connected
+        trayIcon?.toolTip = config.appName + if (connected) " — VPN подключён" else " — VPN отключён"
+        vpnMenuItem?.label = if (connected) "Отключить VPN" else "Подключить VPN"
+    }
 
     Window(
         // Закрытие окна скрывает его в трей и не прерывает VPN.
-        onCloseRequest = { visible = false },
+        onCloseRequest = ::closeWindow,
         visible = visible,
         title = config.appName,
         icon = icon,
@@ -122,6 +165,14 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         undecorated = true,
         resizable = false,
     ) {
+        LaunchedEffect(restoreRequest) {
+            if (restoreRequest > 0) EventQueue.invokeLater {
+                if (window.isVisible) {
+                    window.toFront()
+                    window.requestFocus()
+                }
+            }
+        }
         androidx.compose.runtime.DisposableEffect(window, loggedIn) {
             val listener = object : java.awt.event.WindowAdapter() {
                 override fun windowGainedFocus(event: java.awt.event.WindowEvent) { if (loggedIn) model.refreshCabinet() }
@@ -364,7 +415,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 ActionHint("Свернуть в трей") {
                     androidx.compose.material3.FilledIconButton(
-                        onClick = { visible = false },
+                        onClick = ::closeWindow,
                         modifier = Modifier.size(44.dp).semantics { contentDescription = "Свернуть в трей" },
                         colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
