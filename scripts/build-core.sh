@@ -11,6 +11,23 @@ cd "$WORK/lib"
 # По умолчанию берём последний выпуск, а не разрабатываемую ветку.
 REF="${XRAY_LIB_REF:-$(git tag --sort=-creatordate | head -n 1)}"
 git checkout "${REF:-main}"
+# Repair the affected versions bundled by AndroidLibXrayLite v26.10.31.
+# Exact matching avoids downgrading dependencies in newer upstream releases.
+CORE_VERSION_BEFORE=$(go list -m -f '{{.Version}}' github.com/xtls/xray-core)
+while read -r module affected fixed; do
+  current=$(go list -m -f '{{.Version}}' "$module")
+  if [ "$current" = "$affected" ]; then go get "$module@$fixed"; fi
+done <<'SECURITY_PATCHES'
+github.com/andybalholm/brotli v1.2.3 v1.2.7
+github.com/klauspost/compress v1.20.0 v1.20.2
+golang.org/x/net v0.61.0 v0.62.0
+golang.org/x/crypto v0.58.0 v0.58.1-0.20261009181718-2f1f834330b2
+SECURITY_PATCHES
+go mod tidy
+[ "$(go list -m -f '{{.Version}}' github.com/xtls/xray-core)" = "$CORE_VERSION_BEFORE" ] || {
+  echo "Security patch unexpectedly changed Xray core" >&2; exit 1;
+}
+
 export PATH="$PATH:$(go env GOPATH)/bin"
 go install golang.org/x/mobile/cmd/gomobile@latest
 go install golang.org/x/mobile/cmd/gobind@latest
@@ -19,6 +36,19 @@ go mod tidy -v
 gomobile bind -v -target=android/arm64,android/arm,android/amd64 -androidapi 26 -trimpath \
   -ldflags='-s -w -buildid= -checklinkname=0' -o libv2ray.aar ./
 mkdir -p "$ROOT/android/app/libs"
+# Scan the compiled libraries, including all bundled CPU architectures.
+# Findings stop the build; the APK is not uploaded for external scanning.
+go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+mkdir -p "$ROOT/android/app/libs/security"
+go list -m -json all > "$ROOT/android/app/libs/security/go-modules.json"
+libraries=$(unzip -Z -1 libv2ray.aar | awk '/^jni\/[^/]+\/libgojni\.so$/')
+[ -n "$libraries" ] || { echo "Native libraries missing from AAR" >&2; exit 1; }
+while IFS= read -r library; do
+  abi=$(echo "$library" | cut -d/ -f2)
+  unzip -p libv2ray.aar "$library" > "$WORK/libgojni-$abi.so"
+  govulncheck -mode=binary -json "$WORK/libgojni-$abi.so" > "$ROOT/android/app/libs/security/govulncheck-$abi.json"
+done <<< "$libraries"
+
 cp libv2ray.aar "$ROOT/android/app/libs/libv2ray.aar"
 go list -m -f '{{.Version}}' github.com/xtls/xray-core > "$ROOT/android/app/libs/core-version.txt"
 

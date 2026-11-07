@@ -57,6 +57,13 @@ jobs:
         env:
           GOTOOLCHAIN: auto
         run: bash scripts/build-core.sh
+      - name: Сохранить результаты проверки безопасности ядра
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-core-security
+          path: android/app/libs/security/
+          if-no-files-found: ignore
       - name: Подготовить ключ подписи
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
