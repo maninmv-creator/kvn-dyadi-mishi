@@ -64,6 +64,8 @@ import java.awt.MenuItem
 import java.awt.PopupMenu
 import java.awt.SystemTray
 import java.awt.TrayIcon
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.net.URI
@@ -163,13 +165,24 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         undecorated = true,
         resizable = false,
     ) {
-        LaunchedEffect(restoreRequest) {
-            if (restoreRequest > 0) EventQueue.invokeLater {
-                if (window.isVisible) {
-                    window.toFront()
-                    window.requestFocus()
-                }
+        fun restoreNativeWindow() {
+            if (!visible || !window.isVisible) return
+            window.isMinimized = false
+            window.placement = WindowPlacement.Fullscreen
+            window.isMinimized = false
+            windowState.isMinimized = false
+            window.toFront()
+            window.requestFocus()
+        }
+        DisposableEffect(window) {
+            val listener = object : ComponentAdapter() {
+                override fun componentShown(event: ComponentEvent) { restoreNativeWindow() }
             }
+            window.addComponentListener(listener)
+            onDispose { window.removeComponentListener(listener) }
+        }
+        LaunchedEffect(visible, restoreRequest) {
+            if (visible && restoreRequest > 0) EventQueue.invokeLater { restoreNativeWindow() }
         }
         androidx.compose.runtime.DisposableEffect(window, loggedIn) {
             val listener = object : java.awt.event.WindowAdapter() {
