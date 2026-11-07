@@ -6,7 +6,7 @@ import java.util.Locale
 data class ReferralInfo(val siteUrl: String?, val botUrl: String?, val description: String, val invited: Int, val purchased: Int, val earned: String, val earnedDays: Int)
 data class RouletteSector(val id: String, val label: String, val color: String)
 data class RouletteSubscription(val id: String, val name: String)
-data class RouletteInfo(val enabled: Boolean, val canSpin: Boolean, val pendingReward: Boolean, val secondsLeft: Long, val sectors: List<RouletteSector>, val subscriptions: List<RouletteSubscription>, val history: List<String>)
+data class RouletteInfo(val enabled: Boolean, val canSpin: Boolean, val pendingReward: Boolean, val secondsLeft: Long, val sectors: List<RouletteSector>, val subscriptions: List<RouletteSubscription>, val history: List<String>, val eligibilityMessage: String? = null)
 data class RouletteResult(val id: String, val sectorId: String, val label: String)
 
 object CommunityMapper {
@@ -33,6 +33,7 @@ object CommunityMapper {
             o["sectors"].asList().map { it.asObj() }.filter { it.str("id").isNotBlank() }.map { RouletteSector(it.str("id"), it.str("label"), it.str("color", "#d6a363")) },
             o["subscriptions"].asList().map { it.asObj() }.filter { it.str("id").isNotBlank() }.map { RouletteSubscription(it.str("id"), it.str("name", "Подписка")) },
             o["recentSpins"].asList().map { it.asObj() }.map { it.str("rewardLabel") }.filter { it.isNotBlank() },
+            o.str("eligibilityMessage").takeIf { it.isNotBlank() },
         )
     }
     fun result(body: Any?): RouletteResult {
