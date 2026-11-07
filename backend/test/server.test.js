@@ -262,5 +262,18 @@ test('Установщик Windows публикуется вместе со сб
     assert.ok(Buffer.from(await directMsi.arrayBuffer()).equals(msi));
     const android = await (await fetch(`${base}/v1/update`)).json();
     assert.match(android.url, /\.apk$/);
+
+    const newMsi = Buffer.concat([msi, Buffer.from('-new')]);
+    const independent = '2&windowsVersionCode=3&windowsVersionName=2.0.2&windowsNotes=Tray';
+    assert.strictEqual((await putMsi(independent, newMsi)).status, 401);
+    assert.strictEqual((await putMsi(independent, newMsi, t)).status, 200);
+    const windowsOnly = await (await fetch(`${base}/v1/update?platform=windows`)).json();
+    assert.strictEqual(windowsOnly.versionCode, 3);
+    assert.strictEqual(windowsOnly.versionName, '2.0.2');
+    assert.strictEqual(windowsOnly.notes, 'Tray');
+    assert.strictEqual(windowsOnly.mandatory, false);
+    assert.deepStrictEqual(await (await fetch(`${base}/v1/update`)).json(), android);
+    assert.deepStrictEqual(Buffer.from(await (await fetch(`${base}/download/windows.msi`)).arrayBuffer()), newMsi);
+    assert.strictEqual((await putMsi(2, msi)).status, 409);
   });
 });
