@@ -1,0 +1,47 @@
+name: publish-windows
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID успешной сборки windows-rebuild
+        required: true
+        type: string
+      version:
+        description: Версия MSI
+        required: true
+        type: string
+      notes:
+        description: Описание изменений
+        required: true
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Опубликовать проверенный установщик
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '
+            select(.conclusion == "success" and .event == "workflow_dispatch"
+              and .path == ".github/workflows/windows-rebuild.yml") | .head_sha')
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name KVNUncleMisha-Windows --dir installer
+          shopt -s nullglob
+          packages=(installer/*-"$VERSION".msi)
+          [[ ${#packages[@]} == 1 ]]
+          mv "${packages[0]}" KVNUncleMisha.msi
+          gh release create "windows-v$VERSION" KVNUncleMisha.msi \
+            --repo "$GITHUB_REPOSITORY" --target "$revision" --latest=false \
+            --title "КВН от дяди Миши — Windows $VERSION" --notes "$NOTES"
