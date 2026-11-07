@@ -86,7 +86,7 @@ jobs:
           APP_NAME_VAR: ${{ vars.APP_NAME }}
           VERSION_NAME_INPUT: ${{ inputs.version_name }}
         run: |
-          VERSION_NAME="${VERSION_NAME_INPUT:-1.0.$GITHUB_RUN_NUMBER}"
+          VERSION_NAME="${VERSION_NAME_INPUT:-2.0.$GITHUB_RUN_NUMBER}"
           [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Некорректный номер выпуска"; exit 1; }
           echo "RELEASE_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           # Номер версии растёт с каждой сборкой, иначе Android не примет обновление.
@@ -142,7 +142,7 @@ jobs:
           APP_NAME_VAR: ${{ vars.APP_NAME }}
           VERSION_NAME_INPUT: ${{ inputs.version_name }}
         run: |
-          MSI_VERSION="${VERSION_NAME_INPUT:-1.0.$GITHUB_RUN_NUMBER}"
+          MSI_VERSION="${VERSION_NAME_INPUT:-2.0.$GITHUB_RUN_NUMBER}"
           if [[ "$MSI_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then MSI_VERSION="$MSI_VERSION.0"; fi
           echo "MSI_VERSION=$MSI_VERSION" >> "$GITHUB_ENV"
           ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) "-PVERSION_NAME=$MSI_VERSION")
