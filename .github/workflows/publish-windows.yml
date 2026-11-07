@@ -38,10 +38,7 @@ jobs:
               and .path == ".github/workflows/windows-rebuild.yml") | .head_sha')
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name KVNUncleMisha-Windows --dir installer
-          shopt -s nullglob
-          packages=(installer/*-"$VERSION".msi)
-          [[ ${#packages[@]} == 1 ]]
-          mv "${packages[0]}" KVNUncleMisha.msi
-          gh release create "windows-v$VERSION" KVNUncleMisha.msi \
+          test -s installer/KVNUncleMisha.msi
+          gh release create "windows-v$VERSION" installer/KVNUncleMisha.msi \
             --repo "$GITHUB_REPOSITORY" --target "$revision" --latest=false \
             --title "КВН от дяди Миши — Windows $VERSION" --notes "$NOTES"
