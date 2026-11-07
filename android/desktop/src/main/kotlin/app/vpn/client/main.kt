@@ -1,5 +1,13 @@
 package app.vpn.client
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.window.WindowPlacement
+import app.vpn.client.ui.ActionHint
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Notification
 import androidx.compose.ui.window.Tray
@@ -74,6 +81,16 @@ private fun desktopApplication(autoConnect: Boolean) = application {
     val model = remember { AppModel({ title, text -> tray.sendNotification(Notification(title, text)) }, ::openExternal, autoConnectOnStartup = autoConnect) }
     val icon = remember { BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/icon.png"))).toComposeImageBitmap()) }
     var visible by remember { mutableStateOf(true) }
+    val windowState = rememberWindowState(placement = WindowPlacement.Fullscreen)
+    fun restoreWindow() {
+        windowState.placement = WindowPlacement.Fullscreen
+        windowState.isMinimized = false
+        visible = true
+    }
+    LaunchedEffect(visible, windowState.placement) {
+        if (visible && windowState.placement != WindowPlacement.Fullscreen) windowState.placement = WindowPlacement.Fullscreen
+    }
+
 
     val config by model.config.collectAsState()
     val state by model.state.collectAsState()
@@ -87,21 +104,23 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         icon = icon,
         state = tray,
         tooltip = config.appName + if (tunnel is TunnelState.Connected) " — VPN подключён" else " — VPN отключён",
-        onAction = { visible = true },
+        onAction = ::restoreWindow,
         menu = {
-            Item("Открыть", onClick = { visible = true })
+            Item("Открыть", onClick = ::restoreWindow)
             Item(if (tunnel is TunnelState.Connected) "Отключить VPN" else "Подключить VPN", onClick = { if (tunnel is TunnelState.Connected) model.disconnect() else model.connect() })
             Item("Выйти", onClick = { model.disconnect(); exitApplication() })
         },
     )
 
     Window(
-        // Пока VPN включён, закрытие окна только сворачивает приложение в трей.
+        // Закрытие окна скрывает его в трей и не прерывает VPN.
         onCloseRequest = { visible = false },
         visible = visible,
         title = config.appName,
         icon = icon,
-        state = rememberWindowState(size = DpSize(860.dp, 680.dp)),
+        state = windowState,
+        undecorated = true,
+        resizable = false,
     ) {
         androidx.compose.runtime.DisposableEffect(window, loggedIn) {
             val listener = object : java.awt.event.WindowAdapter() {
@@ -136,7 +155,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             if (state.openHome) {
                 model.consumeOpenHome()
                 tab = 0
-                visible = true
+                restoreWindow()
                 window.toFront()
                 model.refresh()
             }
@@ -168,6 +187,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         }
 
         BrandTheme(config) {
+            Box(Modifier.fillMaxSize()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when {
                     state.configFailed -> Column(
@@ -341,6 +361,27 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 onLater = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
             if (visible && splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
+            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                ActionHint("Свернуть в трей") {
+                    androidx.compose.material3.FilledIconButton(
+                        onClick = { visible = false },
+                        modifier = Modifier.size(44.dp).semantics { contentDescription = "Свернуть в трей" },
+                        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    ) {
+                        val crossColor = MaterialTheme.colorScheme.onSurface
+                        Canvas(Modifier.size(18.dp)) {
+                            val inset = 2.dp.toPx()
+                            drawLine(crossColor, Offset(inset, inset), Offset(size.width - inset, size.height - inset), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                            drawLine(crossColor, Offset(size.width - inset, inset), Offset(inset, size.height - inset), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+            }
+
         }
     }
 }
