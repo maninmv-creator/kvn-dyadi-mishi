@@ -133,17 +133,15 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             }
             val mouseListener = object : MouseAdapter() {
                 override fun mouseClicked(event: MouseEvent) {
-                    if (event.button == MouseEvent.BUTTON1 && event.clickCount == 1) restoreWindow()
+                    if (event.button != MouseEvent.BUTTON1) return
+                    if (visible && !windowState.isMinimized) closeWindow() else restoreWindow()
                 }
             }
-            val actionListener = java.awt.event.ActionListener { restoreWindow() }
             trayIcon.addMouseListener(mouseListener)
-            trayIcon.addActionListener(actionListener)
             trayAvailable = runCatching { systemTray.add(trayIcon) }.isSuccess
             onDispose {
                 systemTray.remove(trayIcon)
                 trayIcon.removeMouseListener(mouseListener)
-                trayIcon.removeActionListener(actionListener)
             }
         } else {
             onDispose {}
