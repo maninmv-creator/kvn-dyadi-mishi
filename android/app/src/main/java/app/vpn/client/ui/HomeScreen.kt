@@ -143,6 +143,7 @@ fun HomeScreen(
                 Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = textColor)
                 SubscriptionStatus(state, mutedColor)
                 RemnaClientId(state)
+                CompactTrafficAndPing(state, mutedColor)
             }
             if (state.fromCache) Text("Нет связи с сервером подписки, показаны сохранённые серверы", fontSize = 12.sp, color = mutedColor)
 
@@ -164,7 +165,7 @@ fun HomeScreen(
                     val speed = state.speed
                     if (tunnel is TunnelState.Connected && speed != null) SpeedPulse(speed)
                 }
-                "traffic" -> TrafficCard(state)
+                "traffic" -> Unit // Трафик и пинг показаны под ID без отдельной карточки.
                 "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
                 "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
@@ -186,7 +187,7 @@ fun HomeScreen(
                         state, sortByPing, expanded, space,
                         onToggleAll = { expanded = !expanded },
                         onSort = { sortByPing = !sortByPing },
-                        onSelect = onSelectServer,
+                        onSelect = { node -> onSelectServer(node); expanded = false },
                         onPing = onPing, onPingOne = onPingOne, onFastest = onFastest,
                     )
                 }
@@ -210,7 +211,7 @@ private fun SubscriptionStatus(state: UiState, color: Color) {
     Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color)
 }
 
-/** Серверы сразу на экране: выбранный сверху и ещё два, остальные раскрываются кнопкой. */
+/** По умолчанию виден только выбранный сервер, остальные раскрываются кнопкой. */
 @Composable
 private fun ServerPanel(
     state: UiState,
@@ -254,7 +255,7 @@ private fun ServerPanel(
     }
 }
 
-private const val VISIBLE_SERVERS = 3
+private const val VISIBLE_SERVERS = 1
 
 /** Баннер виден, даже если системные уведомления запрещены. */
 @Composable
@@ -274,34 +275,27 @@ private fun ExpiryBanner(config: RemoteConfig, state: UiState, onBuy: () -> Unit
 }
 
 @Composable
-private fun TrafficCard(state: UiState) {
+private fun CompactTrafficAndPing(state: UiState, color: Color) {
     val sub = state.subscription
     val meta = state.meta
-    val used: Double
-    val total: Double
-    if (sub != null) {
-        used = sub.trafficUsedGb
-        total = sub.trafficLimitGb
-    } else if (meta?.totalBytes != null) {
-        used = ((meta.uploadBytes ?: 0) + (meta.downloadBytes ?: 0)) / GIB
-        total = meta.totalBytes!! / GIB
-    } else {
-        InfoCard("Трафик") {
-            Text("Данные подписки пока недоступны")
-            SelectedServerPing(state)
-        }
-        return
+    val used = sub?.trafficUsedGb ?: meta?.takeIf { it.totalBytes != null }?.let { ((it.uploadBytes ?: 0) + (it.downloadBytes ?: 0)) / GIB }
+    val total = sub?.trafficLimitGb ?: meta?.totalBytes?.let { it / GIB }
+    val locale = java.util.Locale.forLanguageTag("ru")
+    val traffic = when {
+        used == null || total == null -> "нет данных"
+        total <= 0.0 -> String.format(locale, "%.1f ГБ / ∞", used)
+        else -> String.format(locale, "%.1f / %.0f ГБ", used, total)
     }
-    InfoCard("Трафик") {
-        if (total <= 0.0) {
-            Text("%.1f ГБ, без лимита".format(used))
-        } else {
-            Text("%.1f из %.0f ГБ".format(used, total))
-            Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(progress = { (used / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-        }
-        SelectedServerPing(state)
+    val node = state.selectedNode
+    val ping = when {
+        node == null -> "—"
+        node.id in state.pinging -> "проверяем…"
+        !state.pings.containsKey(node.id) -> "ожидаем проверку"
+        state.pings[node.id] == null -> "нет ответа"
+        else -> "${state.pings[node.id]} мс"
     }
+    Text("Трафик: $traffic    Пинг: $ping", fontSize = 12.sp, lineHeight = 18.sp,
+        color = color, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
