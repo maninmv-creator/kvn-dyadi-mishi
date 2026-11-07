@@ -121,11 +121,35 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
   }
 
   /** Установщик Windows прикрепляется к сборке с тем же номером и публикуется вместе с ней. */
-  async function receiveMsi(req, url) {
+  async function receiveMsi(req, url, isAdmin) {
     const versionCode = Number(url.searchParams.get('versionCode'));
-    if (!store.releases.some((r) => r.versionCode === versionCode)) throw new HttpError(404, 'Сборка Android с таким номером не найдена');
+    const release = store.releases.find((r) => r.versionCode === versionCode);
+    if (!release) throw new HttpError(404, 'Сборка Android с таким номером не найдена');
+    const hasWindowsVersion = url.searchParams.has('windowsVersionCode') || url.searchParams.has('windowsVersionName');
+    let windowsVersion;
+    if (hasWindowsVersion) {
+      if (!isAdmin) throw new HttpError(401, 'Войдите заново');
+      const code = Number(url.searchParams.get('windowsVersionCode'));
+      const name = url.searchParams.get('windowsVersionName') || '';
+      if (!Number.isInteger(code) || code <= versionCode || code > 2100000000 || !/^[\w.+-]{1,40}$/.test(name)) {
+        throw new HttpError(400, 'Неверная версия Windows');
+      }
+      windowsVersion = { versionCode: code, versionName: name, mandatory: false, notes: (url.searchParams.get('windowsNotes') || '').slice(0, 1000) };
+    }
+    const checkWindowsVersion = () => {
+      const current = store.releases.find((r) => r.versionCode === versionCode);
+      if (!current) throw new HttpError(404, 'Сборка Android с таким номером не найдена');
+      if (windowsVersion && store.publishedUpdate?.versionCode !== versionCode) {
+        throw new HttpError(409, 'Опубликованный выпуск изменился');
+      }
+      if ((windowsVersion?.versionCode ?? versionCode) < (current.windows?.versionCode ?? versionCode)) {
+        throw new HttpError(409, 'Версия Windows уже новее');
+      }
+    };
+    checkWindowsVersion();
     const file = await receiveFile(req, 'msi', Buffer.from('d0cf11e0a1b11ae1', 'hex'), 'Это не MSI');
-    return store.attachWindows(versionCode, file);
+    checkWindowsVersion();
+    return store.attachWindows(versionCode, { ...file, ...windowsVersion });
   }
 
   async function startBuild() {
@@ -170,9 +194,10 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       if (windows && !release.windows) throw new HttpError(404, 'Обновлений нет');
       const file = windows ? release.windows : release;
       return send(res, 200, {
-        versionCode: release.versionCode, versionName: release.versionName, coreVersion: release.coreVersion,
+        versionCode: file.versionCode ?? release.versionCode, versionName: file.versionName ?? release.versionName, coreVersion: release.coreVersion,
         sha256: file.sha256, size: file.size, url: `/apk/${file.sha256}.${windows ? 'msi' : 'apk'}`,
-        mandatory: pub.mandatory, notes: pub.notes,
+        mandatory: windows ? file.mandatory ?? pub.mandatory : pub.mandatory,
+        notes: windows ? file.notes ?? pub.notes : pub.notes,
       }, { 'Cache-Control': 'no-cache' });
     }
 
@@ -180,8 +205,9 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
     if (method === 'PUT' && pathname === '/admin/api/releases/windows') {
       const auth = req.headers.authorization || '';
       const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-      if (!tokenValid(bearer) && !(deployToken && safeEqual(bearer, deployToken))) throw new HttpError(401, 'Войдите заново');
-      return send(res, 200, { release: await receiveMsi(req, url) });
+      const isAdmin = tokenValid(bearer);
+      if (!isAdmin && !(deployToken && safeEqual(bearer, deployToken))) throw new HttpError(401, 'Войдите заново');
+      return send(res, 200, { release: await receiveMsi(req, url, isAdmin) });
     }
 
     if (method === 'PUT' && pathname === '/admin/api/releases') {
