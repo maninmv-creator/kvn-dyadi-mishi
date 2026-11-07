@@ -2,6 +2,10 @@ name: windows-rebuild
 on:
   workflow_dispatch:
     inputs:
+      upload_to_editor:
+        description: Прикрепить MSI к существующему выпуску в админке
+        type: boolean
+        default: true
       version_code:
         description: Номер существующей Android-сборки
         required: true
@@ -67,6 +71,7 @@ jobs:
           name: KVNUncleMisha-Windows
           path: android/desktop/build/compose/binaries/main/msi/*.msi
       - name: Отправить MSI в админку
+        if: inputs.upload_to_editor
         shell: bash
         env:
           RELEASE_CODE: ${{ inputs.version_code }}
