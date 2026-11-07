@@ -3,6 +3,10 @@ on:
   push:
   workflow_dispatch:
     inputs:
+      version_name:
+        description: Номер выпуска, например 2.0 (пусто — автоматический)
+        required: false
+        type: string
       config_url:
         description: Адрес опубликованного конфига (https://…/v1/config)
         required: false
@@ -80,9 +84,13 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
           APP_NAME_VAR: ${{ vars.APP_NAME }}
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
         run: |
+          VERSION_NAME="${VERSION_NAME_INPUT:-1.0.$GITHUB_RUN_NUMBER}"
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Некорректный номер выпуска"; exit 1; }
+          echo "RELEASE_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           # Номер версии растёт с каждой сборкой, иначе Android не примет обновление.
-          ARGS=(-PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) -PVERSION_NAME=1.0.$GITHUB_RUN_NUMBER)
+          ARGS=(-PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) "-PVERSION_NAME=$VERSION_NAME")
           if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
           bash ./gradlew --no-daemon --stacktrace :core:coreChecks :app:assembleDebug "${ARGS[@]}"
@@ -104,7 +112,7 @@ jobs:
           CORE=$(cat android/app/libs/core-version.txt)
           curl --fail-with-body --retry 2 -T android/app/build/outputs/apk/release/KVNUncleMisha.apk \
             -H "Authorization: Bearer $DEPLOY_TOKEN" \
-            "$EDITOR_URL/admin/api/releases?versionCode=$((GITHUB_RUN_NUMBER + 1))&versionName=1.0.$GITHUB_RUN_NUMBER&coreVersion=$CORE"
+            "$EDITOR_URL/admin/api/releases?versionCode=$((GITHUB_RUN_NUMBER + 1))&versionName=$RELEASE_VERSION_NAME&coreVersion=$CORE"
 
   windows:
     runs-on: windows-latest
@@ -132,14 +140,18 @@ jobs:
         env:
           CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
           APP_NAME_VAR: ${{ vars.APP_NAME }}
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
         run: |
-          ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) -PVERSION_NAME=1.0.$GITHUB_RUN_NUMBER)
+          MSI_VERSION="${VERSION_NAME_INPUT:-1.0.$GITHUB_RUN_NUMBER}"
+          if [[ "$MSI_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then MSI_VERSION="$MSI_VERSION.0"; fi
+          echo "MSI_VERSION=$MSI_VERSION" >> "$GITHUB_ENV"
+          ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) "-PVERSION_NAME=$MSI_VERSION")
           if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
           if [ -n "$APP_NAME_VAR" ]; then ARGS+=("-PAPP_NAME=$APP_NAME_VAR"); fi
           bash ./gradlew --no-daemon :desktop:createDistributable "${ARGS[@]}"
       - name: Собрать русский установщик Windows
         shell: pwsh
-        run: ./scripts/package-windows-ru.ps1 -Version "1.0.${{ github.run_number }}"
+        run: ./scripts/package-windows-ru.ps1 -Version $env:MSI_VERSION
       - name: Проверить запуск упакованного клиента
         shell: pwsh
         run: |
