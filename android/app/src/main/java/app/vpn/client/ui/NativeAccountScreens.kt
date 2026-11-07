@@ -232,6 +232,7 @@ fun NativeReferralsScreen(state: UiState, onLoad: () -> Unit, onCopy: (String) -
 fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { onLoad() }
     val info = state.rouletteInfo
+    val eligibilityMessage = info?.eligibilityMessage
     var selected by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var targetAngle by remember { mutableStateOf(0f) }
@@ -256,8 +257,8 @@ fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(if (info?.pendingReward == true) "Получить приз?" else "Вращать рулетку?") }, text = { Text("Попытка бесплатная. Приз и время следующей попытки определяет сервер. Призы подписки будут применены к выбранной подписке.") }, confirmButton = { TextButton(onClick = { confirm = false; onSpin(selected) }, enabled = !state.busy) { Text("Продолжить") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } })
     NativeAccountPage("Рулетка удачи", state.communityLoading, onBack, onLoad) {
         state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (info?.eligibilityMessage != null) {
-            AccountCard("Рулетка недоступна") { Text(info.eligibilityMessage) }
+        if (eligibilityMessage != null) {
+            AccountCard("Рулетка недоступна") { Text(eligibilityMessage) }
         } else if (info == null) Text(if (state.communityLoading) "Загружаем рулетку…" else "Не удалось получить данные. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
         else {
             if (info.sectors.isNotEmpty()) {
