@@ -67,6 +67,7 @@ jobs:
         with:
           name: Android-core-security
           path: android/app/libs/security/
+          retention-days: 3
           if-no-files-found: ignore
       - name: Подготовить ключ подписи
         env:
@@ -101,6 +102,7 @@ jobs:
         with:
           name: KVNUncleMisha-Android
           path: android/app/build/outputs/apk/release/KVNUncleMisha.apk
+          retention-days: 3
       - name: Отправить сборку в админку
         if: github.event_name != 'push'
         env:
@@ -173,6 +175,7 @@ jobs:
         with:
           name: KVNUncleMisha-Windows
           path: android/desktop/build/compose/binaries/main/msi/*.msi
+          retention-days: 3
       - name: Отправить установщик в админку
         if: github.event_name != 'push'
         shell: bash
