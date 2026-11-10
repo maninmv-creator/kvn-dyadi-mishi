@@ -8,9 +8,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 git clone https://github.com/2dust/AndroidLibXrayLite.git "$WORK/lib"
 cd "$WORK/lib"
-# По умолчанию берём последний выпуск, а не разрабатываемую ветку.
-REF="${XRAY_LIB_REF:-$(git tag --sort=-creatordate | head -n 1)}"
-git checkout "${REF:-main}"
+# Keep the audited v26.10.31 revision stable across application releases.
+REF="${XRAY_LIB_REF:-2ffe5f794a32ba15b122e177b5acffc6f11c4959}"
+git checkout "$REF"
 # Repair the affected versions bundled by AndroidLibXrayLite v26.10.31.
 # Exact matching avoids downgrading dependencies in newer upstream releases.
 CORE_VERSION_BEFORE=$(go list -m -f '{{.Version}}' github.com/xtls/xray-core)
@@ -20,6 +20,7 @@ while read -r module affected fixed; do
 done <<'SECURITY_PATCHES'
 github.com/andybalholm/brotli v1.2.3 v1.2.7
 github.com/klauspost/compress v1.20.0 v1.20.2
+github.com/klauspost/compress v1.20.1 v1.20.2
 golang.org/x/net v0.61.0 v0.62.0
 golang.org/x/crypto v0.58.0 v0.58.1-0.20261009181718-2f1f834330b2
 SECURITY_PATCHES
