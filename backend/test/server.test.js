@@ -228,8 +228,11 @@ test('временный откат Android сохраняет текущий Wi
   assert.deepStrictEqual(Buffer.from(await (await fetch(`${base}/download/android.apk`)).arrayBuffer()), previous);
   assert.strictEqual((await fetch(`${base}${current.url}`)).status, 410);
   await upload(base, DEPLOY, fakeApk('next'), 4);
-  assert.strictEqual((await post(base, t, 'releases/4/publish')).status, 200);
+  assert.strictEqual((await post(base, t, 'releases/4/publish', { keepWindows: true, notes: 'next' })).status, 200);
   assert.strictEqual((await (await fetch(`${base}/v1/update`)).json()).versionCode, 4);
+  assert.deepStrictEqual(await (await fetch(`${base}/v1/update?platform=windows`)).json(), windows);
+  assert.deepStrictEqual(Buffer.from(await (await fetch(`${base}/download/windows.msi`)).arrayBuffer()), msi);
+  assert.strictEqual((await fetch(`${base}${current.url}`)).status, 410);
 }));
 
 test('старые сборки удаляются, опубликованная остаётся', () => withServer(async (base) => {

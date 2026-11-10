@@ -207,17 +207,17 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
 
     if (method === 'GET' && pathname === '/v1/update') {
       const pub = store.publishedUpdate;
-      const release = pub && store.releases.find((r) => r.versionCode === pub.versionCode);
-      if (!release) throw new HttpError(404, 'Обновлений нет');
       const windows = url.searchParams.get('platform') === 'windows';
-      if (windows && !release.windows) throw new HttpError(404, 'Обновлений нет');
-      const file = windows ? release.windows : store.releases.find((r) => r.versionCode === (pub.androidVersionCode ?? pub.versionCode));
+      const code = windows ? pub?.windowsRelease?.versionCode ?? pub?.versionCode : pub?.androidVersionCode ?? pub?.versionCode;
+      const release = store.releases.find((r) => r.versionCode === code);
+      if (!release) throw new HttpError(404, 'Обновлений нет');
+      const file = windows ? release.windows : release;
       if (!file) throw new HttpError(404, 'Обновлений нет');
       return send(res, 200, {
         versionCode: file.versionCode ?? release.versionCode, versionName: file.versionName ?? release.versionName, coreVersion: windows ? release.coreVersion : file.coreVersion,
         sha256: file.sha256, size: file.size, url: `/apk/${file.sha256}.${windows ? 'msi' : 'apk'}`,
-        mandatory: windows ? file.mandatory ?? pub.mandatory : pub.mandatory && pub.androidVersionCode === undefined,
-        notes: windows ? file.notes ?? pub.notes : pub.androidVersionCode === undefined ? pub.notes : '',
+        mandatory: windows ? file.mandatory ?? pub.windowsRelease?.mandatory ?? pub.mandatory : pub.mandatory && pub.androidVersionCode === undefined,
+        notes: windows ? file.notes ?? pub.windowsRelease?.notes ?? pub.notes : pub.androidVersionCode === undefined ? pub.notes : '',
       }, { 'Cache-Control': 'no-cache' });
     }
 
@@ -304,13 +304,18 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
         if (!store.releases.some((r) => r.versionCode === versionCode)) throw new HttpError(404, 'Сборка не найдена');
         const current = store.publishedUpdate;
         if (current && versionCode < current.versionCode) throw new HttpError(409, 'Android не умеет откатывать версии: опубликуйте более новую сборку');
-        const { mandatory = false, notes = '', androidVersionCode } = await readJson(req);
+        const { mandatory = false, notes = '', androidVersionCode, keepWindows = false } = await readJson(req);
         if (androidVersionCode !== undefined &&
             (!Number.isInteger(androidVersionCode) || androidVersionCode >= versionCode ||
               !store.releases.some((r) => r.versionCode === androidVersionCode))) {
           throw new HttpError(400, 'Резервная версия Android не найдена');
         }
+        const android = store.releases.find((r) => r.versionCode === (androidVersionCode ?? versionCode));
+        if (store.isWithdrawnApk(`${android.sha256}.apk`)) throw new HttpError(409, 'Сборка Android снята с выдачи');
         const update = { versionCode, mandatory: mandatory === true, notes: String(notes).slice(0, 1000), publishedAt: new Date().toISOString() };
+        if (keepWindows === true && current) {
+          update.windowsRelease = current.windowsRelease ?? { versionCode: current.versionCode, mandatory: current.mandatory, notes: current.notes };
+        }
         if (androidVersionCode !== undefined) update.androidVersionCode = androidVersionCode;
         store.publishUpdate(update);
         return send(res, 200, { published: update });
@@ -352,7 +357,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       const download = { '/download/android.apk': 'apk', '/download/windows.msi': 'msi' }[url.pathname];
       if (download) {
         const pub = store.publishedUpdate;
-        const code = download === 'apk' ? pub?.androidVersionCode ?? pub?.versionCode : pub?.versionCode;
+        const code = download === 'apk' ? pub?.androidVersionCode ?? pub?.versionCode : pub?.windowsRelease?.versionCode ?? pub?.versionCode;
         const release = store.releases.find((r) => r.versionCode === code);
         const stored = release && (download === 'msi' ? release.windows : release);
         const file = stored && path.join(store.apkDir, `${stored.sha256}.${download}`);
@@ -370,8 +375,8 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       const apk = url.pathname.match(/^\/apk\/([a-f0-9]{64}\.(?:apk|msi))$/);
       if (apk) {
         const pub = store.publishedUpdate;
-        if (pub?.androidVersionCode !== undefined &&
-            store.releases.some((r) => r.versionCode === pub.versionCode && apk[1] === `${r.sha256}.apk`)) {
+        if (store.isWithdrawnApk(apk[1]) || (pub?.androidVersionCode !== undefined &&
+            store.releases.some((r) => r.versionCode === pub.versionCode && apk[1] === `${r.sha256}.apk`))) {
           return send(res, 410, { error: 'Обновление Android временно снято' }, { 'Cache-Control': 'no-store' });
         }
         const file = path.join(store.apkDir, apk[1]);

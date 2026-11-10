@@ -117,7 +117,7 @@ class Store {
     this.state.releases = this.state.releases.filter((r) => r.versionCode !== release.versionCode);
     this.state.releases.push(release);
     this.state.releases.sort((a, b) => b.versionCode - a.versionCode);
-    const keep = new Set([this.state.publishedUpdate?.versionCode, this.state.publishedUpdate?.androidVersionCode]);
+    const keep = new Set([this.state.publishedUpdate?.versionCode, this.state.publishedUpdate?.androidVersionCode, this.state.publishedUpdate?.windowsRelease?.versionCode]);
     const removed = this.state.releases.filter((r, i) => i >= MAX_RELEASES && !keep.has(r.versionCode));
     this.state.releases = this.state.releases.filter((r) => !removed.includes(r));
     this.save();
@@ -136,7 +136,19 @@ class Store {
     return release;
   }
 
-  publishUpdate(update) { this.state.publishedUpdate = update; this.save(); }
+  isWithdrawnApk(filename) { return this.state.withdrawnApks?.includes(filename) === true; }
+
+  publishUpdate(update) {
+    for (const candidate of [this.state.publishedUpdate, update]) {
+      if (candidate?.androidVersionCode === undefined) continue;
+      const release = this.state.releases.find((r) => r.versionCode === candidate.versionCode);
+      if (!release) continue;
+      const filename = `${release.sha256}.apk`;
+      if (!this.isWithdrawnApk(filename)) (this.state.withdrawnApks ??= []).push(filename);
+    }
+    this.state.publishedUpdate = update;
+    this.save();
+  }
 
   saveMedia(buffer, ext) {
     const name = `${crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 32)}.${ext}`;
