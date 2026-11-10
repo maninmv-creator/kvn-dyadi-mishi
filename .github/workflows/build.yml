@@ -98,12 +98,8 @@ jobs:
           bash ./gradlew --no-daemon --stacktrace :app:assembleRelease "${ARGS[@]}"
       - name: Назвать файл приложения
         run: cp android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/release/KVNUncleMisha.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: KVNUncleMisha-Android
-          path: android/app/build/outputs/apk/release/KVNUncleMisha.apk
-          retention-days: 3
       - name: Отправить сборку в админку
+        id: publish_apk
         if: github.event_name != 'push'
         env:
           EDITOR_URL: ${{ vars.EDITOR_URL }}
@@ -115,6 +111,13 @@ jobs:
           curl --fail-with-body --retry 2 -T android/app/build/outputs/apk/release/KVNUncleMisha.apk \
             -H "Authorization: Bearer $DEPLOY_TOKEN" \
             "$EDITOR_URL/admin/api/releases?versionCode=$((GITHUB_RUN_NUMBER + 1))&versionName=$RELEASE_VERSION_NAME&coreVersion=$CORE"
+          echo "uploaded=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.publish_apk.outputs.uploaded != 'true' && hashFiles('android/app/build/outputs/apk/release/KVNUncleMisha.apk') != '' }}
+        with:
+          name: KVNUncleMisha-Android
+          path: android/app/build/outputs/apk/release/KVNUncleMisha.apk
+          retention-days: 1
 
   windows:
     runs-on: windows-latest
@@ -171,12 +174,8 @@ jobs:
             Write-Host $_.FullName
             Get-Content -LiteralPath $_.FullName
           }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: KVNUncleMisha-Windows
-          path: android/desktop/build/compose/binaries/main/msi/*.msi
-          retention-days: 3
       - name: Отправить установщик в админку
+        id: publish_msi
         if: github.event_name != 'push'
         shell: bash
         env:
@@ -188,3 +187,10 @@ jobs:
           curl --fail-with-body --retry 2 -T "$MSI" \
             -H "Authorization: Bearer $DEPLOY_TOKEN" \
             "$EDITOR_URL/admin/api/releases/windows?versionCode=$((GITHUB_RUN_NUMBER + 1))"
+          echo "uploaded=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.publish_msi.outputs.uploaded != 'true' && hashFiles('android/desktop/build/compose/binaries/main/msi/*.msi') != '' }}
+        with:
+          name: KVNUncleMisha-Windows
+          path: android/desktop/build/compose/binaries/main/msi/*.msi
+          retention-days: 1
