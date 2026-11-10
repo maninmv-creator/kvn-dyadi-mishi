@@ -19,6 +19,21 @@ private fun b64(s: String) = Base64.getEncoder().encodeToString(s.toByteArray())
 fun main(args: Array<String>) {
     val fixtures = File(args.firstOrNull() ?: "../shared/fixtures")
 
+    val pairCode = "TESTC2DE"
+    val pairSid = ByteArray(16) { it.toByte() }
+    val generator = TvPairing.generator("TESTCODE", pairSid, TvTarget.INCY).compress().toByteArray()
+    eq("INCY CPace generator", generator.joinToString("") { "%02x".format(it) },
+        "def51453cb5cfdb7d78e667cf7575060841474e063f5e39ea28f14fd9340042f")
+    eq("INCY QR", TvPairing.code("incy://tv-pair/DZ78QMRM", TvTarget.INCY), "DZ78QMRM")
+    eq("Reject another provider's QR", TvPairing.code("https://example.org/DZ78QMRM", TvTarget.INCY), null)
+    val sender = TvPairing.keyPair(pairCode, pairSid, TvTarget.KVN)
+    val receiver = TvPairing.keyPair(pairCode, pairSid, TvTarget.KVN)
+    val subscription = "https://example.org/sub/test"
+    val encrypted = sender.encrypt(receiver.point, subscription.toByteArray())
+    eq("TV transfer round trip", receiver.decrypt(sender.point, encrypted).decodeToString(), subscription)
+    encrypted[encrypted.lastIndex] = (encrypted.last().toInt() xor 1).toByte()
+    check("TV transfer rejects tampering", runCatching { receiver.decrypt(sender.point, encrypted) }.isFailure)
+
     val goldens = fixtures.listFiles { f -> f.name.endsWith(".input.json") }.orEmpty()
     check("есть эталоны", goldens.size >= 2)
     for (f in goldens) {

@@ -1,5 +1,10 @@
 plugins { id("org.jetbrains.kotlin.jvm") }
 
+dependencies {
+    implementation("cafe.cryptography:curve25519-elisabeth:0.1.0")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.81")
+}
+
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17

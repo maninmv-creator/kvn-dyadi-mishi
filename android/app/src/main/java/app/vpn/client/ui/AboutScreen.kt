@@ -108,6 +108,7 @@ fun MoreScreen(
     onAddQuickTile: (() -> Unit)? = null,
     onOpenCabinetBrowser: (() -> Unit)? = null,
     onOpenAnnouncements: (() -> Unit)? = null,
+    onOpenAndroidTv: (() -> Unit)? = null,
 ) {
     var document by remember { mutableStateOf<Pair<String, String>?>(null) }
     var askLogout by remember { mutableStateOf(false) }
@@ -147,6 +148,7 @@ fun MoreScreen(
     val offerUrl = config.offerUrl.ifBlank { legal?.offerUrl.orEmpty() }
 
     val appItems = buildList {
+        onOpenAndroidTv?.let { add(MoreItem("Android TV", TabIcons.Cabinet, onClick = it)) }
         onOpenAnnouncements?.let { add(MoreItem("Объявления", TabIcons.News, onClick = it)) }
         onOpenCabinetBrowser?.let { add(MoreItem("Личный кабинет", TabIcons.Cabinet, onClick = it)) }
         if (onOpenUpdates != null) add(MoreItem("Обновления", TabIcons.Update, updateBadge, onOpenUpdates))

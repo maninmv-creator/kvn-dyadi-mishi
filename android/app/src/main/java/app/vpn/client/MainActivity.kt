@@ -68,8 +68,10 @@ import app.vpn.client.ui.MandatoryUpdateScreen
 import app.vpn.client.ui.UpdatesScreen
 import app.vpn.client.ui.SupportScreen
 import java.io.File
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -77,6 +79,22 @@ class MainActivity : ComponentActivity() {
         else Toast.makeText(this, "Без разрешения VPN подключиться нельзя", Toast.LENGTH_LONG).show()
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val television by lazy {
+        this is TvActivity || (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+            android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    }
+    private var qrResult: ((String) -> Unit)? = null
+    private val qrScanner = registerForActivityResult(ScanContract()) { result ->
+        val callback = qrResult
+        qrResult = null
+        result.contents?.let { callback?.invoke(it) }
+    }
+
+    private fun scanQr(onResult: (String) -> Unit) {
+        qrResult = onResult
+        qrScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Наведите камеру на QR-код").setBeepEnabled(false).setOrientationLocked(true))
+    }
 
     private fun requestConnect() {
         val prepare = VpnService.prepare(this)
@@ -197,7 +215,7 @@ class MainActivity : ComponentActivity() {
             val logoUrl = (application as VpnApp).config.resolveMediaUrl(config.logoUrl)
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var splash by rememberSaveable { mutableStateOf(true) }
-            var showBypassIntro by remember { mutableStateOf((application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
+            var showBypassIntro by remember { mutableStateOf(!television && (application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
             var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
         var telegramReminderDismissed by remember(loggedIn) { mutableStateOf(false) }
@@ -288,7 +306,7 @@ class MainActivity : ComponentActivity() {
                                             add(TabItem("Профиль", TabIcons.Account))
                                             add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                         },
-                                        selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7 -> 3; else -> 0 },
+                                        selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7, 11 -> 3; else -> 0 },
                                         onSelect = { index -> tab = listOf(0, 2, 3, 4)[index] },
                                     )
                                 }
@@ -296,6 +314,10 @@ class MainActivity : ComponentActivity() {
                         ) { padding ->
                             Box(Modifier.padding(padding)) {
                                 when {
+                                    tab == 11 && television -> app.vpn.client.ui.ReceiveTvSubscription(
+                                        onReceived = { url -> tab = 0; vm.loginKey(url) },
+                                        onBack = { tab = if (loggedIn) 4 else 0 },
+                                    )
                                     tab == 6 -> BypassScreen(state, vm::loadInstalledApps, vm::toggleBypass) { tab = 0 }
                                     !loggedIn -> LoginScreen(
                                         config, state, logoUrl,
@@ -304,6 +326,11 @@ class MainActivity : ComponentActivity() {
                                         onTelegram = { vm.loginTelegram(::openExternal) },
                                         onCancelTelegram = vm::cancelTelegram,
                                         onKey = vm::loginKey,
+                                        onScanQr = if (television) null else ::scanQr,
+                                        onReceiveTv = if (television) ({ tab = 11 }) else null,
+                                    )
+                                    tab == 11 -> app.vpn.client.ui.TvTransferScreen(
+                                        state.subscription?.subscriptionUrl, config.appName, ::scanQr, vm::loginKey, { tab = 4 },
                                     )
                                     tab == 0 -> HomeScreen(
                                         config, state, tunnel, logoUrl,
@@ -363,6 +390,7 @@ class MainActivity : ComponentActivity() {
                                         updateBadge = if (state.update != null) "Новая версия" else null,
                                         onOpenUpdates = { tab = 5 },
                                         onOpenAnnouncements = { tab = 2 },
+                                        onOpenAndroidTv = { tab = 11 },
                                         onOpenCabinetBrowser = ::openCabinetInBrowser,
                                         onOpenLink = ::openExternal,
                                         onLogout = {
@@ -449,5 +477,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_UPDATES = "open_updates"
     }
 }
+
+class TvActivity : MainActivity()
 
 private const val CABINET_HOME = "/cabinet/dashboard"

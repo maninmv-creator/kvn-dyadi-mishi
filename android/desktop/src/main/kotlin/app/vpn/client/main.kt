@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,8 @@ import app.vpn.client.ui.SupportScreen
 import app.vpn.client.ui.UpdatesScreen
 import java.awt.Desktop
 import java.awt.EventQueue
+import java.awt.FileDialog
+import java.io.File
 import java.awt.MenuItem
 import java.awt.PopupMenu
 import java.awt.SystemTray
@@ -70,6 +73,9 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.net.URI
 import javax.imageio.ImageIO
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Открываем только https и tg: адреса приходят с сервера. */
 private fun openExternal(url: String) {
@@ -166,6 +172,18 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         undecorated = true,
         resizable = false,
     ) {
+        val qrScope = rememberCoroutineScope()
+        fun scanQrFile(onResult: (String) -> Unit) {
+            val dialog = FileDialog(window, "Выберите изображение с QR-кодом", FileDialog.LOAD)
+            try {
+                dialog.isVisible = true
+                val name = dialog.file ?: return
+                val file = File(dialog.directory, name)
+                qrScope.launch {
+                    onResult(withContext(Dispatchers.IO) { readQrImage(file) }.orEmpty())
+                }
+            } finally { dialog.dispose() }
+        }
         fun restoreNativeWindow() {
             if (!visible || !window.isVisible) return
             window.isMinimized = false
@@ -278,7 +296,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                         add(TabItem("Профиль", TabIcons.Account))
                                         add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
                                     },
-                                    selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7 -> 3; else -> 0 },
+                                    selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7, 11 -> 3; else -> 0 },
                                     onSelect = { index -> tab = listOf(0, 2, 3, 4)[index] },
                                 )
                             }
@@ -294,6 +312,10 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onTelegram = { model.loginTelegram(::openAppLink) },
                                     onCancelTelegram = model::cancelTelegram,
                                     onKey = model::loginKey,
+                                    onScanQr = ::scanQrFile,
+                                )
+                                tab == 11 -> app.vpn.client.ui.TvTransferScreen(
+                                    state.subscription?.subscriptionUrl, config.appName, ::scanQrFile, model::loginKey, { tab = 4 },
                                 )
                                 tab == 0 -> HomeScreen(
                                     config, state, tunnel, logoUrl,
@@ -339,6 +361,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     updateBadge = if (state.update != null) "Новая версия" else null,
                                     onOpenUpdates = { tab = 5 },
                                     onOpenAnnouncements = { tab = 2 },
+                                    onOpenAndroidTv = { tab = 11 },
                                     onOpenCabinetBrowser = {
                                         val base = runCatching { java.net.URI(config.cabinetBaseUrl) }.getOrNull()
                                         if (base?.scheme == "https" && base.host != null) openExternal(java.net.URI("https", base.authority, "/cabinet/dashboard", null, null).toASCIIString())

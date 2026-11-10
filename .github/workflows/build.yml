@@ -99,6 +99,10 @@ jobs:
           bash ./gradlew --no-daemon --stacktrace :app:assembleRelease "${ARGS[@]}"
       - name: Назвать файл приложения
         run: cp android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/release/KVNUncleMisha.apk
+      - name: Проверить подпись готового APK
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/release/KVNUncleMisha.apk
       - name: Отправить сборку в админку
         id: publish_apk
         if: github.event_name != 'push'

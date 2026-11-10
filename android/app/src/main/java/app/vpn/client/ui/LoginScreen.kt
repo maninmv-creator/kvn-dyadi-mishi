@@ -75,6 +75,8 @@ fun LoginScreen(
     onTelegram: () -> Unit,
     onCancelTelegram: () -> Unit,
     onKey: (String) -> Unit,
+    onScanQr: ScanQr? = null,
+    onReceiveTv: (() -> Unit)? = null,
 ) {
     val tabs = buildList {
         if (config.emailLogin) add(LoginTab.EMAIL)
@@ -109,6 +111,10 @@ fun LoginScreen(
                     LoginTab.KEY -> KeyForm(state, onKey)
                     null -> Text("Вход отключён в настройках приложения.", color = colors.onSurface)
                 }
+            }
+            if (config.keyLogin && onScanQr != null) ImportSubscriptionQr(onScanQr, onKey)
+            if (config.keyLogin && onReceiveTv != null) {
+                BrandTextButton(onClick = onReceiveTv) { Text("Получить подписку с телефона") }
             }
         }
     }

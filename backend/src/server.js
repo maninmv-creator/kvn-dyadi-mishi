@@ -7,6 +7,7 @@ const { pipeline } = require('node:stream/promises');
 const { Store } = require('./store');
 const { validateConfig, validatePost } = require('./schema');
 const { TelegramNews } = require('./telegram-news');
+const { createTvPairing } = require('./tv-pairing');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const DEFAULTS_CANDIDATES = [path.join(__dirname, '..', '..', 'shared', 'default-config.json'), path.join(__dirname, '..', 'shared', 'default-config.json')];
@@ -36,6 +37,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
   const store = new Store(dataDir, JSON.parse(fs.readFileSync(defaultsPath, 'utf8')));
   const telegram = new TelegramNews(dataDir, store);
   const attempts = new Map();
+  const tvPairing = createTvPairing();
 
   const sign = (payload) => crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
   const issueToken = () => {
@@ -180,6 +182,20 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       const etag = `"${crypto.createHash('sha256').update(body).digest('hex').slice(0, 32)}"`;
       if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag }); return res.end(); }
       return send(res, 200, body, { ETag: etag, 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+    }
+
+    if (pathname.startsWith('/v1/tv/pair/')) {
+      let body;
+      if (method === 'POST') {
+        try { body = JSON.parse((await readBody(req, 8192)).toString('utf8')); }
+        catch (error) {
+          if (error instanceof HttpError) throw error;
+          throw new HttpError(400, 'Неверный JSON');
+        }
+      }
+      const receiver = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
+      const result = tvPairing(method, pathname.slice('/v1/tv/pair/'.length), body, receiver);
+      return send(res, result.status, result.body, { 'Cache-Control': 'no-store' });
     }
 
     if (method === 'GET' && pathname === '/v1/posts') {

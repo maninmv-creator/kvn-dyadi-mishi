@@ -10,12 +10,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun ManualSetupCard(url: String?, onCopy: (String) -> Unit, onShare: (String) -> Unit) {
+    var showQr by remember(url) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Ссылка для подключения других устройств к Вашей подписке", style = MaterialTheme.typography.titleSmall)
@@ -27,7 +32,9 @@ fun ManualSetupCard(url: String?, onCopy: (String) -> Unit, onShare: (String) ->
                     BrandTextButton(onClick = { onCopy(url) }, modifier = Modifier.weight(1f)) { Text("Скопировать") }
                     BrandTextButton(onClick = { onShare(url) }, modifier = Modifier.weight(1f)) { Text("Отправить") }
                 }
+                BrandTextButton(onClick = { showQr = true }) { Text("Показать QR-код") }
             }
         }
     }
+    if (showQr && url != null) SubscriptionQrDialog(url) { showQr = false }
 }

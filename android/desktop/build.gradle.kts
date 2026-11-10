@@ -24,6 +24,7 @@ val sharedSources by tasks.registering(Sync::class) {
             "app/vpn/client/data/StealthnetBackend.kt",
             "app/vpn/client/data/Cabinet.kt",
             "app/vpn/client/data/PostsClient.kt",
+            "app/vpn/client/data/TvTransferClient.kt",
             "app/vpn/client/ui/BrandComponents.kt",
             "app/vpn/client/ui/NewsScreen.kt",
             "app/vpn/client/ui/DevicesSection.kt",
@@ -34,6 +35,7 @@ val sharedSources by tasks.registering(Sync::class) {
             "app/vpn/client/ui/SupportScreen.kt",
             "app/vpn/client/ui/HomeSpace.kt",
             "app/vpn/client/ui/ManualSetupCard.kt",
+            "app/vpn/client/ui/TvTransferScreen.kt",
             "app/vpn/client/ui/UpdatesScreen.kt",
         )
     }
@@ -82,6 +84,7 @@ dependencies {
     implementation(compose.foundation)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("net.java.dev.jna:jna-platform:5.17.0")
 }
 
