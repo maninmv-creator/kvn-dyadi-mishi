@@ -198,7 +198,29 @@ fun NativeOptionsScreen(state: UiState, onRefresh: () -> Unit, onSelect: (String
 }
 
 @Composable
-fun NativeReferralsScreen(state: UiState, onLoad: () -> Unit, onCopy: (String) -> Unit, onShare: (String) -> Unit, onBack: () -> Unit) {
+fun NativeReferralsScreen(
+    state: UiState,
+    onLoad: () -> Unit,
+    onCopy: (String) -> Unit,
+    onShare: (String) -> Unit,
+    qrActionLabel: String,
+    onShareQr: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    var qrTitle by remember { mutableStateOf<String?>(null) }
+    val referral = state.referralInfo
+    val qrUrl = when (qrTitle) {
+        "Сайт" -> referral?.siteUrl
+        "Telegram-бот" -> referral?.botUrl
+        else -> null
+    }
+    if (!qrUrl.isNullOrBlank()) AlertDialog(
+        onDismissRequest = { qrTitle = null },
+        title = { Text("Реферальный QR-код · $qrTitle") },
+        text = { SubscriptionQr(qrUrl) },
+        confirmButton = { TextButton(onClick = { onShareQr(qrUrl) }) { Text(qrActionLabel) } },
+        dismissButton = { TextButton(onClick = { qrTitle = null }) { Text("Закрыть") } },
+    )
     LaunchedEffect(Unit) { onLoad() }
     NativeAccountPage("Рефералы", state.communityLoading, onBack, onLoad) {
         state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -215,6 +237,7 @@ fun NativeReferralsScreen(state: UiState, onLoad: () -> Unit, onCopy: (String) -
                             OutlinedButton(onClick = { onCopy(url) }, modifier = Modifier.weight(1f)) { Text("Скопировать") }
                             OutlinedButton(onClick = { onShare(url) }, modifier = Modifier.weight(1f)) { Text("Отправить") }
                         }
+                        OutlinedButton(onClick = { qrTitle = title }, modifier = Modifier.fillMaxWidth()) { Text("Показать QR-код") }
                     }
                 }
             }

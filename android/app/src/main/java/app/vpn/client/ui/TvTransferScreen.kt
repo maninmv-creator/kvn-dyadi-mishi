@@ -42,10 +42,14 @@ import kotlinx.coroutines.launch
 
 typealias ScanQr = ((String) -> Unit) -> Unit
 
+fun encodeQr(value: String, size: Int) = QRCodeWriter().encode(
+    value, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.CHARACTER_SET to "UTF-8"),
+)
+
 @Composable
 fun SubscriptionQr(value: String) {
     val matrix = remember(value) {
-        runCatching { QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.CHARACTER_SET to "UTF-8")) }.getOrNull()
+        runCatching { encodeQr(value, 0) }.getOrNull()
     }
     if (matrix == null) {
         Text("Не удалось показать QR-код.")
