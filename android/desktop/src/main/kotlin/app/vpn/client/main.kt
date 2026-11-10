@@ -99,6 +99,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
     }
     val model = remember { AppModel(::notifyTray, ::openExternal, autoConnectOnStartup = autoConnect) }
     var visible by remember { mutableStateOf(true) }
+    SideEffect { model.newsWindowVisible = visible }
     var restoreRequest by remember { mutableIntStateOf(0) }
     val windowState = rememberWindowState(placement = WindowPlacement.Fullscreen)
     fun restoreWindow() {
@@ -466,6 +467,15 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 onConfigure = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false; tab = 6 },
                 onLater = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
+            if (visible && loggedIn && !splash && !showBypassIntro && !showTelegramReminder && readyUpdate == null && state.update?.mandatory != true) {
+                state.newsAlerts.firstOrNull()?.let { news ->
+                    app.vpn.client.ui.NewsAlertDialog(news, model::dismissNewsAlert) {
+                        model.dismissNewsAlert()
+                        model.openNews(news)
+                        tab = 2
+                    }
+                }
+            }
             if (visible && splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
             Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 ActionHint("Свернуть в трей") {

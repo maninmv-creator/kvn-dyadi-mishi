@@ -199,7 +199,10 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
     }
 
     if (method === 'GET' && pathname === '/v1/posts') {
-      return send(res, 200, { items: store.posts }, { 'Cache-Control': 'no-cache' });
+      return send(res, 200, { items: store.posts }, {
+        'Cache-Control': 'no-cache',
+        'Access-Control-Allow-Origin': 'https://unclemisha.ru',
+      });
     }
 
     if (method === 'GET' && pathname === '/v1/update') {

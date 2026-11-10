@@ -59,7 +59,9 @@ object AdminPostNotifications {
 class AdminPostsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as VpnApp
+        if (app.newsForeground.value) return Result.success()
         val posts = app.posts.fetch() ?: return Result.success()
+        if (app.newsForeground.value) return Result.success()
         app.posts.takeUnseen(posts).forEach { AdminPostNotifications.show(app, it) }
         return Result.success()
     }

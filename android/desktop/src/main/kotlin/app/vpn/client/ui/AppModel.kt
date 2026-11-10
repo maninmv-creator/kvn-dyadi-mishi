@@ -104,6 +104,7 @@ data class UiState(
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
     val openNews: NewsItem? = null,
+    val newsAlerts: List<NewsItem> = emptyList(),
     val mode: TunnelMode = TunnelMode.TUN,
     val message: String? = null,
     val paymentUrl: String? = null,
@@ -151,6 +152,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     val loggedIn = cabinet.loggedIn
     val tunnelController = Tunnel(store)
     private val posts = PostsClient(http, store, BuildInfo.CONFIG_URL)
+    @Volatile var newsWindowVisible = true
     private val updates = DesktopUpdates(http, store.dir)
     private val cabinetWindow = WebCabinetWindow(File(store.dir, "cabinet-profile"))
     private var cabinetServer: WebCabinetServer? = null
@@ -225,7 +227,12 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         }
         scope.launch {
             while (true) {
-                posts.fetch()?.let { list -> posts.takeUnseen(list).forEach { notify(it.title, it.text) } }
+                posts.fetch()?.let { list ->
+                    val unseen = posts.takeUnseen(list)
+                    val news = if (newsWindowVisible && loggedIn.value) unseen.filter { it.news } else emptyList()
+                    if (news.isNotEmpty()) _state.update { it.copy(newsAlerts = it.newsAlerts + news.map { post -> post.toNews() }) }
+                    (unseen - news.toSet()).forEach { notify(it.title, it.text) }
+                }
                 // Запросы с неровным шагом: строго регулярное обращение к одному домену само по себе заметно.
                 delay(POST_POLL_MIN_MS + kotlin.random.Random.nextLong(POST_POLL_MIN_MS))
             }
@@ -531,6 +538,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun closeNews() = _state.update { it.copy(openNews = null) }
+    fun dismissNewsAlert() = _state.update { it.copy(newsAlerts = it.newsAlerts.drop(1)) }
 
     fun loadDevices() {
         val sub = _state.value.subscription ?: return
@@ -829,7 +837,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     private companion object {
         const val KEY_CONFIG = "config_body"
-        const val POST_POLL_MIN_MS = 10 * 60 * 1000L
+        const val POST_POLL_MIN_MS = 25_000L
         const val KEY_NODE = "selected_node"
         const val KEY_SUB = "selected_subscription"
         const val KEY_SUB_CACHE = "subscription_cache"

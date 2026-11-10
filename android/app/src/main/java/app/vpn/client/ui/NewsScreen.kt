@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +41,24 @@ private val DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguage
 
 private fun formatDate(iso: String?): String? =
     parseIsoEpochSeconds(iso)?.let { DATE.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }
+
+@Composable
+fun NewsAlertDialog(news: NewsItem, onClose: () -> Unit, onOpen: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(news.title, maxLines = 4, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Text(
+                news.body ?: news.summary,
+                modifier = Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+            )
+        },
+        confirmButton = { TextButton(onClick = onOpen) { Text("Открыть новость") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Закрыть") } },
+    )
+}
 
 @Composable
 fun NewsScreen(state: UiState, onLoad: () -> Unit, onOpen: (NewsItem) -> Unit, onClose: () -> Unit, onOpenLink: (String) -> Unit) {

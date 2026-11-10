@@ -222,7 +222,13 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        (application as VpnApp).newsForeground.value = true
         vm.onResume()
+    }
+
+    override fun onPause() {
+        (application as VpnApp).newsForeground.value = false
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -489,6 +495,15 @@ open class MainActivity : ComponentActivity() {
                 onConfigure = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false; tab = 6 },
                 onLater = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
+                if (loggedIn && !splash && !showBypassIntro && !showTelegramReminder && readyUpdate == null && state.update?.mandatory != true) {
+                    state.newsAlerts.firstOrNull()?.let { news ->
+                        app.vpn.client.ui.NewsAlertDialog(news, vm::dismissNewsAlert) {
+                            vm.dismissNewsAlert()
+                            vm.openNews(news)
+                            tab = 2
+                        }
+                    }
+                }
                 if (splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
             }
         }

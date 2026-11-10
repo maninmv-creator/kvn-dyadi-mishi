@@ -10,9 +10,11 @@ import app.vpn.client.data.SubscriptionRepository
 import app.vpn.client.data.UpdateRepository
 import app.vpn.client.notify.ExpiryNotifications
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
 
 class VpnApp : Application() {
+    val newsForeground = MutableStateFlow(false)
     lateinit var store: SecureStore
         private set
     lateinit var config: ConfigRepository

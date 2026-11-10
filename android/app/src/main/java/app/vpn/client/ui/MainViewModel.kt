@@ -43,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -84,6 +85,7 @@ data class UiState(
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
     val openNews: NewsItem? = null,
+    val newsAlerts: List<NewsItem> = emptyList(),
     val tickets: List<SupportTicket> = emptyList(),
     val openTicket: SupportTicketDetail? = null,
     val supportLoading: Boolean = false,
@@ -158,10 +160,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            while (true) {
-                app.posts.fetch()?.let { posts -> app.posts.takeUnseen(posts).forEach { AdminPostNotifications.show(app, it) } }
-                // Запросы с неровным шагом: строго регулярное обращение к одному домену само по себе заметно.
-                delay(POST_POLL_MIN_MS + kotlin.random.Random.nextLong(POST_POLL_MIN_MS))
+            app.newsForeground.collectLatest { foreground ->
+                if (!foreground) return@collectLatest
+                while (app.newsForeground.value) {
+                    val posts = app.posts.fetch()
+                    if (posts != null && app.newsForeground.value) {
+                        val unseen = app.posts.takeUnseen(posts)
+                        val news = if (loggedIn.value) unseen.filter { it.news } else emptyList()
+                        if (news.isNotEmpty()) _state.update { it.copy(newsAlerts = it.newsAlerts + news.map { post -> post.toNews() }) }
+                        (unseen - news.toSet()).forEach { AdminPostNotifications.show(app, it) }
+                    }
+                    delay(POST_POLL_MIN_MS + kotlin.random.Random.nextLong(POST_POLL_MIN_MS))
+                }
             }
         }
         viewModelScope.launch {
@@ -409,6 +419,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeNews() = _state.update { it.copy(openNews = null) }
+    fun dismissNewsAlert() = _state.update { it.copy(newsAlerts = it.newsAlerts.drop(1)) }
 
     fun requestNews() = _state.update { it.copy(openNewsTab = true) }
     fun consumeOpenNews() = _state.update { it.copy(openNewsTab = false) }
@@ -716,7 +727,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
-        const val POST_POLL_MIN_MS = 10 * 60 * 1000L
+        const val POST_POLL_MIN_MS = 25_000L
         const val KEY_NODE = "selected_node"
         const val KEY_SUB = "selected_subscription"
     }
