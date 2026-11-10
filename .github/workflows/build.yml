@@ -62,6 +62,7 @@ jobs:
           GOTOOLCHAIN: auto
         run: bash scripts/build-core.sh
       - name: Сохранить результаты проверки безопасности ядра
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
