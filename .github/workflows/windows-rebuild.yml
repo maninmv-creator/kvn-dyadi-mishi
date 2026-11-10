@@ -70,7 +70,7 @@ jobs:
         with:
           name: KVNUncleMisha-Windows
           path: android/desktop/build/compose/binaries/main/msi/*.msi
-          retention-days: 3
+          retention-days: 1
       - name: Отправить MSI в админку
         if: inputs.upload_to_editor
         shell: bash
