@@ -131,6 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastRefresh = 0L
 
     init {
+        app.cabinet.beginOpening()
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         app.subscriptions.cached()?.takeIf { loggedIn.value }?.let { c ->
             _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped, fromCache = true) }
@@ -250,9 +251,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun consumePaymentUrl() = _state.update { it.copy(paymentUrl = null) }
     private fun show(message: String) = _state.update { it.copy(message = message) }
 
-    fun refresh() {
+    fun onReopen() {
+        app.cabinet.beginOpening()
+        if (loggedIn.value) refresh()
+    }
+
+    fun refresh() = refreshSubscription()
+
+    fun checkServers() = refreshSubscription(checkServers = true)
+
+    private fun refreshSubscription(checkServers: Boolean = false) {
         lastRefresh = System.currentTimeMillis()
         viewModelScope.launch {
+            if (checkServers && _state.value.refreshing) return@launch
             _state.update { it.copy(refreshing = true) }
             try {
                 val subs = app.cabinet.subscriptions()
@@ -261,11 +272,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true) }
                 app.expiry.remember(subs)
                 app.expiry.check()
-                if (selected == null) useCachedNodes() else loadNodes(selected)
+                if (selected == null) useCachedNodes() else loadNodes(selected, forceDeviceReset = checkServers)
+                if (checkServers) pingAll()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val direct = if ((e as? ApiException)?.status == 401) null else app.subscriptions.savedUrl()?.let { url ->
+                val direct = if (checkServers || (e as? ApiException)?.status == 401) null else app.subscriptions.savedUrl()?.let { url ->
                     quiet { app.subscriptions.load(url, config.value.subscriptionUserAgent) }?.takeUnless { it.fromCache }
                 }
                 if (direct != null) applyLoaded(direct) else {
@@ -279,9 +291,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun loadNodes(sub: Subscription) {
+    private suspend fun loadNodes(sub: Subscription, forceDeviceReset: Boolean = false) {
         val url = sub.subscriptionUrl ?: app.cabinet.connectionUrl(sub) ?: throw ApiException(0, "Бот не вернул ссылку на подписку.")
         if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
+        app.cabinet.prepareSubscription(sub, forceDeviceReset)
         applyLoaded(app.subscriptions.load(url, config.value.subscriptionUserAgent))
     }
 
@@ -517,6 +530,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect() {
+        if (_state.value.refreshing && tunnel.value !is TunnelState.Connected && tunnel.value !is TunnelState.Connecting) {
+            show("Подождите, пока загрузится подписка.")
+            return
+        }
         val node = _state.value.selectedNode
         if (node == null) {
             show(if (_state.value.subscription == null) "Сначала оформите подписку." else "Серверы ещё не загружены.")

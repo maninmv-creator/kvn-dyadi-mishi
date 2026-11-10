@@ -176,9 +176,23 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
         }
     }
 
+    private suspend fun subscriptionDevices(subscription: Subscription) =
+        DeviceMapper.stealthnet(call("GET", "/client/devices/by-subscription/${subscription.id}").body)
+
+    suspend fun resetSubscriptionDevices(subscription: Subscription) {
+        for (device in subscriptionDevices(subscription).distinctBy { it.hwid }) {
+            try {
+                deleteDevice(subscription, device.hwid)
+            } catch (e: ApiException) {
+                // Another client can remove the same registration after we list it.
+                if (e.status != 404 || subscriptionDevices(subscription).any { it.hwid == device.hwid }) throw e
+            }
+        }
+    }
+
     /** В более старых версиях панели нет списка по подписке, там работает общий список клиента. */
     override suspend fun devices(subscription: Subscription) = try {
-        DeviceMapper.stealthnet(call("GET", "/client/devices/by-subscription/${subscription.id}").body)
+        subscriptionDevices(subscription)
     } catch (e: ApiException) {
         if (e.status != 404) throw e
         DeviceMapper.stealthnet(call("GET", "/client/devices").body)

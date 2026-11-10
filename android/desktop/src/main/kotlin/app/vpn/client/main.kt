@@ -96,6 +96,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
     var restoreRequest by remember { mutableIntStateOf(0) }
     val windowState = rememberWindowState(placement = WindowPlacement.Fullscreen)
     fun restoreWindow() {
+        if (!visible) model.onReopen()
         windowState.placement = WindowPlacement.Fullscreen
         windowState.isMinimized = false
         visible = true
@@ -301,7 +302,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onMode = model::setMode,
                                     onOpenBypass = { tab = 6 },
                                     onSelectServer = model::selectNode,
-                                    onPing = model::pingAll,
+                                    onPing = model::checkServers,
                                     onPingOne = model::pingOne,
                                     onFastest = model::selectFastest,
                                     onBuy = {

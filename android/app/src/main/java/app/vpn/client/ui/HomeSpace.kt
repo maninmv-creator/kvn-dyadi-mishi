@@ -600,7 +600,7 @@ private fun trialLabel(days: Int): String {
 /** Кнопки над списком серверов: у каждой значок и понятная подпись, ширина одинаковая. */
 @Composable
 fun ServerActions(state: UiState, sortByPing: Boolean, onPing: () -> Unit, onSort: () -> Unit, onFastest: () -> Unit, modifier: Modifier = Modifier) {
-    val checking = state.pinging.isNotEmpty()
+    val checking = state.refreshing || state.pinging.isNotEmpty()
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionChip(if (checking) "Проверка…" else "Проверить", TabIcons.Refresh, enabled = !checking, accent = false, onClick = onPing, modifier = Modifier.weight(1f))
         ActionChip(if (sortByPing) "По порядку" else "По пингу", TabIcons.Sort, enabled = true, accent = sortByPing, onClick = onSort, modifier = Modifier.weight(1f))

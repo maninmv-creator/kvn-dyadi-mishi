@@ -357,8 +357,18 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         }
     }
 
-    fun refresh() {
+    fun onReopen() {
+        cabinet.beginOpening()
+        if (loggedIn.value) refresh()
+    }
+
+    fun refresh() = refreshSubscription()
+
+    fun checkServers() = refreshSubscription(checkServers = true)
+
+    private fun refreshSubscription(checkServers: Boolean = false) {
         scope.launch {
+            if (checkServers && _state.value.refreshing) return@launch
             _state.update { it.copy(refreshing = true) }
             try {
                 val subs = cabinet.subscriptions()
@@ -369,12 +379,13 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 if (selected == null) {
                     useCache()
                 } else {
-                    loadNodes(selected)
+                    loadNodes(selected, forceDeviceReset = checkServers)
                 }
+                if (checkServers) pingAll()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val saved = if ((e as? ApiException)?.status == 401) null else store.get(KEY_SUB_URL)
+                val saved = if (checkServers || (e as? ApiException)?.status == 401) null else store.get(KEY_SUB_URL)
                 val reloaded = saved != null && quiet { fetchSubscription(saved) } != null
                 if (!reloaded) {
                     useCache()
@@ -425,10 +436,11 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         _state.update { it.copy(nodes = parsed.nodes, skippedNodes = parsed.skipped, fromCache = true) }
     }
 
-    private suspend fun loadNodes(sub: Subscription) {
+    private suspend fun loadNodes(sub: Subscription, forceDeviceReset: Boolean = false) {
         val url = sub.subscriptionUrl ?: cabinet.connectionUrl(sub) ?: throw ApiException(0, "Бот не вернул ссылку на подписку.")
         if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
         if (!url.startsWith("https://")) throw ApiException(0, "Адрес подписки должен начинаться с https://")
+        cabinet.prepareSubscription(sub, forceDeviceReset)
         fetchSubscription(url)
     }
 
@@ -649,6 +661,10 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun connect() {
+        if (_state.value.refreshing && tunnel.value !is TunnelState.Connected && tunnel.value !is TunnelState.Connecting) {
+            show("Подождите, пока загрузится подписка.")
+            return
+        }
         val node = _state.value.selectedNode
         if (node == null) {
             show(if (_state.value.subscription == null) "Сначала оформите подписку." else "Серверы ещё не загружены.")

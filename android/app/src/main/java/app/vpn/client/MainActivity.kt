@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) vm.onReopen()
         handleIntent(intent)
     }
 
@@ -310,7 +311,7 @@ class MainActivity : ComponentActivity() {
                                         onDisconnect = vm::disconnect,
                                         onOpenBypass = { tab = 6 },
                                         onSelectServer = vm::selectNode,
-                                        onPing = vm::pingAll,
+                                        onPing = vm::checkServers,
                                         onPingOne = vm::pingOne,
                                         onFastest = vm::selectFastest,
                                         onBuy = {
