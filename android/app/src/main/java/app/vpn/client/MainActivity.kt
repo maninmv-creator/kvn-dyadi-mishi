@@ -8,7 +8,6 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -155,21 +154,13 @@ open class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    /** Установку всегда подтверждает пользователь: это требование Android. */
-    private fun installApk(file: File) {
-        if (!packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Разрешите установку из этого приложения и вернитесь сюда", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-            return
-        }
-        val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun openUpdateDownload() {
+        val update = vm.state.value.update ?: return
+        val url = (application as VpnApp).updates.downloadUrl(update) ?: return
         try {
-            startActivity(intent)
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "На устройстве нет установщика приложений", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "На устройстве не найден браузер", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -433,7 +424,7 @@ open class MainActivity : ComponentActivity() {
                                         state,
                                         versionName = BuildConfig.VERSION_NAME,
                                         onCheck = vm::checkUpdate,
-                                        onInstall = { vm.installUpdate(::installApk) },
+                                        onInstall = ::openUpdateDownload,
                                     )
                                     tab == 2 -> NewsScreen(
                                         state,
@@ -476,19 +467,19 @@ open class MainActivity : ComponentActivity() {
                     }
                 }
                 state.update?.takeIf { it.mandatory }?.let { update ->
-                    MandatoryUpdateScreen(update, state) { vm.installUpdate(::installApk) }
+                    MandatoryUpdateScreen(update, onInstall = ::openUpdateDownload)
                 }
             val showTelegramReminder = !splash && loggedIn && state.telegramLinked == false && !telegramReminderDismissed && !showBypassIntro && state.update?.mandatory != true
             if (showTelegramReminder) app.vpn.client.ui.TelegramLinkDialog(
                 onLink = { telegramReminderDismissed = true; vm.linkTelegram() },
                 onLater = { telegramReminderDismissed = true },
             )
-                val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
+                val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate }
                 if (!splash && !showBypassIntro && !showTelegramReminder && readyUpdate != null) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
-                    title = { Text("Обновление ${readyUpdate.versionName} готово") },
-                    text = { Text("Новая версия уже скачана. Подтвердить установку?") },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; vm.installUpdate(::installApk) }) { Text("Установить") } },
+                    title = { Text("Доступно обновление ${readyUpdate.versionName}") },
+                    text = { Text("Скачайте новую версию с официального сайта и откройте загруженный APK.") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; openUpdateDownload() }) { Text("Скачать в браузере") } },
                     dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode }) { Text("Позже") } },
                 )
             if (!splash && state.configReady && state.update?.mandatory != true && showBypassIntro) app.vpn.client.ui.BypassIntroDialog(

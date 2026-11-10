@@ -117,8 +117,8 @@ class Store {
     this.state.releases = this.state.releases.filter((r) => r.versionCode !== release.versionCode);
     this.state.releases.push(release);
     this.state.releases.sort((a, b) => b.versionCode - a.versionCode);
-    const keep = this.state.publishedUpdate ? this.state.publishedUpdate.versionCode : null;
-    const removed = this.state.releases.filter((r, i) => i >= MAX_RELEASES && r.versionCode !== keep);
+    const keep = new Set([this.state.publishedUpdate?.versionCode, this.state.publishedUpdate?.androidVersionCode]);
+    const removed = this.state.releases.filter((r, i) => i >= MAX_RELEASES && !keep.has(r.versionCode));
     this.state.releases = this.state.releases.filter((r) => !removed.includes(r));
     this.save();
     for (const r of removed) {

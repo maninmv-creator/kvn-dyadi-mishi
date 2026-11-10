@@ -102,7 +102,13 @@ jobs:
       - name: Проверить подпись готового APK
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/release/KVNUncleMisha.apk
+          APK=android/app/build/outputs/apk/release/KVNUncleMisha.apk
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          PERMISSIONS=$("$(dirname "$APKSIGNER")/aapt" dump permissions "$APK")
+          if grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$PERMISSIONS"; then
+            echo "::error::The VPN client must not request permission to install APKs"
+            exit 1
+          fi
       - name: Отправить сборку в админку
         id: publish_apk
         if: github.event_name != 'push'

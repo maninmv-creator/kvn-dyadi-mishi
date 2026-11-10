@@ -59,6 +59,7 @@ import app.vpn.client.ui.CyberTheme
 import app.vpn.client.ui.CyberToastHost
 import app.vpn.client.ui.SupportScreen
 import app.vpn.client.ui.UpdatesScreen
+import app.vpn.client.ui.UpdateDownloadState
 import java.awt.Desktop
 import java.awt.EventQueue
 import java.awt.FileDialog
@@ -116,6 +117,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
 
     val config by model.config.collectAsState()
     val state by model.state.collectAsState()
+    val updateDownload = UpdateDownloadState(state.updateProgress, state.updateFile?.exists() == true, state.updateError)
     val loggedIn by model.loggedIn.collectAsState()
     val tunnel by model.tunnel.collectAsState()
 
@@ -403,6 +405,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onCheck = model::checkUpdate,
                                     onInstall = { model.installUpdate { exitApplication() } },
                                     installHint = "Приложение закроется, Windows попросит подтвердить установку, затем новая версия откроется сама.",
+                                    download = updateDownload,
                                 )
                                 tab == 2 -> NewsScreen(
                                     state,
@@ -448,7 +451,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 }
             }
             state.update?.takeIf { it.mandatory }?.let { update ->
-                MandatoryUpdateScreen(update, state) { model.installUpdate { exitApplication() } }
+                MandatoryUpdateScreen(update, updateDownload) { model.installUpdate { exitApplication() } }
             }
             val showTelegramReminder = visible && !splash && loggedIn && state.telegramLinked == false && !telegramReminderDismissed && !showBypassIntro && state.update?.mandatory != true
             if (showTelegramReminder) app.vpn.client.ui.TelegramLinkDialog(

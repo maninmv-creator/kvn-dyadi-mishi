@@ -18,7 +18,6 @@ import app.vpn.core.NewsItem
 import app.vpn.core.NewsMapper
 import kotlinx.coroutines.delay
 import app.vpn.core.AppUpdate
-import java.io.File
 import app.vpn.client.vpn.TunnelState
 import app.vpn.client.vpn.XrayVpnService
 import app.vpn.core.Balance
@@ -95,9 +94,6 @@ data class UiState(
     val updateCheckFailed: String? = null,
     val updateCheckedAt: Long? = null,
     val openUpdatesTab: Boolean = false,
-    val updateProgress: Int? = null,
-    val updateFile: File? = null,
-    val updateError: String? = null,
     val coreVersion: String? = null,
     val legal: LegalDocs? = null,
     val devices: List<DeviceInfo> = emptyList(),
@@ -204,16 +200,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(updateChecking = true, updateCheckFailed = null) }
             try {
                 val found = app.updates.fetch()
-                _state.update { it.copy(update = found, updateFile = it.updateFile?.takeIf { file -> file.name == "update-${found?.versionCode}.apk" }, updateCheckedAt = System.currentTimeMillis()) }
-                if (found != null && _state.value.updateProgress == null) {
-                    _state.update { it.copy(updateProgress = 0, updateError = null) }
-                    try {
-                        val file = app.updates.download(found) { p -> _state.update { it.copy(updateProgress = p) } }
-                        _state.update { it.copy(updateFile = file) }
-                    } finally {
-                        _state.update { it.copy(updateProgress = null) }
-                    }
-                }
+                _state.update { it.copy(update = found, updateCheckedAt = System.currentTimeMillis()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -226,28 +213,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestUpdates() = _state.update { it.copy(openUpdatesTab = true) }
     fun consumeOpenUpdates() = _state.update { it.copy(openUpdatesTab = false) }
-
-    /** Скачивает сборку один раз: после возврата из настроек установка продолжается без повторной загрузки. */
-    fun installUpdate(install: (File) -> Unit) {
-        val s = _state.value
-        val update = s.update ?: return
-        s.updateFile?.takeIf { it.exists() }?.let { install(it); return }
-        if (s.updateProgress != null) return
-        viewModelScope.launch {
-            _state.update { it.copy(updateProgress = 0, updateError = null) }
-            try {
-                val file = app.updates.download(update) { p -> _state.update { it.copy(updateProgress = p) } }
-                _state.update { it.copy(updateFile = file) }
-                install(file)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(updateError = errorText(e)) }
-            } finally {
-                _state.update { it.copy(updateProgress = null) }
-            }
-        }
-    }
 
     fun onResume() {
         if (loggedIn.value) refreshCabinet()

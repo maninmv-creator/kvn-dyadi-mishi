@@ -40,20 +40,22 @@ import java.time.format.DateTimeFormatter
 
 private fun sizeLabel(bytes: Long) = if (bytes > 0) " · ${bytes / 1_048_576} МБ" else ""
 
+data class UpdateDownloadState(val progress: Int?, val ready: Boolean, val error: String?)
+
 @Composable
-private fun DownloadControls(update: AppUpdate, state: UiState, onInstall: () -> Unit) {
-    val progress = state.updateProgress
+private fun DownloadControls(update: AppUpdate, download: UpdateDownloadState?, onInstall: () -> Unit) {
+    val progress = download?.progress
     if (progress != null) {
         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
         Text("Загрузка: $progress%", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    state.updateError?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+    download?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
     Button(onClick = onInstall, enabled = progress == null, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(54.dp)) {
-        val ready = state.updateFile?.exists() == true
         Text(
             when {
+                download == null -> "Скачать в браузере${sizeLabel(update.size)}"
                 progress != null -> "Загружаем…"
-                ready -> "Установить"
+                download.ready -> "Установить"
                 else -> "Обновить до ${update.versionName}${sizeLabel(update.size)}"
             },
             fontWeight = FontWeight.Bold,
@@ -68,7 +70,8 @@ fun UpdatesScreen(
     versionName: String,
     onCheck: () -> Unit,
     onInstall: () -> Unit,
-    installHint: String = "Установку подтверждает Android. Если он попросит разрешение, включите его и вернитесь сюда.",
+    installHint: String = "Откройте загруженный в браузере APK. Установку подтверждает Android.",
+    download: UpdateDownloadState? = null,
 ) {
     LaunchedEffect(Unit) { onCheck() }
     val colors = MaterialTheme.colorScheme
@@ -91,7 +94,7 @@ fun UpdatesScreen(
                 Text("Доступна версия ${update.versionName}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.fillMaxWidth())
                 if (update.coreVersion.isNotBlank()) Text("Ядро Xray: ${update.coreVersion}", fontSize = 13.sp, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
                 if (update.notes.isNotBlank()) Text(update.notes, color = colors.onSurface, modifier = Modifier.fillMaxWidth())
-                DownloadControls(update, state, onInstall)
+                DownloadControls(update, download, onInstall)
             }
         } else if (!state.updateChecking && state.updateCheckFailed == null && state.updateCheckedAt != null) {
             Text("У вас последняя версия", fontWeight = FontWeight.SemiBold, color = colors.tertiary)
@@ -112,7 +115,7 @@ fun UpdatesScreen(
 
 /** Обязательное обновление: закрывает весь экран, закрыть его нельзя. VPN при этом продолжает работать. */
 @Composable
-fun MandatoryUpdateScreen(update: AppUpdate, state: UiState, onInstall: () -> Unit) {
+fun MandatoryUpdateScreen(update: AppUpdate, download: UpdateDownloadState? = null, onInstall: () -> Unit) {
     BackHandler { }
     val colors = MaterialTheme.colorScheme
     Box(
@@ -135,7 +138,7 @@ fun MandatoryUpdateScreen(update: AppUpdate, state: UiState, onInstall: () -> Un
             if (update.notes.isNotBlank()) {
                 Text(update.notes, color = colors.onSurface, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant).padding(14.dp))
             }
-            DownloadControls(update, state, onInstall)
+            DownloadControls(update, download, onInstall)
         }
     }
 }

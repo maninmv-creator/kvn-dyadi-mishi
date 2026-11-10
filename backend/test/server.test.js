@@ -206,6 +206,32 @@ test('нельзя опубликовать версию старее текущ
   assert.strictEqual((await post(base, t, 'releases/2/publish')).status, 409);
 }));
 
+test('временный откат Android сохраняет текущий Windows и блокирует ссылку APK', () => withServer(async (base) => {
+  const t = await login(base);
+  const previous = fakeApk('previous');
+  const blocked = fakeApk('blocked');
+  await upload(base, DEPLOY, previous, 2);
+  await upload(base, DEPLOY, blocked, 3);
+  const msi = Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.from('current Windows')]);
+  assert.strictEqual((await fetch(`${base}/admin/api/releases/windows?versionCode=3`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${DEPLOY}` }, body: msi,
+  })).status, 200);
+  assert.strictEqual((await post(base, t, 'releases/3/publish', { mandatory: true, notes: 'current' })).status, 200);
+  const current = await (await fetch(`${base}/v1/update`)).json();
+  const windows = await (await fetch(`${base}/v1/update?platform=windows`)).json();
+  assert.strictEqual((await post(base, t, 'releases/3/publish', { androidVersionCode: 1 })).status, 400);
+  assert.strictEqual((await post(base, t, 'releases/3/publish', { androidVersionCode: 2, mandatory: true, notes: 'current' })).status, 200);
+  const android = await (await fetch(`${base}/v1/update`)).json();
+  assert.strictEqual(android.versionCode, 2);
+  assert.strictEqual(android.mandatory, false);
+  assert.deepStrictEqual(await (await fetch(`${base}/v1/update?platform=windows`)).json(), windows);
+  assert.deepStrictEqual(Buffer.from(await (await fetch(`${base}/download/android.apk`)).arrayBuffer()), previous);
+  assert.strictEqual((await fetch(`${base}${current.url}`)).status, 410);
+  await upload(base, DEPLOY, fakeApk('next'), 4);
+  assert.strictEqual((await post(base, t, 'releases/4/publish')).status, 200);
+  assert.strictEqual((await (await fetch(`${base}/v1/update`)).json()).versionCode, 4);
+}));
+
 test('старые сборки удаляются, опубликованная остаётся', () => withServer(async (base) => {
   const t = await login(base);
   await upload(base, DEPLOY, fakeApk('first'), 2);
