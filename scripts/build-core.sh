@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Собирает ядро (libv2ray.aar) и скачивает базы geoip и geosite.
-# Нужны: Go, Android SDK и NDK (ANDROID_HOME, ANDROID_NDK_HOME), git, curl.
+# Нужны: Go, Android SDK и NDK (ANDROID_HOME, ANDROID_NDK_HOME), git, curl, jq.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
@@ -46,7 +46,14 @@ libraries=$(unzip -Z -1 libv2ray.aar | awk '/^jni\/[^/]+\/libgojni\.so$/')
 while IFS= read -r library; do
   abi=$(echo "$library" | cut -d/ -f2)
   unzip -p libv2ray.aar "$library" > "$WORK/libgojni-$abi.so"
-  govulncheck -mode=binary -json "$WORK/libgojni-$abi.so" > "$ROOT/android/app/libs/security/govulncheck-$abi.json"
+  report="$ROOT/android/app/libs/security/govulncheck-$abi.json"
+  govulncheck -mode=binary -json "$WORK/libgojni-$abi.so" > "$report"
+  # The JSON mode exits successfully even when it reports findings.
+  if ! jq -e -s 'any(.[]; .config.scan_mode == "binary" and .config.scan_level == "symbol") and all(.[]; has("finding") | not)' "$report" >/dev/null; then
+    echo "::error::govulncheck reported findings or an invalid binary scan for $abi"
+    jq -r -s '[.[] | .finding?.osv | select(. != null)] | unique[]' "$report"
+    exit 1
+  fi
 done <<< "$libraries"
 
 cp libv2ray.aar "$ROOT/android/app/libs/libv2ray.aar"
