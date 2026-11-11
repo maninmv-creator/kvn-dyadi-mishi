@@ -105,8 +105,8 @@ jobs:
           APK=android/app/build/outputs/apk/release/KVNUncleMisha.apk
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           PERMISSIONS=$("$(dirname "$APKSIGNER")/aapt" dump permissions "$APK")
-          if grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$PERMISSIONS"; then
-            echo "::error::The VPN client must not request permission to install APKs"
+          if ! grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$PERMISSIONS"; then
+            echo "::error::The standalone Android client must declare the permission for user-confirmed updates"
             exit 1
           fi
       - name: Отправить сборку в админку

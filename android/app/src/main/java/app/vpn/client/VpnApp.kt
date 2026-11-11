@@ -42,7 +42,7 @@ class VpnApp : Application() {
         cabinet = Cabinet(http, store) { config.current.value }
         subscriptions = SubscriptionRepository(http, store)
         expiry = ExpiryNotifications(this, store) { config.current.value }
-        updates = UpdateRepository(this, http, store)
+        updates = UpdateRepository(this, http)
         posts = PostsClient(http, store, BuildConfig.CONFIG_URL)
         expiry.schedule()
         AdminPostNotifications.schedule(this)
