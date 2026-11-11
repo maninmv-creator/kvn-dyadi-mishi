@@ -2,6 +2,7 @@ package app.vpn.client.data
 
 import android.os.Build
 import app.vpn.client.BuildConfig
+import app.vpn.core.SubscriptionClient
 import app.vpn.core.ParsedSubscription
 import app.vpn.core.SubscriptionMeta
 import app.vpn.core.SubscriptionParser
@@ -24,7 +25,7 @@ class SubscriptionRepository(private val http: OkHttpClient, private val store: 
         if (!url.startsWith("https://")) throw ApiException(0, "Адрес подписки должен начинаться с https://")
         try {
             val request = Request.Builder().url(url)
-                .header("User-Agent", userAgent.ifEmpty { BuildConfig.SUBSCRIPTION_USER_AGENT })
+                .header("User-Agent", SubscriptionClient.userAgent(url, BuildConfig.VERSION_NAME, userAgent, BuildConfig.SUBSCRIPTION_USER_AGENT))
                 .header("x-hwid", hwid)
                 .header("x-device-os", "android")
                 .header("x-ver-os", Build.VERSION.RELEASE.filter { it.code in 32..126 })

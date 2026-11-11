@@ -390,6 +390,15 @@ fun main(args: Array<String>) {
     eq("После смены выхода показывается новое название", ActiveVpnHost.latest(hostTargets) { if (it == "a") 30L else 20L }, "Финляндия 1 WS")
     eq("Для отсутствующего в списке хоста адрес скрыт", ActiveVpnHost.latest(hostTargets) { if (it == "unlisted") 40L else 0L }, "Название недоступно")
 
+    eq("История подписки получает реальный номер сборки Android",
+        SubscriptionClient.userAgent("https://sub.unclemisha.ru/sub/test", "2.0.17", "v2rayNG/2.0.9", "fallback"), "KVNUncleMisha/2.0.17")
+    eq("История подписки получает реальный номер сборки Windows",
+        SubscriptionClient.userAgent("https://UNCLEMISHA.RU/sub/test", "2.1.4", "", "fallback"), "KVNUncleMisha/2.1.4")
+    eq("Сторонняя подписка сохраняет настройку User-Agent",
+        SubscriptionClient.userAgent("https://sub.unclemisha.ru.example.org/", "2.0.17", "Custom/3", "fallback"), "Custom/3")
+    eq("Для сторонней подписки без настройки действует обычный User-Agent",
+        SubscriptionClient.userAgent("https://unclemisha.ru@example.org/", "2.0.17", "", "fallback"), "fallback")
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }

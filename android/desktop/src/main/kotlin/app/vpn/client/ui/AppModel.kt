@@ -8,6 +8,7 @@ import app.vpn.client.data.RunningApp
 import app.vpn.client.data.RunningApps
 import app.vpn.client.data.WebCabinetServer
 import app.vpn.client.data.WebCabinetWindow
+import app.vpn.core.SubscriptionClient
 import app.vpn.core.AppUpdate
 import app.vpn.core.PingConfig
 import java.io.File
@@ -456,7 +457,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         val loaded = withContext(Dispatchers.IO) {
             try {
                 val request = Request.Builder().url(url)
-                    .header("User-Agent", _config.value.subscriptionUserAgent.ifEmpty { BuildInfo.SUBSCRIPTION_USER_AGENT })
+                    .header("User-Agent", SubscriptionClient.userAgent(url, BuildInfo.VERSION_NAME, _config.value.subscriptionUserAgent, BuildInfo.SUBSCRIPTION_USER_AGENT))
                     .header("x-hwid", hwid)
                     .header("x-device-os", "windows")
                     .header("x-ver-os", System.getProperty("os.version").orEmpty().filter { it.code in 32..126 })
