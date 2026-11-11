@@ -105,8 +105,8 @@ jobs:
           APK=android/app/build/outputs/apk/release/KVNUncleMisha.apk
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           PERMISSIONS=$("$(dirname "$APKSIGNER")/aapt" dump permissions "$APK")
-          if ! grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$PERMISSIONS"; then
-            echo "::error::The standalone Android client must declare the permission for user-confirmed updates"
+          if grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$PERMISSIONS"; then
+            echo "::error::The VPN client must not request permission to install APKs"
             exit 1
           fi
       - name: Отправить сборку в админку
@@ -119,7 +119,7 @@ jobs:
           if [ -z "$EDITOR_URL" ] || [ -z "$DEPLOY_TOKEN" ]; then echo "Адрес админки или токен не заданы, пропускаем"; exit 0; fi
           if [ -z "$KEYSTORE_PATH" ]; then echo "::error::Нужен ключ подписи: без него клиенты не смогут обновляться"; exit 1; fi
           CORE=$(cat android/app/libs/core-version.txt)
-          curl --fail-with-body --retry 2 --retry-all-errors --connect-timeout 20 --max-time 150 --http1.1 -T android/app/build/outputs/apk/release/KVNUncleMisha.apk \
+          curl --fail-with-body --retry 2 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 90 --max-time 1800 --http1.1 -T android/app/build/outputs/apk/release/KVNUncleMisha.apk \
             -H "Authorization: Bearer $DEPLOY_TOKEN" \
             "$EDITOR_URL/admin/api/releases?versionCode=$((GITHUB_RUN_NUMBER + 1))&versionName=$RELEASE_VERSION_NAME&coreVersion=$CORE"
           echo "uploaded=true" >> "$GITHUB_OUTPUT"
