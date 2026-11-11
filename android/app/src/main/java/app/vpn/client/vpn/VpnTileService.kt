@@ -63,11 +63,9 @@ class VpnTileService : TileService() {
         toggling = true
         scope.launch {
             try {
-                val node = withContext(Dispatchers.IO) {
-                    val nodes = app.subscriptions.cached()?.parsed?.nodes.orEmpty()
-                    nodes.firstOrNull { it.id == app.store.get("selected_node") } ?: nodes.firstOrNull()
-                }
-                if (node == null) openSetup() else Tunnel.start(app, node, app.config.current.value)
+                val nodes = withContext(Dispatchers.IO) { app.subscriptions.cached()?.parsed?.nodes.orEmpty() }
+                val node = nodes.firstOrNull { it.id == app.store.get("selected_node") } ?: nodes.firstOrNull()
+                if (node == null) openSetup() else Tunnel.start(app, node, app.config.current.value, nodes)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

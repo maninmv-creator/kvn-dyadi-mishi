@@ -369,18 +369,26 @@ fun main(args: Array<String>) {
         eq("Некорректный ID Remna: $invalid", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to invalid))?.remnawaveUuid, null)
     }
 
+    val namedNodes = SubscriptionParser.parse("""[
+      {"remarks":"Финляндия 1 VV","outbounds":[{"tag":"proxy","protocol":"vless","settings":{"vnext":[{"address":"a.example","port":443}]}}]},
+      {"remarks":"Финляндия 1 WS","outbounds":[{"tag":"proxy","protocol":"vless","settings":{"vnext":[{"address":"a.example","port":443}]},"streamSettings":{"network":"ws"}}]},
+      {"remarks":"Швеция 2","outbounds":[{"tag":"proxy","protocol":"trojan","settings":{"servers":[{"address":"b.example","port":443}]}}]}
+    ]""").nodes
     val balancedConfig = Json.parse("""{
       "routing":{"rules":[{"balancerTag":"group"}],"balancers":[{"tag":"group"}]},
-      "outbounds":[{"tag":"a","protocol":"vless","settings":{"vnext":[{"address":"a.example"}]}},
-                   {"tag":"b","protocol":"trojan","settings":{"servers":[{"address":"b.example"}]}},
+      "outbounds":[{"tag":"a","protocol":"vless","settings":{"vnext":[{"address":"a.example","port":443}]},"streamSettings":{"network":"ws"}},
+                   {"tag":"b","protocol":"trojan","settings":{"servers":[{"address":"b.example","port":443}]}},
+                   {"tag":"unlisted","protocol":"vless","settings":{"vnext":[{"address":"unlisted.example","port":443}]}},
                    {"tag":"direct","protocol":"freedom","settings":{"address":"ignored.example"}}]
     }""").asObj()
-    val hostTargets = ActiveVpnHost.targets(balancedConfig)
-    eq("Отслеживаются выходы VPN", hostTargets, mapOf("a" to "a.example", "b" to "b.example"))
-    eq("Ручной сервер не требует статистики балансировщика", ActiveVpnHost.targets(balancedConfig - "routing"), emptyMap<String, String>())
+    val hostTargets = ActiveVpnHost.targets(balancedConfig, namedNodes)
+    eq("Названия соответствуют списку подписки, включая разные транспорты одного хоста", hostTargets,
+        mapOf("a" to "Финляндия 1 WS", "b" to "Швеция 2", "unlisted" to "Название недоступно"))
+    eq("Без балансировщика счётчики выбора не нужны", ActiveVpnHost.targets(balancedConfig - "routing", namedNodes), emptyMap<String, String>())
     eq("До первого соединения фактического хоста нет", ActiveVpnHost.latest(hostTargets) { 0L }, null)
-    eq("Автовыбор показывает последний использованный выход", ActiveVpnHost.latest(hostTargets) { if (it == "b") 20L else 10L }, "b.example")
-    eq("После смены выхода показывается новый хост", ActiveVpnHost.latest(hostTargets) { if (it == "a") 30L else 20L }, "a.example")
+    eq("Автовыбор показывает последний использованный выход", ActiveVpnHost.latest(hostTargets) { if (it == "b") 20L else 10L }, "Швеция 2")
+    eq("После смены выхода показывается новое название", ActiveVpnHost.latest(hostTargets) { if (it == "a") 30L else 20L }, "Финляндия 1 WS")
+    eq("Для отсутствующего в списке хоста адрес скрыт", ActiveVpnHost.latest(hostTargets) { if (it == "unlisted") 40L else 0L }, "Название недоступно")
 
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)

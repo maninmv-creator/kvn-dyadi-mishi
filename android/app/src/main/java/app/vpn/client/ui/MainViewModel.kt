@@ -553,7 +553,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         try {
-            Tunnel.start(app, node, config.value)
+            Tunnel.start(app, node, config.value, _state.value.nodes)
         } catch (e: Exception) {
             show("Не удалось применить настройки подключения.")
         }

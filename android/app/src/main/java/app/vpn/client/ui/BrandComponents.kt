@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -379,20 +380,26 @@ fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: ()
 fun RemnaClientId(state: UiState, host: String) {
     val id = state.profile?.remnawaveUuid
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    Row(
-        modifier = Modifier.widthIn(max = 700.dp).fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        androidx.compose.material3.TextButton(
-            onClick = { id?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) } },
-            enabled = id != null,
-            modifier = Modifier.weight(1f),
-        ) {
-            Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
-                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    BoxWithConstraints(Modifier.widthIn(max = 700.dp).fillMaxWidth()) {
+        val hostWidth = maxWidth * 0.75f
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.TextButton(
+                onClick = { id?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) } },
+                enabled = id != null,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                host,
+                modifier = Modifier.widthIn(max = hostWidth).padding(start = 4.dp, end = 4.dp),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            )
         }
-        Text(host, modifier = Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
     }
 }
-

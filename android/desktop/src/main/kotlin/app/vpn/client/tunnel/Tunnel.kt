@@ -112,17 +112,17 @@ class Tunnel(private val store: SecureStore) {
         Runtime.getRuntime().addShutdownHook(Thread { shutdownNow() })
     }
 
-    fun start(node: ServerNode, config: RemoteConfig, mode: TunnelMode, bypass: Collection<String> = emptyList()) {
+    fun start(node: ServerNode, config: RemoteConfig, mode: TunnelMode, bypass: Collection<String>, nodes: List<ServerNode>) {
         bypassProcesses = bypass.toList()
         _state.value = TunnelState.Connecting
         scope.launch {
             lock.withLock {
                 stopLocked()
                 try {
-                    if (mode == TunnelMode.PROXY) startProxy(node, config) else startTun(node, config)
+                    if (mode == TunnelMode.PROXY) startProxy(node, config, nodes) else startTun(node, config, nodes)
                     _state.value = TunnelState.Connected(node.name, when {
                         hostTargets.isNotEmpty() -> null
-                        ActiveVpnHost.isAutomatic(node.name) -> node.address
+                        ActiveVpnHost.isAutomatic(node.name) -> ActiveVpnHost.nameFor(node.outbound, nodes) ?: "Название недоступно"
                         else -> node.name
                     })
                 } catch (e: Exception) {
@@ -143,9 +143,9 @@ class Tunnel(private val store: SecureStore) {
     }
 
     /** Файл настроек ядра всегда включает счётчики трафика на свободном локальном порту. */
-    private fun writeConfig(config: Map<String, Any?>, node: ServerNode) {
+    private fun writeConfig(config: Map<String, Any?>, node: ServerNode, nodes: List<ServerNode>) {
         val port = freePort()
-        hostTargets = if (ActiveVpnHost.isAutomatic(node.name)) ActiveVpnHost.targets(config) else emptyMap()
+        hostTargets = if (ActiveVpnHost.isAutomatic(node.name)) ActiveVpnHost.targets(config, nodes) else emptyMap()
         metricsPort = port
         configFile.writeText(Json.write(DesktopXrayConfig.withMetrics(DesktopXrayConfig.withBypass(config, bypassProcesses), port)))
     }
@@ -175,9 +175,9 @@ class Tunnel(private val store: SecureStore) {
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
-    private suspend fun startProxy(node: ServerNode, config: RemoteConfig) {
+    private suspend fun startProxy(node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
         val http = freePort()
-        writeConfig(DesktopXrayConfig.forProxy(config.raw, node.outbound, http, freePort(), node.profile), node)
+        writeConfig(DesktopXrayConfig.forProxy(config.raw, node.outbound, http, freePort(), node.profile), node, nodes)
         val log = File(store.dir, "xray.log")
         val started = ProcessBuilder(xray.path, "run", "-c", configFile.path)
             .apply { environment()["XRAY_LOCATION_ASSET"] = resources.path }
@@ -192,8 +192,8 @@ class Tunnel(private val store: SecureStore) {
         }
     }
 
-    private suspend fun startTun(node: ServerNode, config: RemoteConfig) {
-        writeConfig(DesktopXrayConfig.forTun(config.raw, node.outbound, node.profile), node)
+    private suspend fun startTun(node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
+        writeConfig(DesktopXrayConfig.forTun(config.raw, node.outbound, node.profile), node, nodes)
         statusFile.delete()
         stopFile.delete()
         val quote = { s: String -> "'" + s.replace("'", "''") + "'" }

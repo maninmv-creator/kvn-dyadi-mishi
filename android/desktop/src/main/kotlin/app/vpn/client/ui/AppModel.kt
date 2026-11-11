@@ -684,7 +684,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             show(if (_state.value.subscription == null) "Сначала оформите подписку." else "Серверы ещё не загружены.")
             return
         }
-        tunnelController.start(node, _config.value, _state.value.mode, _state.value.bypassApps)
+        tunnelController.start(node, _config.value, _state.value.mode, _state.value.bypassApps, _state.value.nodes)
     }
 
     fun disconnect() { startupJob?.cancel(); tunnelController.stop() }

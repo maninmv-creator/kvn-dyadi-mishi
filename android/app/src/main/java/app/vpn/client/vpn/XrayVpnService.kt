@@ -58,14 +58,18 @@ object Tunnel {
     internal fun set(value: TunnelState) { _state.value = value }
 
     /** Перед вызовом должно быть получено разрешение через VpnService.prepare. */
-    fun start(context: Context, node: ServerNode, config: RemoteConfig) {
+    fun start(context: Context, node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
         val app = context.applicationContext as VpnApp
         val userBypass = app.store.get(XrayVpnService.KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>() }.getOrNull() }.orEmpty()
         val apps = AppRouting.resolve(config.appsMode, config.appsPackages, userBypass)
+        val effective = XrayHardening.apply(XrayConfigBuilder.build(config.raw, node.outbound, node.profile))
+        val automatic = ActiveVpnHost.isAutomatic(node.name)
+        val targets = if (automatic) ActiveVpnHost.targets(effective, nodes) else emptyMap()
         val session = linkedMapOf<String, Any?>(
             "name" to node.name,
-            "address" to node.address,
-            "xray" to XrayHardening.apply(XrayConfigBuilder.build(config.raw, node.outbound, node.profile)),
+            "hostTargets" to targets,
+            "hostName" to if (automatic) ActiveVpnHost.nameFor(node.outbound, nodes) ?: "Название недоступно" else node.name,
+            "xray" to effective,
             "mtu" to config.tunMtu.toLong(),
             "dns" to config.dnsServers,
             "appsMode" to apps.first,
@@ -132,14 +136,14 @@ class XrayVpnService : VpnService() {
             tun = descriptor
             val core = controller ?: Libv2ray.newCoreController(callback).also { controller = it }
             val config = session["xray"].asObj()
-            val automatic = ActiveVpnHost.isAutomatic(name)
-            val targets = if (automatic) ActiveVpnHost.targets(config) else emptyMap()
+            val targets = session["hostTargets"].asObj().mapNotNull { (tag, label) ->
+                (label as? String)?.let { tag to it }
+            }.toMap()
             val monitoredConfig = if (targets.isEmpty()) config else config + ("stats" to emptyMap<String, Any?>())
             core.startLoop(Json.write(monitoredConfig), descriptor.fd)
             Tunnel.set(TunnelState.Connected(name, when {
                 targets.isNotEmpty() -> null
-                automatic -> session.str("address").takeIf { it.isNotBlank() }
-                else -> name
+                else -> session.str("hostName", name)
             }))
             if (targets.isNotEmpty()) {
                 hostMonitor = scope.launch {
