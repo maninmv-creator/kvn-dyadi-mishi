@@ -376,13 +376,23 @@ fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: ()
 
 /** Canonical Remnawave UUID; never fall back to the cabinet account ID. */
 @Composable
-fun RemnaClientId(state: UiState) {
+fun RemnaClientId(state: UiState, host: String) {
     val id = state.profile?.remnawaveUuid
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    androidx.compose.material3.TextButton(onClick = { id?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) } }, enabled = id != null) {
-        Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
-            fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.widthIn(max = 700.dp))
+    Row(
+        modifier = Modifier.widthIn(max = 700.dp).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.TextButton(
+            onClick = { id?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) } },
+            enabled = id != null,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        }
+        Text(host, modifier = Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
     }
 }
+

@@ -369,6 +369,19 @@ fun main(args: Array<String>) {
         eq("Некорректный ID Remna: $invalid", StealthnetMapper.profile(mapOf("id" to "cabinet-account", "remnawaveUuid" to invalid))?.remnawaveUuid, null)
     }
 
+    val balancedConfig = Json.parse("""{
+      "routing":{"rules":[{"balancerTag":"group"}],"balancers":[{"tag":"group"}]},
+      "outbounds":[{"tag":"a","protocol":"vless","settings":{"vnext":[{"address":"a.example"}]}},
+                   {"tag":"b","protocol":"trojan","settings":{"servers":[{"address":"b.example"}]}},
+                   {"tag":"direct","protocol":"freedom","settings":{"address":"ignored.example"}}]
+    }""").asObj()
+    val hostTargets = ActiveVpnHost.targets(balancedConfig)
+    eq("Отслеживаются выходы VPN", hostTargets, mapOf("a" to "a.example", "b" to "b.example"))
+    eq("Ручной сервер не требует статистики балансировщика", ActiveVpnHost.targets(balancedConfig - "routing"), emptyMap<String, String>())
+    eq("До первого соединения фактического хоста нет", ActiveVpnHost.latest(hostTargets) { 0L }, null)
+    eq("Автовыбор показывает последний использованный выход", ActiveVpnHost.latest(hostTargets) { if (it == "b") 20L else 10L }, "b.example")
+    eq("После смены выхода показывается новый хост", ActiveVpnHost.latest(hostTargets) { if (it == "a") 30L else 20L }, "a.example")
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }

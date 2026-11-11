@@ -29,6 +29,14 @@ go mod tidy
   echo "Security patch unexpectedly changed Xray core" >&2; exit 1;
 }
 
+XRAY_SOURCE=$(go list -m -f '{{.Dir}}' github.com/xtls/xray-core)
+cp -R "$XRAY_SOURCE" "$WORK/xray"
+chmod -R u+w "$WORK/xray"
+python3 "$ROOT/scripts/patch-active-host.py" "$WORK/xray"
+gofmt -w "$WORK/xray/app/dispatcher/default.go"
+go mod edit -replace="github.com/xtls/xray-core=$WORK/xray"
+cp "$ROOT/scripts/active_host.go" ./active_host.go
+
 export PATH="$PATH:$(go env GOPATH)/bin"
 go install golang.org/x/mobile/cmd/gomobile@latest
 go install golang.org/x/mobile/cmd/gobind@latest

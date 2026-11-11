@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vpn.client.vpn.TunnelState
+import app.vpn.core.ActiveVpnHost
 import app.vpn.core.RemoteConfig
 import coil.compose.AsyncImage
 import app.vpn.core.ExpiryPlanner
@@ -142,7 +143,12 @@ fun HomeScreen(
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = textColor)
                 SubscriptionStatus(state, mutedColor)
-                RemnaClientId(state)
+                RemnaClientId(state, when (tunnel) {
+                    is TunnelState.Connected -> "Хост — " + (tunnel.activeHost ?: "ожидаем трафик")
+                    TunnelState.Connecting -> "подключаемся…"
+                    else -> state.selectedNode?.name?.takeUnless(ActiveVpnHost::isAutomatic)?.let { "Выбран — $it" }
+                        ?: "VPN выключен"
+                })
                 CompactTrafficAndPing(state, mutedColor)
             }
             if (state.fromCache) Text("Нет связи с сервером подписки, показаны сохранённые серверы", fontSize = 12.sp, color = mutedColor)

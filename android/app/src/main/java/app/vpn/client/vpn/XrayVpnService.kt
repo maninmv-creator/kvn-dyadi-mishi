@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import app.vpn.client.MainActivity
 import app.vpn.client.R
 import app.vpn.client.VpnApp
+import app.vpn.core.ActiveVpnHost
 import app.vpn.core.Json
 import app.vpn.core.AppRouting
 import app.vpn.core.XrayConfigBuilder
@@ -30,6 +31,9 @@ import app.vpn.core.strings
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +48,7 @@ import libv2ray.Libv2ray
 sealed interface TunnelState {
     data object Disconnected : TunnelState
     data object Connecting : TunnelState
-    data class Connected(val serverName: String) : TunnelState
+    data class Connected(val serverName: String, val activeHost: String? = serverName) : TunnelState
     data class Failed(val message: String) : TunnelState
 }
 
@@ -60,6 +64,7 @@ object Tunnel {
         val apps = AppRouting.resolve(config.appsMode, config.appsPackages, userBypass)
         val session = linkedMapOf<String, Any?>(
             "name" to node.name,
+            "address" to node.address,
             "xray" to XrayHardening.apply(XrayConfigBuilder.build(config.raw, node.outbound, node.profile)),
             "mtu" to config.tunMtu.toLong(),
             "dns" to config.dnsServers,
@@ -80,6 +85,7 @@ class XrayVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycle = Mutex()
     private var tun: ParcelFileDescriptor? = null
+    private var hostMonitor: Job? = null
     private var controller: CoreController? = null
 
     private val callback = object : CoreCallbackHandler {
@@ -125,8 +131,30 @@ class XrayVpnService : VpnService() {
             val descriptor = buildInterface(session) ?: throw IllegalStateException("Нет разрешения на VPN. Откройте приложение и подключитесь снова.")
             tun = descriptor
             val core = controller ?: Libv2ray.newCoreController(callback).also { controller = it }
-            core.startLoop(Json.write(session["xray"]), descriptor.fd)
-            Tunnel.set(TunnelState.Connected(name))
+            val config = session["xray"].asObj()
+            val automatic = ActiveVpnHost.isAutomatic(name)
+            val targets = if (automatic) ActiveVpnHost.targets(config) else emptyMap()
+            val monitoredConfig = if (targets.isEmpty()) config else config + ("stats" to emptyMap<String, Any?>())
+            core.startLoop(Json.write(monitoredConfig), descriptor.fd)
+            Tunnel.set(TunnelState.Connected(name, when {
+                targets.isNotEmpty() -> null
+                automatic -> session.str("address").takeIf { it.isNotBlank() }
+                else -> name
+            }))
+            if (targets.isNotEmpty()) {
+                hostMonitor = scope.launch {
+                    while (isActive) {
+                        lifecycle.withLock {
+                            val current = Tunnel.state.value as? TunnelState.Connected
+                            if (current != null) {
+                                val host = ActiveVpnHost.latest(targets, core::lastRouteAt)
+                                if (host != current.activeHost) Tunnel.set(current.copy(activeHost = host))
+                            }
+                        }
+                        delay(2_000)
+                    }
+                }
+            }
         } catch (e: Exception) {
             teardown()
             finish(TunnelState.Failed(e.message ?: "Не удалось подключиться."))
@@ -134,6 +162,8 @@ class XrayVpnService : VpnService() {
     }
 
     private fun teardown() {
+        hostMonitor?.cancel()
+        hostMonitor = null
         runCatching { controller?.stopLoop() }
         runCatching { tun?.close() }
         tun = null

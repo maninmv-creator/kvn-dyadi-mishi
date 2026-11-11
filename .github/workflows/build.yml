@@ -139,13 +139,27 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
       - name: Скачать ядро Xray и базы
         shell: pwsh
         run: |
           $target = "android/desktop/resources/windows"
-          Invoke-WebRequest "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip" -OutFile "$env:RUNNER_TEMP/xray.zip"
+          $release = Invoke-RestMethod 'https://api.github.com/repos/XTLS/Xray-core/releases/latest'
+          $asset = $release.assets | Where-Object name -eq 'Xray-windows-64.zip'
+          Invoke-WebRequest $asset.browser_download_url -OutFile "$env:RUNNER_TEMP/xray.zip"
           Expand-Archive "$env:RUNNER_TEMP/xray.zip" -DestinationPath "$env:RUNNER_TEMP/xray"
-          Copy-Item "$env:RUNNER_TEMP/xray/xray.exe" $target
+          $core = Join-Path $env:RUNNER_TEMP "xray-source"
+          git init $core
+          git -C $core fetch --depth=1 https://github.com/XTLS/Xray-core.git $release.tag_name
+          git -C $core checkout --detach FETCH_HEAD
+          python scripts/patch-active-host.py $core
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location $core
+          try {
+            go build -trimpath -ldflags "-s -w" -o "$env:GITHUB_WORKSPACE/$target/xray.exe" ./main
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
           Copy-Item "$env:RUNNER_TEMP/xray/wintun.dll" $target
           foreach ($name in "geoip.dat", "geosite.dat") {
             Invoke-WebRequest "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$name" -OutFile "$target/$name"

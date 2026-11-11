@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vpn.client.tunnel.TunnelMode
 import app.vpn.client.tunnel.TunnelState
+import app.vpn.core.ActiveVpnHost
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.RemoteConfig
 import app.vpn.core.ServerNode
@@ -152,7 +153,12 @@ fun HomeScreen(
                             fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor,
                         )
                     }
-                    RemnaClientId(state)
+                    RemnaClientId(state, when (tunnel) {
+                    is TunnelState.Connected -> "Хост — " + (tunnel.activeHost ?: "ожидаем трафик")
+                    TunnelState.Connecting -> "подключаемся…"
+                    else -> state.selectedNode?.name?.takeUnless(ActiveVpnHost::isAutomatic)?.let { "Выбран — $it" }
+                        ?: "VPN выключен"
+                })
                 }
         Row(Modifier.fillMaxSize().padding(top = 112.dp), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
             Column(
