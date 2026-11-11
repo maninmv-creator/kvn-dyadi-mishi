@@ -789,7 +789,9 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun activateTrial() = action {
-        _state.value.trial?.let { cabinet.activateTrial(it) }
+        val trial = _state.value.trial?.takeIf { it.available } ?: return@action
+        cabinet.activateTrial(trial)
+        _state.update { it.copy(trial = null) }
         show("Пробный период подключён.")
         refresh()
     }

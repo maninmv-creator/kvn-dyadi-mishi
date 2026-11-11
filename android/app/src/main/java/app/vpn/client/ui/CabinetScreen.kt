@@ -117,8 +117,10 @@ fun CabinetScreen(
                     )
                 }
             }
-            state.trial?.takeIf { it.available && !it.requiresPayment }?.let { trial ->
-                Button(onClick = onTrial, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Попробовать бесплатно: ${trial.days} дн.") }
+            state.trial?.takeIf { it.available && !it.requiresPayment && (!it.appSignupOffer || !state.hadPlan) }?.let { trial ->
+                Button(onClick = onTrial, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (trial.appSignupOffer) trial.appSignupLabel else "Попробовать бесплатно: ${trial.days} дн.")
+                }
             }
         }
 

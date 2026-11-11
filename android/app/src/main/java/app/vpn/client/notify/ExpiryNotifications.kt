@@ -128,7 +128,7 @@ class ExpiryWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val notification = NotificationCompat.Builder(app, if (update.mandatory) CHANNEL_REQUIRED else CHANNEL_UPDATES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Доступно обновление ${update.versionName}")
-            .setContentText("Откройте приложение, чтобы скачать обновление с официального сайта.")
+            .setContentText("Откройте приложение, чтобы скачать обновление.")
             .setPriority(if (update.mandatory) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(open)
             .setAutoCancel(true)

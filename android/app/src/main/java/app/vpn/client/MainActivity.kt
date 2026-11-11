@@ -155,12 +155,16 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun openUpdateDownload() {
-        val update = vm.state.value.update ?: return
-        val url = (application as VpnApp).updates.downloadUrl(update) ?: return
+        val state = vm.state.value
+        if (state.update == null) return
+        if (!state.updateDownload.ready) {
+            vm.downloadUpdate()
+            return
+        }
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+            startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "На устройстве не найден браузер", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Откройте APK в папке «Загрузки».", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -427,6 +431,7 @@ open class MainActivity : ComponentActivity() {
                                         versionName = BuildConfig.VERSION_NAME,
                                         onCheck = vm::checkUpdate,
                                         onInstall = ::openUpdateDownload,
+                                        download = state.updateDownload.copy(readyLabel = "Открыть загрузки"),
                                     )
                                     tab == 2 -> NewsScreen(
                                         state,
@@ -469,7 +474,7 @@ open class MainActivity : ComponentActivity() {
                     }
                 }
                 state.update?.takeIf { it.mandatory }?.let { update ->
-                    MandatoryUpdateScreen(update, onInstall = ::openUpdateDownload)
+                    MandatoryUpdateScreen(update, state.updateDownload.copy(readyLabel = "Открыть загрузки"), ::openUpdateDownload)
                 }
             val canShowAccountReminder = !splash && loggedIn && !showBypassIntro && state.update?.mandatory != true
             val missingLogin = state.profile?.takeIf { it.needsLoginDetails }
@@ -485,12 +490,12 @@ open class MainActivity : ComponentActivity() {
                 onLink = { telegramReminderDismissed = true; vm.linkTelegram() },
                 onLater = { telegramReminderDismissed = true },
             )
-                val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate }
+                val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateDownload.ready }
                 if (!splash && !showBypassIntro && !showLoginDetails && !showTelegramReminder && readyUpdate != null) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
-                    title = { Text("Доступно обновление ${readyUpdate.versionName}") },
-                    text = { Text("Скачайте новую версию с официального сайта и откройте загруженный APK.") },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; openUpdateDownload() }) { Text("Скачать в браузере") } },
+                    title = { Text("Обновление ${readyUpdate.versionName} скачано") },
+                    text = { Text("Откройте APK в системных загрузках, чтобы установить обновление.") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode; openUpdateDownload() }) { Text("Открыть загрузки") } },
                     dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedUpdate = readyUpdate.versionCode }) { Text("Позже") } },
                 )
             if (!splash && state.configReady && state.update?.mandatory != true && showBypassIntro) app.vpn.client.ui.BypassIntroDialog(

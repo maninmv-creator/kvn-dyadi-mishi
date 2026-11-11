@@ -40,7 +40,7 @@ import java.time.format.DateTimeFormatter
 
 private fun sizeLabel(bytes: Long) = if (bytes > 0) " · ${bytes / 1_048_576} МБ" else ""
 
-data class UpdateDownloadState(val progress: Int?, val ready: Boolean, val error: String?)
+data class UpdateDownloadState(val progress: Int?, val ready: Boolean, val error: String?, val readyLabel: String = "Установить")
 
 @Composable
 private fun DownloadControls(update: AppUpdate, download: UpdateDownloadState?, onInstall: () -> Unit) {
@@ -55,7 +55,7 @@ private fun DownloadControls(update: AppUpdate, download: UpdateDownloadState?, 
             when {
                 download == null -> "Скачать в браузере${sizeLabel(update.size)}"
                 progress != null -> "Загружаем…"
-                download.ready -> "Установить"
+                download.ready -> download.readyLabel
                 else -> "Обновить до ${update.versionName}${sizeLabel(update.size)}"
             },
             fontWeight = FontWeight.Bold,
@@ -70,7 +70,7 @@ fun UpdatesScreen(
     versionName: String,
     onCheck: () -> Unit,
     onInstall: () -> Unit,
-    installHint: String = "Откройте загруженный в браузере APK. Установку подтверждает Android.",
+    installHint: String = "Откройте скачанный APK в системных загрузках. Установку подтверждает Android.",
     download: UpdateDownloadState? = null,
 ) {
     LaunchedEffect(Unit) { onCheck() }

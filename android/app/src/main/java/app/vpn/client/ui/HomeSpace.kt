@@ -580,8 +580,8 @@ val UiState.hadPlan: Boolean
 fun PlanOffers(state: UiState, onBuy: () -> Unit, onTrial: () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GradientButton(if (state.hadPlan) "Продлить подписку" else "Купить подписку", onBuy)
-        state.trial?.takeIf { it.available && !it.requiresPayment }?.let { trial ->
-            GiftButton(trialLabel(trial.days), enabled = !state.busy, onClick = onTrial)
+        state.trial?.takeIf { it.available && !it.requiresPayment && (!it.appSignupOffer || !state.hadPlan) }?.let { trial ->
+            GiftButton(if (trial.appSignupOffer) trial.appSignupLabel else trialLabel(trial.days), enabled = !state.busy, onClick = onTrial)
         }
     }
 }

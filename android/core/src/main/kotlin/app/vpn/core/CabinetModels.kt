@@ -28,7 +28,10 @@ data class TariffPeriod(val days: Int, val label: String, val priceLabel: String
 data class Tariff(val id: String, val name: String, val description: String?, val trafficLabel: String, val deviceLimit: Int, val periods: List<TariffPeriod>)
 data class PurchaseOptions(val supported: Boolean, val tariffs: List<Tariff>)
 data class PaymentMethod(val id: String, val name: String, val minKopeks: Long = 0, val maxKopeks: Long = 0)
-data class TrialInfo(val available: Boolean, val days: Int, val requiresPayment: Boolean, val id: String? = null)
+data class TrialInfo(val available: Boolean, val days: Int, val requiresPayment: Boolean, val id: String? = null, val trafficLimitGb: Int? = null) {
+    val appSignupOffer: Boolean get() = trafficLimitGb != null
+    val appSignupLabel: String get() = "Пробная подписка · $days дней · $trafficLimitGb ГБ"
+}
 data class Balance(val label: String, val currencySymbol: String)
 
 data class AccountProfile(

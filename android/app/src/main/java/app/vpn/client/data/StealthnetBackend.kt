@@ -17,6 +17,7 @@ import app.vpn.core.TariffPeriod
 import app.vpn.core.TrialInfo
 import app.vpn.core.asObj
 import app.vpn.core.bool
+import app.vpn.core.int
 import app.vpn.core.str
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -51,7 +52,7 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
             "preferredLang" to config.str("defaultLanguage", "ru"),
             "preferredCurrency" to config.str("defaultCurrency", "rub"),
         )
-        val r = api.send("POST", "/client/auth/register", body)
+        val r = api.send("POST", "/client/auth/register-app", body)
         if (r.status !in 200..299) throw ApiException(r.status, api.errorMessage(r))
         val o = r.body.asObj()
         if (o.bool("requiresVerification")) return false
@@ -175,8 +176,18 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
     override suspend fun activatePromo(code: String): String =
         call("POST", "/client/promo-code/activate", mapOf("code" to code)).body.asObj().str("message", "Промокод применён")
 
-    override suspend fun trialInfo(): TrialInfo =
-        StealthnetMapper.trial(call("GET", "/client/trials/available").body, publicConfig(), me())
+    override suspend fun trialInfo(): TrialInfo {
+        val offer = call("GET", "/client/app-trial").body.asObj()
+        if (offer.bool("appRegistration")) {
+            if (!offer.bool("available")) return TrialInfo(false, 0, false)
+            val id = offer.str("id")
+            val days = offer.int("durationDays")
+            val traffic = offer.int("trafficLimitGb")
+            return if (id.isNotBlank() && days > 0 && traffic > 0) TrialInfo(true, days, false, id, traffic)
+                else TrialInfo(false, 0, false)
+        }
+        return StealthnetMapper.trial(call("GET", "/client/trials/available").body, publicConfig(), me())
+    }
 
     override suspend fun activateTrial(trial: TrialInfo) {
         if (trial.id != null) {

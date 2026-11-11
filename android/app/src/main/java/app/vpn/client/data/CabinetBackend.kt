@@ -124,7 +124,7 @@ class ApiTransport(private val http: OkHttpClient, private val baseUrl: () -> St
         val url = runCatching { link.trim().toHttpUrl() }.getOrNull() ?: return null
         if (!url.isHttps || url.host != origin.host || url.port != origin.port ||
             url.encodedPath != "/cabinet/verify-email" || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
-        return url.queryParameter("token")?.takeIf { Regex("[0-9a-fA-F]{64}").matches(it) }
+        return url.queryParameter("token")?.takeIf { Regex("(?:app_)?[0-9a-fA-F]{64}").matches(it) }
     }
     suspend fun send(
         method: String,

@@ -95,6 +95,7 @@ data class UiState(
     val updateCheckFailed: String? = null,
     val updateCheckedAt: Long? = null,
     val openUpdatesTab: Boolean = false,
+    val updateDownload: UpdateDownloadState = UpdateDownloadState(null, false, null),
     val coreVersion: String? = null,
     val legal: LegalDocs? = null,
     val devices: List<DeviceInfo> = emptyList(),
@@ -201,7 +202,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(updateChecking = true, updateCheckFailed = null) }
             try {
                 val found = app.updates.fetch()
-                _state.update { it.copy(update = found, updateCheckedAt = System.currentTimeMillis()) }
+                _state.update {
+                    it.copy(
+                        update = found,
+                        updateCheckedAt = System.currentTimeMillis(),
+                        updateDownload = if (found?.sha256 == it.update?.sha256) it.updateDownload
+                            else UpdateDownloadState(null, false, null),
+                    )
+                }
+                if (found != null && _state.value.updateDownload.error == null) downloadUpdate()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -214,6 +223,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestUpdates() = _state.update { it.copy(openUpdatesTab = true) }
     fun consumeOpenUpdates() = _state.update { it.copy(openUpdatesTab = false) }
+
+    fun downloadUpdate() {
+        val state = _state.value
+        val update = state.update ?: return
+        if (state.updateDownload.ready || state.updateDownload.progress != null) return
+        _state.update { it.copy(updateDownload = UpdateDownloadState(0, false, null)) }
+        viewModelScope.launch {
+            fun publish(download: UpdateDownloadState) = _state.update {
+                if (it.update?.sha256 == update.sha256) it.copy(updateDownload = download) else it
+            }
+            try {
+                app.updates.download(update) { progress -> publish(UpdateDownloadState(progress, false, null)) }
+                publish(UpdateDownloadState(null, true, null))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publish(UpdateDownloadState(null, false, errorText(failure)))
+            }
+        }
+    }
 
     fun onResume() {
         if (loggedIn.value) refreshCabinet()
@@ -694,7 +723,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun activateTrial() = action {
-        _state.value.trial?.let { app.cabinet.activateTrial(it) }
+        val trial = _state.value.trial?.takeIf { it.available } ?: return@action
+        app.cabinet.activateTrial(trial)
+        _state.update { it.copy(trial = null) }
         show("Пробный период подключён.")
         refresh()
     }
