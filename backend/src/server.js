@@ -346,13 +346,51 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
     });
   }
 
+  function serveInstaller(req, res, file, extension, hash, cache, attachment = false) {
+    const size = fs.statSync(file).size;
+    const etag = `"${hash}"`;
+    const headers = {
+      'Content-Type': extension === 'msi' ? 'application/x-msi' : APK_TYPE,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': cache,
+      'Accept-Ranges': 'bytes',
+      ETag: etag,
+    };
+    if (attachment) headers['Content-Disposition'] = `attachment; filename="KVNUncleMisha.${extension}"`;
+    if (req.headers['if-match'] && req.headers['if-match'] !== '*' &&
+        !req.headers['if-match'].split(',').some((tag) => tag.trim() === etag)) {
+      res.writeHead(412, headers);
+      return res.end();
+    }
+    const range = req.method === 'GET' && (!req.headers['if-range'] || req.headers['if-range'] === etag)
+      ? req.headers.range : undefined;
+    let start = 0;
+    let end = size - 1;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (match && (match[1] || match[2])) {
+        start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+        if (match[1] && match[2]) end = Math.min(end, Number(match[2]));
+      }
+      if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || start > end) {
+        res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}`, 'Content-Length': 0 });
+        return res.end();
+      }
+      headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+    }
+    headers['Content-Length'] = end - start + 1;
+    res.writeHead(range ? 206 : 200, headers);
+    if (req.method === 'HEAD' || size === 0) return res.end();
+    return pipeline(fs.createReadStream(file, { start, end }), res).catch(() => res.destroy());
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       if ((await api(req, res, url)) !== false) return;
-      if (req.method !== 'GET') throw new HttpError(404, 'Не найдено');
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(404, 'Не найдено');
       const media = url.pathname.match(/^\/media\/([a-f0-9]+\.(?:png|jpg|webp))$/);
-      if (media) return serveFile(res, path.join(store.mediaDir, media[1]), 'public, max-age=31536000, immutable');
+      if (media && req.method === 'GET') return serveFile(res, path.join(store.mediaDir, media[1]), 'public, max-age=31536000, immutable');
       // Постоянные ссылки: всегда отдают опубликованную версию, их можно размещать на сайте и в боте.
       const download = { '/download/android.apk': 'apk', '/download/windows.msi': 'msi' }[url.pathname];
       if (download) {
@@ -362,15 +400,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
         const stored = release && (download === 'msi' ? release.windows : release);
         const file = stored && path.join(store.apkDir, `${stored.sha256}.${download}`);
         if (!file || !fs.existsSync(file)) throw new HttpError(404, 'Опубликованного файла пока нет');
-        const name = String(store.published?.brand?.appName || 'app').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
-        res.writeHead(200, {
-          'Content-Type': download === 'msi' ? 'application/x-msi' : APK_TYPE,
-          'Content-Length': fs.statSync(file).size,
-          'Content-Disposition': `attachment; filename="KVNUncleMisha.${download}"`,
-          'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'no-cache',
-        });
-        return pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
+        return serveInstaller(req, res, file, download, stored.sha256, 'no-cache', true);
       }
       const apk = url.pathname.match(/^\/apk\/([a-f0-9]{64}\.(?:apk|msi))$/);
       if (apk) {
@@ -381,11 +411,10 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
         }
         const file = path.join(store.apkDir, apk[1]);
         if (!fs.existsSync(file)) throw new HttpError(404, 'Не найдено');
-        res.writeHead(200, { 'Content-Type': APK_TYPE, 'Content-Length': fs.statSync(file).size, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=31536000, immutable' });
-        return pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
+        return serveInstaller(req, res, file, path.extname(file).slice(1), apk[1].slice(0, 64), 'public, max-age=31536000, immutable');
       }
       const pub = { '/': 'index.html', '/editor.js': 'editor.js', '/editor.css': 'editor.css', '/xray-builder.js': 'xray-builder.js', '/brand-logo.png': 'brand-logo.png', '/onest.ttf': 'onest.ttf', '/Onest-OFL.txt': 'Onest-OFL.txt' }[url.pathname];
-      if (pub) return serveFile(res, path.join(PUBLIC_DIR, pub), 'no-cache');
+      if (pub && req.method === 'GET') return serveFile(res, path.join(PUBLIC_DIR, pub), 'no-cache');
       throw new HttpError(404, 'Не найдено');
     } catch (e) {
       if (res.headersSent) return res.destroy();

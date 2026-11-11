@@ -193,6 +193,20 @@ test('клиенты видят сборку только после публи�
   const apk = await fetch(base + u.url);
   assert.strictEqual(apk.headers.get('content-type'), 'application/vnd.android.package-archive');
   assert.ok(Buffer.from(await apk.arrayBuffer()).equals(body));
+  const etag = `"${release.sha256}"`;
+  for (const url of [base + u.url, base + '/download/android.apk']) {
+    const head = await fetch(url, { method: 'HEAD' });
+    assert.strictEqual(head.status, 200);
+    assert.strictEqual(head.headers.get('content-length'), String(body.length));
+    assert.strictEqual(head.headers.get('accept-ranges'), 'bytes');
+    assert.strictEqual(head.headers.get('etag'), etag);
+    const resumed = await fetch(url, { headers: { Range: 'bytes=2-', 'If-Match': etag } });
+    assert.strictEqual(resumed.status, 206);
+    assert.strictEqual(resumed.headers.get('content-range'), `bytes 2-${body.length - 1}/${body.length}`);
+    assert.deepStrictEqual(Buffer.from(await resumed.arrayBuffer()), body.subarray(2));
+    assert.strictEqual((await fetch(url, { headers: { Range: 'bytes=2-', 'If-Match': '"old"' } })).status, 412);
+    assert.strictEqual((await fetch(url, { headers: { Range: `bytes=${body.length}-` } })).status, 416);
+  }
   assert.strictEqual((await fetch(`${base}/apk/../state.json`)).status, 404);
   assert.strictEqual((await post(base, t, 'releases/unpublish')).status, 200);
   assert.strictEqual((await fetch(`${base}/v1/update`)).status, 404);
