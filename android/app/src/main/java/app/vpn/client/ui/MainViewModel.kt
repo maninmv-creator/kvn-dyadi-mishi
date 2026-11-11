@@ -81,6 +81,7 @@ data class UiState(
     val openCabinet: Boolean = false,
     val openNewsTab: Boolean = false,
     val verificationSent: Boolean = false,
+    val loginOpening: Int = 0,
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
     val openNews: NewsItem? = null,
@@ -228,6 +229,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onReopen() {
         app.cabinet.beginOpening()
+        _state.update { it.copy(loginOpening = it.loginOpening + 1) }
         if (loggedIn.value) refresh()
     }
 
@@ -361,6 +363,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(verificationSent = false) }
         val signedIn = app.cabinet.register(email.trim(), password)
         if (signedIn) refresh() else _state.update { it.copy(verificationSent = true) }
+    }
+
+    fun verifyRegistration(link: String) = action {
+        app.cabinet.verifyRegistration(link)
+        _state.update { it.copy(verificationSent = false) }
+        refresh()
     }
 
     fun loadNews() {

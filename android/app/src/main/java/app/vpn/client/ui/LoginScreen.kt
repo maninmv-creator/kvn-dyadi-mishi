@@ -75,6 +75,7 @@ fun LoginScreen(
     onTelegram: () -> Unit,
     onCancelTelegram: () -> Unit,
     onKey: (String) -> Unit,
+    onVerifyRegistration: (String) -> Unit,
     onScanQr: ScanQr? = null,
     onReceiveTv: (() -> Unit)? = null,
 ) {
@@ -84,6 +85,7 @@ fun LoginScreen(
         if (config.keyLogin) add(LoginTab.KEY)
     }
     var selectedName by rememberSaveable { mutableStateOf(tabs.firstOrNull()?.name.orEmpty()) }
+    var registering by rememberSaveable { mutableStateOf(false) }
     val selected = tabs.firstOrNull { it.name == selectedName } ?: tabs.firstOrNull()
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
@@ -103,13 +105,24 @@ fun LoginScreen(
             Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(shape).background(colors.surfaceVariant).border(1.dp, colors.outline.copy(alpha = 0.5f), shape).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (tabs.size > 1 && selected != null) LoginTabs(tabs, selected) { selectedName = it.name }
+            if (tabs.size > 1 && selected != null) LoginTabs(tabs, selected) {
+                selectedName = it.name
+                registering = false
+            }
             AnimatedContent(selected, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "login-tab") { tab ->
                 when (tab) {
-                    LoginTab.EMAIL -> EmailForm(config, state, onEmail, onRegister)
+                    LoginTab.EMAIL -> EmailForm(config, state, registering && config.registrationEnabled, onEmail, onRegister, onVerifyRegistration)
                     LoginTab.TELEGRAM -> TelegramForm(state, onTelegram, onCancelTelegram)
                     LoginTab.KEY -> KeyForm(state, onKey)
                     null -> Text("Вход отключён в настройках приложения.", color = colors.onSurface)
+                }
+            }
+            if (config.registrationEnabled && config.emailLogin) {
+                BrandTextButton(onClick = {
+                    selectedName = LoginTab.EMAIL.name
+                    registering = !registering
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (registering) "Уже есть аккаунт? Войти" else "Создать аккаунт")
                 }
             }
             if (config.keyLogin && onScanQr != null) ImportSubscriptionQr(onScanQr, onKey)
@@ -192,38 +205,46 @@ private fun LoginField(
 }
 
 @Composable
-private fun EmailForm(config: RemoteConfig, state: UiState, onEmail: (String, String) -> Unit, onRegister: (String, String) -> Unit) {
+private fun EmailForm(
+    config: RemoteConfig, state: UiState, registering: Boolean, onEmail: (String, String) -> Unit,
+    onRegister: (String, String) -> Unit, onVerifyRegistration: (String) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
-    var registering by rememberSaveable { mutableStateOf(false) }
+    var confirmationLink by remember { mutableStateOf("") }
+    val emailOnly = registering && config.botType == "stealthnet"
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LoginField(email, { email = it }, "Email", TabIcons.Mail, KeyboardType.Email)
-        LoginField(password, { password = it }, "Пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
+        if (!emailOnly) LoginField(password, { password = it }, "Пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
         if (registering) {
-            LoginField(repeat, { repeat = it }, "Повторите пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
-            if (password.isNotEmpty() && password.length < 8) Text("Пароль должен быть не короче 8 символов", fontSize = 13.sp, color = colors.error)
-            if (repeat.isNotEmpty() && repeat != password) Text("Пароли не совпадают", fontSize = 13.sp, color = colors.error)
+            if (!emailOnly) {
+                LoginField(repeat, { repeat = it }, "Повторите пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
+                if (password.isNotEmpty() && password.length < 8) Text("Пароль должен быть не короче 8 символов", fontSize = 13.sp, color = colors.error)
+                if (repeat.isNotEmpty() && repeat != password) Text("Пароли не совпадают", fontSize = 13.sp, color = colors.error)
+            }
             GradientButton(
-                if (state.busy) "Создаём аккаунт…" else "Зарегистрироваться",
-                { onRegister(email, password) },
-                enabled = !state.busy && "@" in email && password.length >= 8 && repeat == password,
+                if (emailOnly) "Отправить письмо" else "Зарегистрироваться",
+                { onRegister(email.trim(), if (emailOnly) "" else password) },
+                enabled = !state.busy && "@" in email && (emailOnly || (password.length >= 8 && repeat == password)),
             )
+            if (emailOnly) {
+                Text("Скопируйте ссылку подтверждения из письма и вставьте сюда. После подтверждения задайте пароль в профиле.", fontSize = 13.sp, color = colors.onSurfaceVariant)
+                LoginField(confirmationLink, { confirmationLink = it.take(2048) }, "Ссылка из письма", TabIcons.Mail, KeyboardType.Uri)
+                BrandTextButton(onClick = { onVerifyRegistration(confirmationLink) }, enabled = !state.busy && confirmationLink.isNotBlank()) {
+                    Text("Подтвердить email")
+                }
+            }
         } else {
             GradientButton(
                 if (state.busy) "Входим…" else "Войти",
-                { onEmail(email, password) },
+                { onEmail(email.trim(), password) },
                 enabled = !state.busy && email.isNotBlank() && password.isNotEmpty(),
             )
         }
-        if (state.verificationSent) {
-            Text("Мы отправили письмо. Подтвердите email по ссылке из него, затем войдите.", fontSize = 13.sp, color = colors.onSurfaceVariant)
-        }
-        if (config.registrationEnabled) {
-            BrandTextButton(onClick = { registering = !registering }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (registering) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться")
-            }
+        if (registering && state.verificationSent) {
+            Text(if (emailOnly) "Письмо отправлено. Вставьте ссылку из него выше." else "Мы отправили письмо. Подтвердите email по ссылке из него, затем войдите.", fontSize = 13.sp, color = colors.onSurfaceVariant)
         }
     }
 }

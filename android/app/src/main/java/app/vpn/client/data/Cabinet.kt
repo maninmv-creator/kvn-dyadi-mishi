@@ -53,6 +53,7 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
 
     override suspend fun loginEmail(email: String, password: String) = active.loginEmail(email, password)
     override suspend fun register(email: String, password: String) = active.register(email, password)
+    override suspend fun verifyRegistration(link: String) = active.verifyRegistration(link)
     override suspend fun loginKey(key: String) = active.loginKey(key)
     override suspend fun news() = active.news()
     override suspend fun newsBody(slug: String) = active.newsBody(slug)

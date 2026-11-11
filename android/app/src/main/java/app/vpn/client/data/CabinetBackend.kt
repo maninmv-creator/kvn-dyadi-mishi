@@ -36,6 +36,9 @@ interface CabinetBackend {
     suspend fun loginEmail(email: String, password: String)
     /** Возвращает true, если пользователь сразу вошёл, и false, если нужно подтвердить email. */
     suspend fun register(email: String, password: String): Boolean
+    suspend fun verifyRegistration(link: String) {
+        throw ApiException(0, "Подтверждение регистрации в приложении недоступно.")
+    }
     suspend fun loginKey(key: String)
     suspend fun news(): List<NewsItem>
     suspend fun newsBody(slug: String): String
@@ -116,6 +119,13 @@ class Session(private val store: SecureStore) {
 class ApiResponse(val status: Int, val body: Any?)
 
 class ApiTransport(private val http: OkHttpClient, private val baseUrl: () -> String) {
+    fun registrationToken(link: String): String? {
+        val origin = runCatching { baseUrl().toHttpUrl() }.getOrNull() ?: return null
+        val url = runCatching { link.trim().toHttpUrl() }.getOrNull() ?: return null
+        if (!url.isHttps || url.host != origin.host || url.port != origin.port ||
+            url.encodedPath != "/cabinet/verify-email" || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        return url.queryParameter("token")?.takeIf { Regex("[0-9a-fA-F]{64}").matches(it) }
+    }
     suspend fun send(
         method: String,
         path: String,

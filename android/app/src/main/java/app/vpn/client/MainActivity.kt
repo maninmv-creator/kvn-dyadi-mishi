@@ -238,7 +238,8 @@ open class MainActivity : ComponentActivity() {
             var showBypassIntro by remember { mutableStateOf(!television && (application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
             var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
-        var telegramReminderDismissed by remember(loggedIn) { mutableStateOf(false) }
+            var telegramReminderDismissed by remember(loggedIn, state.profile?.id, state.loginOpening) { mutableStateOf(false) }
+            var loginDetailsDismissed by remember(loggedIn, state.profile?.id, state.loginOpening) { mutableStateOf(false) }
 
 
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -343,6 +344,7 @@ open class MainActivity : ComponentActivity() {
                                         config, state, logoUrl,
                                         onEmail = vm::loginEmail,
                                         onRegister = vm::register,
+                                        onVerifyRegistration = vm::verifyRegistration,
                                         onTelegram = { vm.loginTelegram(::openExternal) },
                                         onCancelTelegram = vm::cancelTelegram,
                                         onKey = vm::loginKey,
@@ -469,13 +471,22 @@ open class MainActivity : ComponentActivity() {
                 state.update?.takeIf { it.mandatory }?.let { update ->
                     MandatoryUpdateScreen(update, onInstall = ::openUpdateDownload)
                 }
-            val showTelegramReminder = !splash && loggedIn && state.telegramLinked == false && !telegramReminderDismissed && !showBypassIntro && state.update?.mandatory != true
+            val canShowAccountReminder = !splash && loggedIn && !showBypassIntro && state.update?.mandatory != true
+            val missingLogin = state.profile?.takeIf { it.needsLoginDetails }
+            val showLoginDetails = canShowAccountReminder && missingLogin != null && !loginDetailsDismissed && tab != 3
+            if (showLoginDetails && missingLogin != null) app.vpn.client.ui.LoginDetailsReminder(
+                profile = missingLogin,
+                onOpenProfile = { loginDetailsDismissed = true; tab = 3 },
+                onLater = { loginDetailsDismissed = true },
+            )
+            val showTelegramReminder = canShowAccountReminder && !showLoginDetails && tab != 3 &&
+                state.profile?.telegramLinked == false && !telegramReminderDismissed
             if (showTelegramReminder) app.vpn.client.ui.TelegramLinkDialog(
                 onLink = { telegramReminderDismissed = true; vm.linkTelegram() },
                 onLater = { telegramReminderDismissed = true },
             )
                 val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate }
-                if (!splash && !showBypassIntro && !showTelegramReminder && readyUpdate != null) androidx.compose.material3.AlertDialog(
+                if (!splash && !showBypassIntro && !showLoginDetails && !showTelegramReminder && readyUpdate != null) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
                     title = { Text("Доступно обновление ${readyUpdate.versionName}") },
                     text = { Text("Скачайте новую версию с официального сайта и откройте загруженный APK.") },
@@ -486,7 +497,7 @@ open class MainActivity : ComponentActivity() {
                 onConfigure = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false; tab = 6 },
                 onLater = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
-                if (loggedIn && !splash && !showBypassIntro && !showTelegramReminder && readyUpdate == null && state.update?.mandatory != true) {
+                if (loggedIn && !splash && !showBypassIntro && !showLoginDetails && !showTelegramReminder && readyUpdate == null && state.update?.mandatory != true) {
                     state.newsAlerts.firstOrNull()?.let { news ->
                         app.vpn.client.ui.NewsAlertDialog(news, vm::dismissNewsAlert) {
                             vm.dismissNewsAlert()

@@ -241,7 +241,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             if (uri != null && host != null && uri.host == host && (uri.path.orEmpty().startsWith("/cabinet") || uri.path.orEmpty() in listOf("", "/"))) model.requestNativePage(uri.path.orEmpty())
             else openExternal(url)
         }
-        var telegramReminderDismissed by remember(loggedIn) { mutableStateOf(false) }
+        var loginDetailsDismissed by remember(loggedIn, state.profile?.id) { mutableStateOf(false) }
 
 
         LaunchedEffect(tab, loggedIn, visible, state.selectedNode?.id) {
@@ -327,6 +327,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     config, state, logoUrl,
                                     onEmail = model::loginEmail,
                                     onRegister = model::register,
+                                    onVerifyRegistration = model::verifyRegistration,
                                     onTelegram = { model.loginTelegram(::openAppLink) },
                                     onCancelTelegram = model::cancelTelegram,
                                     onKey = model::loginKey,
@@ -453,13 +454,16 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             state.update?.takeIf { it.mandatory }?.let { update ->
                 MandatoryUpdateScreen(update, updateDownload) { model.installUpdate { exitApplication() } }
             }
-            val showTelegramReminder = visible && !splash && loggedIn && state.telegramLinked == false && !telegramReminderDismissed && !showBypassIntro && state.update?.mandatory != true
-            if (showTelegramReminder) app.vpn.client.ui.TelegramLinkDialog(
-                onLink = { telegramReminderDismissed = true; model.linkTelegram() },
-                onLater = { telegramReminderDismissed = true },
+            val missingLogin = state.profile?.takeIf { it.needsLoginDetails }
+            val showLoginDetails = visible && !splash && loggedIn && !showBypassIntro && state.update?.mandatory != true &&
+                missingLogin != null && !loginDetailsDismissed && tab != 3
+            if (showLoginDetails && missingLogin != null) app.vpn.client.ui.LoginDetailsReminder(
+                profile = missingLogin,
+                onOpenProfile = { loginDetailsDismissed = true; tab = 3 },
+                onLater = { loginDetailsDismissed = true },
             )
             val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
-            if (visible && !splash && !showBypassIntro && !showTelegramReminder && readyUpdate != null) androidx.compose.material3.AlertDialog(
+            if (visible && !splash && !showBypassIntro && !showLoginDetails && readyUpdate != null) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { dismissedUpdate = readyUpdate.versionCode },
                 title = { Text("Обновление ${readyUpdate.versionName} готово") },
                 text = { Text("Новая версия уже скачана. Установить и перезапустить приложение?") },
@@ -470,7 +474,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 onConfigure = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false; tab = 6 },
                 onLater = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
-            if (visible && loggedIn && !splash && !showBypassIntro && !showTelegramReminder && readyUpdate == null && state.update?.mandatory != true) {
+            if (visible && loggedIn && !splash && !showBypassIntro && !showLoginDetails && readyUpdate == null && state.update?.mandatory != true) {
                 state.newsAlerts.firstOrNull()?.let { news ->
                     app.vpn.client.ui.NewsAlertDialog(news, model::dismissNewsAlert) {
                         model.dismissNewsAlert()

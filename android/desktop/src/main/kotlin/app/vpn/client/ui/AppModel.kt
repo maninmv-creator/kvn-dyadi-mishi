@@ -517,6 +517,12 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         if (signedIn) refresh() else _state.update { it.copy(verificationSent = true) }
     }
 
+    fun verifyRegistration(link: String) = action {
+        cabinet.verifyRegistration(link)
+        _state.update { it.copy(verificationSent = false) }
+        refresh()
+    }
+
     fun loadNews() {
         scope.launch {
             _state.update { it.copy(newsLoading = true) }

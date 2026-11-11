@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vpn.core.ExtraOption
+import app.vpn.core.AccountProfile
 import app.vpn.core.Subscription
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -44,6 +45,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextAlign
+
+@Composable
+fun LoginDetailsReminder(profile: AccountProfile, onOpenProfile: () -> Unit, onLater: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        title = { Text("Настройте вход по почте") },
+        text = {
+            Text(if (profile.email.isNullOrBlank()) {
+                "Добавьте электронную почту и подтвердите адрес по ссылке из письма. Затем задайте пароль, если его ещё нет. Так вы сможете войти с другого устройства."
+            } else {
+                "Задайте пароль для входа с вашей электронной почтой."
+            })
+        },
+        confirmButton = { TextButton(onClick = onOpenProfile) { Text("Открыть профиль") } },
+        dismissButton = { TextButton(onClick = onLater) { Text("Позже") } },
+    )
+}
 
 @Composable
 private fun NativeAccountPage(title: String, loading: Boolean, onBack: () -> Unit, onRefresh: () -> Unit, content: @Composable () -> Unit) {
@@ -121,7 +139,10 @@ fun NativeProfileScreen(
         } else {
             AccountCard("Электронная почта") {
                 Text(profile.email ?: "Не привязана", fontSize = 17.sp)
-                if (profile.email.isNullOrBlank()) OutlinedButton(onClick = { editEmail = true }, enabled = !state.busy) { Text("Привязать email") }
+                if (profile.email.isNullOrBlank()) {
+                    OutlinedButton(onClick = { editEmail = true }, enabled = !state.busy) { Text("Привязать email") }
+                    TextButton(onClick = onRefresh, enabled = !state.profileLoading) { Text("Я подтвердил почту") }
+                }
             }
             AccountCard("Telegram") {
                 Text(when (profile.telegramLinked) { true -> profile.telegramUsername?.takeIf { it.isNotBlank() }?.let { "@" + it.removePrefix("@") } ?: "Аккаунт привязан"; false -> "Аккаунт не привязан"; null -> "Статус привязки неизвестен" }, fontSize = 17.sp)

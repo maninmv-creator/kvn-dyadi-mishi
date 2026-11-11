@@ -36,7 +36,9 @@ data class AccountProfile(
     val language: String, val currency: String, val createdAt: String?, val hasPassword: Boolean?,
     val totpEnabled: Boolean?, val autoRenewEnabled: Boolean?,
     val remnawaveUuid: String? = null,
-)
+) {
+    val needsLoginDetails: Boolean get() = email.isNullOrBlank() || hasPassword == false
+}
 
 data class ExtraOption(val id: String, val kind: String, val title: String, val description: String, val price: Double, val currency: String) {
     private fun label(amount: Double) = String.format(Locale.forLanguageTag("ru"), "%.2f %s", amount, StealthnetMapper.symbol(currency))

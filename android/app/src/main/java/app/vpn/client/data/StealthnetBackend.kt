@@ -47,8 +47,7 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
     override suspend fun register(email: String, password: String): Boolean {
         val config = publicConfig().asObj()
         val body = mapOf(
-            "email" to email,
-            "password" to password,
+            "email" to email.trim().lowercase(java.util.Locale.ROOT),
             "preferredLang" to config.str("defaultLanguage", "ru"),
             "preferredCurrency" to config.str("defaultCurrency", "rub"),
         )
@@ -58,6 +57,17 @@ class StealthnetBackend(private val api: ApiTransport, private val session: Sess
         if (o.bool("requiresVerification")) return false
         saveAuth(o)
         return true
+    }
+
+    override suspend fun verifyRegistration(link: String) {
+        val token = api.registrationToken(link)
+            ?: throw ApiException(0, "Вставьте ссылку подтверждения регистрации из письма STEALTHNET.")
+        val result = api.send("POST", "/client/auth/verify-email", mapOf("token" to token))
+        val auth = result.body.asObj()
+        if (result.status !in 200..299 || auth.bool("alreadyVerified")) {
+            throw ApiException(result.status, api.errorMessage(result))
+        }
+        saveAuth(auth)
     }
 
     /** В старых версиях панели новостей нет: тогда вкладку наполняют записи из редактора. */
