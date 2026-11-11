@@ -224,11 +224,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestUpdates() = _state.update { it.copy(openUpdatesTab = true) }
     fun consumeOpenUpdates() = _state.update { it.copy(openUpdatesTab = false) }
 
-    fun redownloadUpdate() {
-        _state.update { it.copy(updateDownload = UpdateDownloadState(null, false, null)) }
-        downloadUpdate()
-    }
-
     fun downloadUpdate() {
         val state = _state.value
         val update = state.update ?: return
