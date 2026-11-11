@@ -70,7 +70,7 @@ fun UpdatesScreen(
     versionName: String,
     onCheck: () -> Unit,
     onInstall: () -> Unit,
-    installHint: String = "Откройте скачанный APK в системных загрузках. Установку подтверждает Android.",
+    installHint: String = "Нажмите «Установить» и подтвердите обновление в окне Android.",
     download: UpdateDownloadState? = null,
 ) {
     LaunchedEffect(Unit) { onCheck() }
