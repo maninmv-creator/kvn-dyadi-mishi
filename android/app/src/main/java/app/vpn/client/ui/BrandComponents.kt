@@ -403,3 +403,14 @@ fun RemnaClientId(state: UiState, host: String) {
         }
     }
 }
+
+@Composable
+fun DeviceLimitDialog(busy: Boolean, onDismiss: () -> Unit, onClear: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Нет свободных мест для нового устройства") },
+        text = { Text("Все места в этой подписке заняты. Можно очистить список устройств и загрузить подписку на этом устройстве.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onClear, enabled = !busy) { Text("Очистить устройства") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss, enabled = !busy) { Text("Отмена") } },
+    )
+}

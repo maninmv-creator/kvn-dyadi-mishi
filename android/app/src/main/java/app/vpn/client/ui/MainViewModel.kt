@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.vpn.client.VpnApp
+import app.vpn.client.data.DeviceLimitReached
 import app.vpn.client.data.ApiException
 import app.vpn.client.data.LoadedSubscription
 import app.vpn.client.notify.AdminPostNotifications
@@ -60,6 +61,8 @@ data class UiState(
     val refreshing: Boolean = false,
     val busy: Boolean = false,
     val telegramWaiting: Boolean = false,
+    val deviceLimitSubscription: Subscription? = null,
+    val deviceLimitDismissed: Boolean = false,
     val subscriptions: List<Subscription> = emptyList(),
     val selectedSubscriptionId: String? = null,
     val nodes: List<ServerNode> = emptyList(),
@@ -131,7 +134,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastRefresh = 0L
 
     init {
-        app.cabinet.beginOpening()
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         app.subscriptions.cached()?.takeIf { loggedIn.value }?.let { c ->
             _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped, fromCache = true) }
@@ -224,6 +226,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestUpdates() = _state.update { it.copy(openUpdatesTab = true) }
     fun consumeOpenUpdates() = _state.update { it.copy(openUpdatesTab = false) }
 
+    fun redownloadUpdate() {
+        _state.update { it.copy(updateDownload = UpdateDownloadState(null, false, null)) }
+        downloadUpdate()
+    }
+
     fun downloadUpdate() {
         val state = _state.value
         val update = state.update ?: return
@@ -257,7 +264,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun show(message: String) = _state.update { it.copy(message = message) }
 
     fun onReopen() {
-        app.cabinet.beginOpening()
         _state.update { it.copy(loginOpening = it.loginOpening + 1) }
         if (loggedIn.value) refresh()
     }
@@ -269,7 +275,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshSubscription(checkServers: Boolean = false) {
         lastRefresh = System.currentTimeMillis()
         viewModelScope.launch {
-            if (checkServers && _state.value.refreshing) return@launch
+            if (_state.value.refreshing) return@launch
             _state.update { it.copy(refreshing = true) }
             try {
                 val subs = app.cabinet.subscriptions()
@@ -278,8 +284,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true) }
                 app.expiry.remember(subs)
                 app.expiry.check()
-                if (selected == null) useCachedNodes() else loadNodes(selected, forceDeviceReset = checkServers)
-                if (checkServers) pingAll()
+                if (selected == null) useCachedNodes() else loadNodes(selected)
+                if (checkServers && _state.value.deviceLimitSubscription == null) pingAll()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -297,11 +303,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun loadNodes(sub: Subscription, forceDeviceReset: Boolean = false) {
+    private suspend fun loadNodes(sub: Subscription) {
         val url = sub.subscriptionUrl ?: app.cabinet.connectionUrl(sub) ?: throw ApiException(0, "Бот не вернул ссылку на подписку.")
         if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
-        app.cabinet.prepareSubscription(sub, forceDeviceReset)
-        applyLoaded(app.subscriptions.load(url, config.value.subscriptionUserAgent))
+        try {
+            applyLoaded(app.subscriptions.load(url, config.value.subscriptionUserAgent))
+            _state.update { state ->
+                if (state.deviceLimitSubscription?.id == sub.id) state.copy(deviceLimitSubscription = null) else state
+            }
+        } catch (_: DeviceLimitReached) {
+            _state.update { state ->
+                if (loggedIn.value && state.selectedSubscriptionId == sub.id) state.copy(deviceLimitSubscription = sub, deviceLimitDismissed = false) else state
+            }
+        }
     }
 
     private fun applyLoaded(loaded: LoadedSubscription) {
@@ -451,8 +465,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadDevices()
     }
 
+    fun dismissDeviceLimit() = _state.update { it.copy(deviceLimitDismissed = true) }
+
     fun clearDevices() = action {
-        val sub = _state.value.subscription ?: return@action
+        val state = _state.value
+        val sub = state.subscription ?: return@action
+        val retry = state.deviceLimitSubscription?.id == sub.id
         disconnect()
         try {
             val devices = app.cabinet.devices(sub).distinctBy { it.hwid }
@@ -460,7 +478,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val remaining = app.cabinet.devices(sub)
             _state.update { it.copy(devices = remaining, devicesLoaded = true) }
             if (remaining.isNotEmpty()) throw ApiException(0, "Часть устройств осталась. Обновите список и повторите очистку.")
-            show("Устройства очищены в сервисе.")
+            if (retry && _state.value.selectedSubscriptionId == sub.id) {
+                loadNodes(sub)
+            } else {
+                show("Устройства очищены в сервисе.")
+            }
         } finally { loadDevices() }
     }
 
@@ -532,7 +554,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSubscription(id: String) {
         app.store.put(KEY_SUB, id)
-        _state.update { it.copy(selectedSubscriptionId = id) }
+        _state.update { it.copy(selectedSubscriptionId = id, deviceLimitSubscription = null) }
         refresh()
     }
 
@@ -543,6 +565,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect() {
+        if (_state.value.deviceLimitSubscription != null) return
         if (_state.value.refreshing && tunnel.value !is TunnelState.Connected && tunnel.value !is TunnelState.Connecting) {
             show("Подождите, пока загрузится подписка.")
             return

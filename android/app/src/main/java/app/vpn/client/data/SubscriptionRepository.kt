@@ -32,6 +32,7 @@ class SubscriptionRepository(private val http: OkHttpClient, private val store: 
                 .header("x-device-model", Build.MODEL.filter { it.code in 32..126 }.ifEmpty { "Android" })
                 .build()
             http.newCall(request).execute().use { response ->
+                if (response.header("x-hwid-max-devices-reached").equals("true", ignoreCase = true)) throw DeviceLimitReached()
                 if (!response.isSuccessful) throw ApiException(response.code, statusMessage(response.code))
                 val body = response.body?.string().orEmpty()
                 val parsed = SubscriptionParser.parse(body)

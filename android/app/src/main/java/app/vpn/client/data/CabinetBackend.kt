@@ -27,6 +27,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
+class DeviceLimitReached : Exception("Нет свободных мест для нового устройства.")
+
 class ApiException(val status: Int, message: String) : Exception(message)
 
 data class TelegramLogin(val token: String, val url: String, val expiresInSeconds: Int)

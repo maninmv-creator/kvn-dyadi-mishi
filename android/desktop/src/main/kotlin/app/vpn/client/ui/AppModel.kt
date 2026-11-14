@@ -3,6 +3,7 @@ package app.vpn.client.ui
 import kotlinx.coroutines.flow.first
 
 import app.vpn.client.BuildInfo
+import app.vpn.client.data.DeviceLimitReached
 import app.vpn.client.data.DesktopUpdates
 import app.vpn.client.data.RunningApp
 import app.vpn.client.data.RunningApps
@@ -70,6 +71,8 @@ data class UiState(
     val refreshing: Boolean = false,
     val busy: Boolean = false,
     val telegramWaiting: Boolean = false,
+    val deviceLimitSubscription: Subscription? = null,
+    val deviceLimitDismissed: Boolean = false,
     val subscriptions: List<Subscription> = emptyList(),
     val selectedSubscriptionId: String? = null,
     val nodes: List<ServerNode> = emptyList(),
@@ -366,7 +369,6 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun onReopen() {
-        cabinet.beginOpening()
         if (loggedIn.value) refresh()
     }
 
@@ -376,7 +378,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     private fun refreshSubscription(checkServers: Boolean = false) {
         scope.launch {
-            if (checkServers && _state.value.refreshing) return@launch
+            if (_state.value.refreshing) return@launch
             _state.update { it.copy(refreshing = true) }
             try {
                 val subs = cabinet.subscriptions()
@@ -387,9 +389,9 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 if (selected == null) {
                     useCache()
                 } else {
-                    loadNodes(selected, forceDeviceReset = checkServers)
+                    loadNodes(selected)
                 }
-                if (checkServers) pingAll()
+                if (checkServers && _state.value.deviceLimitSubscription == null) pingAll()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -444,12 +446,20 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         _state.update { it.copy(nodes = parsed.nodes, skippedNodes = parsed.skipped, fromCache = true) }
     }
 
-    private suspend fun loadNodes(sub: Subscription, forceDeviceReset: Boolean = false) {
+    private suspend fun loadNodes(sub: Subscription) {
         val url = sub.subscriptionUrl ?: cabinet.connectionUrl(sub) ?: throw ApiException(0, "Бот не вернул ссылку на подписку.")
         if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
         if (!url.startsWith("https://")) throw ApiException(0, "Адрес подписки должен начинаться с https://")
-        cabinet.prepareSubscription(sub, forceDeviceReset)
-        fetchSubscription(url)
+        try {
+            fetchSubscription(url)
+            _state.update { state ->
+                if (state.deviceLimitSubscription?.id == sub.id) state.copy(deviceLimitSubscription = null) else state
+            }
+        } catch (_: DeviceLimitReached) {
+            _state.update { state ->
+                if (loggedIn.value && state.selectedSubscriptionId == sub.id) state.copy(deviceLimitSubscription = sub, deviceLimitDismissed = false) else state
+            }
+        }
     }
 
     private suspend fun fetchSubscription(url: String) {
@@ -464,6 +474,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                     .header("x-device-model", "PC")
                     .build()
                 http.newCall(request).execute().use { r ->
+                    if (r.header("x-hwid-max-devices-reached").equals("true", ignoreCase = true)) throw DeviceLimitReached()
                     if (!r.isSuccessful) throw ApiException(r.code, if (r.code == 403 || r.code == 404) "Подписка не найдена или превышен лимит устройств." else "Сервер подписки вернул ошибку ${r.code}.")
                     val body = r.body?.string().orEmpty()
                     val parsed = SubscriptionParser.parse(body)
@@ -572,8 +583,12 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         loadDevices()
     }
 
+    fun dismissDeviceLimit() = _state.update { it.copy(deviceLimitDismissed = true) }
+
     fun clearDevices() = action {
-        val sub = _state.value.subscription ?: return@action
+        val state = _state.value
+        val sub = state.subscription ?: return@action
+        val retry = state.deviceLimitSubscription?.id == sub.id
         disconnect()
         try {
             val devices = cabinet.devices(sub).distinctBy { it.hwid }
@@ -581,7 +596,11 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             val remaining = cabinet.devices(sub)
             _state.update { it.copy(devices = remaining, devicesLoaded = true) }
             if (remaining.isNotEmpty()) throw ApiException(0, "Часть устройств осталась. Обновите список и повторите очистку.")
-            show("Устройства очищены в сервисе.")
+            if (retry && _state.value.selectedSubscriptionId == sub.id) {
+                loadNodes(sub)
+            } else {
+                show("Устройства очищены в сервисе.")
+            }
         } finally { loadDevices() }
     }
 
@@ -665,7 +684,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun selectSubscription(id: String) {
         store.put(KEY_SUB, id)
-        _state.update { it.copy(selectedSubscriptionId = id) }
+        _state.update { it.copy(selectedSubscriptionId = id, deviceLimitSubscription = null) }
         refresh()
     }
 
@@ -676,6 +695,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun connect() {
+        if (_state.value.deviceLimitSubscription != null) return
         if (_state.value.refreshing && tunnel.value !is TunnelState.Connected && tunnel.value !is TunnelState.Connecting) {
             show("Подождите, пока загрузится подписка.")
             return

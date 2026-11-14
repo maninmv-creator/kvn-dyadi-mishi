@@ -1,10 +1,7 @@
 package app.vpn.client.data
 
 import app.vpn.core.RemoteConfig
-import app.vpn.core.Subscription
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 /** Выбирает адаптер по настройке из редактора. При смене бота старый вход сбрасывается. */
@@ -13,29 +10,9 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     private val api = ApiTransport(http) { config().cabinetBaseUrl }
     private val bedolaga = BedolagaBackend(api, session)
     private val stealthnet = StealthnetBackend(api, session)
-    private val deviceResetLock = Mutex()
-    private var devicesResetThisOpening = mutableSetOf<String>()
-
     val loggedIn: StateFlow<Boolean> = session.loggedIn
 
-    fun logout() {
-        beginOpening()
-        session.clear()
-    }
-
-    fun beginOpening() {
-        devicesResetThisOpening = mutableSetOf()
-    }
-
-    suspend fun prepareSubscription(subscription: Subscription, forceDeviceReset: Boolean) {
-        val opening = devicesResetThisOpening
-        deviceResetLock.withLock {
-            if (opening !== devicesResetThisOpening || !loggedIn.value || active !== stealthnet ||
-                !subscription.isUsable || (!forceDeviceReset && subscription.id in opening)) return
-            stealthnet.resetSubscriptionDevices(subscription)
-            opening.add(subscription.id)
-        }
-    }
+    fun logout() = session.clear()
 
     fun syncBackend() {
         val type = config().botType
