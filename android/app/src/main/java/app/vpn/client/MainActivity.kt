@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.withResumed
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -511,17 +512,21 @@ open class MainActivity : ComponentActivity() {
                     app.vpn.client.ui.DeviceLimitDialog(state.busy, vm::dismissDeviceLimit, vm::clearDevices)
                 }
                 val readyUpdate = state.update?.takeIf { state.updateDownload.ready }
-                LaunchedEffect(readyUpdate?.versionCode, splash) {
-                    if (!splash && readyUpdate != null && readyUpdate.versionCode != dismissedUpdate) {
-                        dismissedUpdate = readyUpdate.versionCode
-                        openUpdateDownload()
+                LaunchedEffect(readyUpdate?.versionCode, splash, lifecycleOwner, showBypassIntro, showLoginDetails, showTelegramReminder) {
+                    if (!splash && !showBypassIntro && !showLoginDetails && !showTelegramReminder &&
+                        readyUpdate != null && readyUpdate.versionCode != dismissedUpdate
+                    ) {
+                        lifecycleOwner.lifecycle.withResumed {
+                            dismissedUpdate = readyUpdate.versionCode
+                            openUpdateDownload()
+                        }
                     }
                 }
             if (!splash && state.configReady && state.update?.mandatory != true && showBypassIntro) app.vpn.client.ui.BypassIntroDialog(
                 onConfigure = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false; tab = 6 },
                 onLater = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
-                if (loggedIn && !splash && !showBypassIntro && !showLoginDetails && !showTelegramReminder && readyUpdate == null && state.update?.mandatory != true) {
+                if (loggedIn && !splash && !showBypassIntro && !showLoginDetails && !showTelegramReminder && state.update?.mandatory != true) {
                     state.newsAlerts.firstOrNull()?.let { news ->
                         app.vpn.client.ui.NewsAlertDialog(news, vm::dismissNewsAlert) {
                             vm.dismissNewsAlert()
