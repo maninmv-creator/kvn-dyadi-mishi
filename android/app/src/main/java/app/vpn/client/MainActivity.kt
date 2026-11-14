@@ -507,7 +507,7 @@ open class MainActivity : ComponentActivity() {
                 onLater = { telegramReminderDismissed = true },
             )
                 if (loggedIn && !splash && !state.deviceLimitDismissed && state.deviceLimitSubscription?.id != null &&
-                    state.deviceLimitSubscription.id == state.selectedSubscriptionId) {
+                    state.deviceLimitSubscription?.id == state.selectedSubscriptionId) {
                     app.vpn.client.ui.DeviceLimitDialog(state.busy, vm::dismissDeviceLimit, vm::clearDevices)
                 }
                 val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateDownload.ready }

@@ -462,7 +462,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 onLater = { loginDetailsDismissed = true },
             )
                 if (visible && loggedIn && !splash && !state.deviceLimitDismissed && state.deviceLimitSubscription?.id != null &&
-                    state.deviceLimitSubscription.id == state.selectedSubscriptionId) {
+                    state.deviceLimitSubscription?.id == state.selectedSubscriptionId) {
                     app.vpn.client.ui.DeviceLimitDialog(state.busy, model::dismissDeviceLimit, model::clearDevices)
                 }
             val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
