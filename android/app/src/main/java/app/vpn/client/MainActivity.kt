@@ -383,7 +383,6 @@ open class MainActivity : ComponentActivity() {
                                         onSelectServer = vm::selectNode,
                                         onPing = vm::checkServers,
                                         onPingOne = vm::pingOne,
-                                        onFastest = vm::selectFastest,
                                         onBuy = {
                                             cabinetPath = "/cabinet/tariffs"
                                             tab = 1

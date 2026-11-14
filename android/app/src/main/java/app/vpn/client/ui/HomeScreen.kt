@@ -57,7 +57,6 @@ import app.vpn.core.RemoteConfig
 import coil.compose.AsyncImage
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.ServerNode
-import app.vpn.core.ServerPing
 import app.vpn.core.parseIsoEpochSeconds
 import java.time.Instant
 import java.time.ZoneId
@@ -107,7 +106,6 @@ fun HomeScreen(
     onSelectServer: (ServerNode) -> Unit,
     onPing: () -> Unit,
     onPingOne: (ServerNode) -> Unit,
-    onFastest: () -> Unit,
     onBuy: () -> Unit,
     onOpenRoulette: (() -> Unit)?,
     onOpenOptions: (() -> Unit)?,
@@ -122,7 +120,6 @@ fun HomeScreen(
     onOpenUpdates: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var sortByPing by remember { mutableStateOf(false) }
     val success = config.c("success")
     val danger = config.c("danger")
 
@@ -190,11 +187,10 @@ fun HomeScreen(
                 }
                 "server" -> if (hasServers) {
                     ServerPanel(
-                        state, sortByPing, expanded, space,
+                        state, expanded, space,
                         onToggleAll = { expanded = !expanded },
-                        onSort = { sortByPing = !sortByPing },
                         onSelect = { node -> onSelectServer(node); expanded = false },
-                        onPing = onPing, onPingOne = onPingOne, onFastest = onFastest,
+                        onPing = onPing, onPingOne = onPingOne,
                     )
                 }
                 else -> Unit // Статус показан под кнопкой.
@@ -221,22 +217,19 @@ private fun SubscriptionStatus(state: UiState, color: Color) {
 @Composable
 private fun ServerPanel(
     state: UiState,
-    sortByPing: Boolean,
     showAll: Boolean,
     space: Boolean,
     onToggleAll: () -> Unit,
-    onSort: () -> Unit,
     onSelect: (ServerNode) -> Unit,
     onPing: () -> Unit,
     onPingOne: (ServerNode) -> Unit,
-    onFastest: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
     val surface = if (space) Color(0xEB081626) else colors.surfaceVariant
     val content = if (space) Color(0xFFE8F6FF) else colors.onSurface
     val muted = if (space) Color(0xFFBAA58B) else colors.onSurfaceVariant
-    val ordered = if (sortByPing) ServerPing.sorted(state.nodes, state.pings) else state.nodes
+    val ordered = state.nodes
     val selected = state.selectedNode
     val visible = if (showAll) ordered else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
     CompositionLocalProvider(LocalContentColor provides content) {
@@ -244,7 +237,7 @@ private fun ServerPanel(
             Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp, Color(0x8046BEE6), shape).animateContentSize().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ServerActions(state, sortByPing, onPing, onSort, onFastest)
+            ServerRefreshButton(state, onPing)
             if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = muted, modifier = Modifier.padding(horizontal = 6.dp))
             if (visible.isEmpty()) {
                 Text(if (state.refreshing) "Загружаем серверы…" else "Нет доступных серверов", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))

@@ -33,7 +33,6 @@ import app.vpn.core.PaymentMethod
 import app.vpn.core.PurchaseOptions
 import app.vpn.core.RemoteConfig
 import app.vpn.core.ServerNode
-import app.vpn.core.ServerPing
 import app.vpn.core.Subscription
 import app.vpn.core.SubscriptionMeta
 import app.vpn.core.SubscriptionParser
@@ -736,11 +735,6 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 (System.nanoTime() - start) / 1_000_000
             }.getOrNull()
         }.minOrNull()
-    }
-
-    fun selectFastest() {
-        val node = ServerPing.fastest(_state.value.nodes, _state.value.pings)
-        if (node == null) show("Сначала проверьте пинг серверов.") else selectNode(node)
     }
 
     fun buy(tariff: Tariff, period: TariffPeriod) = action {

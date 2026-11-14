@@ -597,35 +597,24 @@ private fun trialLabel(days: Int): String {
     return "Попробовать бесплатно $days $word"
 }
 
-/** Кнопки над списком серверов: у каждой значок и понятная подпись, ширина одинаковая. */
 @Composable
-fun ServerActions(state: UiState, sortByPing: Boolean, onPing: () -> Unit, onSort: () -> Unit, onFastest: () -> Unit, modifier: Modifier = Modifier) {
+fun ServerRefreshButton(state: UiState, onPing: () -> Unit, modifier: Modifier = Modifier) {
     val checking = state.refreshing || state.pinging.isNotEmpty()
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ActionChip(if (checking) "Проверка…" else "Проверить", TabIcons.Refresh, enabled = !checking, accent = false, onClick = onPing, modifier = Modifier.weight(1f))
-        ActionChip(if (sortByPing) "По порядку" else "По пингу", TabIcons.Sort, enabled = true, accent = sortByPing, onClick = onSort, modifier = Modifier.weight(1f))
-        ActionChip("Быстрый", TabIcons.Bolt, enabled = state.pings.values.any { it != null }, accent = true, onClick = onFastest, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun ActionChip(label: String, icon: ImageVector, enabled: Boolean, accent: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val content = LocalContentColor.current
     val shape = RoundedCornerShape(14.dp)
-    val primary = MaterialTheme.colorScheme.primary
     Row(
-        modifier.height(46.dp).clip(shape)
-            .background(if (accent) primary.copy(alpha = 0.32f) else content.copy(alpha = 0.09f))
-            .border(1.dp, if (accent) primary else content.copy(alpha = 0.2f), shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+        modifier.fillMaxWidth().height(46.dp).clip(shape)
+            .background(content.copy(alpha = 0.09f))
+            .border(1.dp, content.copy(alpha = 0.2f), shape)
+            .clickable(enabled = !checking, role = Role.Button, onClick = onPing)
+            .graphicsLayer { alpha = if (!checking) 1f else 0.45f }
             .padding(horizontal = 6.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(17.dp))
+        Icon(TabIcons.Refresh, contentDescription = null, tint = content, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(5.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = content, maxLines = 1)
+        Text(if (checking) "Обновляем…" else "Обновить", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = content, maxLines = 1)
     }
 }
 

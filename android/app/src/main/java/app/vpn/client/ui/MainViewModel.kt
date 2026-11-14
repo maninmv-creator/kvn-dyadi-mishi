@@ -28,7 +28,6 @@ import app.vpn.core.DeviceOffer
 import app.vpn.core.PaymentMethod
 import app.vpn.core.PurchaseOptions
 import app.vpn.core.ServerNode
-import app.vpn.core.ServerPing
 import app.vpn.core.Subscription
 import app.vpn.core.SupportTicket
 import app.vpn.core.SupportTicketDetail
@@ -600,11 +599,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(pinging = it.pinging + node.id) }
         val ms = withContext(Dispatchers.IO) { ping(node) }
         _state.update { it.copy(pings = it.pings + (node.id to ms), pinging = it.pinging - node.id) }
-    }
-
-    fun selectFastest() {
-        val node = ServerPing.fastest(_state.value.nodes, _state.value.pings)
-        if (node == null) show("Сначала проверьте пинг серверов.") else selectNode(node)
     }
 
     private fun ping(node: ServerNode): Long? {

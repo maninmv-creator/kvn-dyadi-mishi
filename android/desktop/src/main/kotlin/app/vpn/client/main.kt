@@ -345,7 +345,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onSelectServer = model::selectNode,
                                     onPing = model::checkServers,
                                     onPingOne = model::pingOne,
-                                    onFastest = model::selectFastest,
                                     onBuy = {
                                         cabinetPath = "/cabinet/tariffs"
                                         tab = 1

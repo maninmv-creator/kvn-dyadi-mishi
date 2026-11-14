@@ -62,7 +62,6 @@ import app.vpn.core.ActiveVpnHost
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.RemoteConfig
 import app.vpn.core.ServerNode
-import app.vpn.core.ServerPing
 import app.vpn.core.parseIsoEpochSeconds
 import java.net.URI
 import java.time.Instant
@@ -119,7 +118,6 @@ fun HomeScreen(
     onSelectServer: (ServerNode) -> Unit,
     onPing: () -> Unit,
     onPingOne: (ServerNode) -> Unit,
-    onFastest: () -> Unit,
     onBuy: () -> Unit,
     onOpenRoulette: (() -> Unit)?,
     onOpenOptions: (() -> Unit)?,
@@ -225,7 +223,7 @@ fun HomeScreen(
             }
             if (showServers) {
                 ServerList(
-                    state, danger, mutedColor, config.pingAuto, onSelectServer, onPing, onPingOne, onFastest,
+                    state, danger, mutedColor, config.pingAuto, onSelectServer, onPing, onPingOne,
                     Modifier.width(paneWidth).fillMaxHeight().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(if (space) Color(0xF51B140E) else MaterialTheme.colorScheme.surfaceVariant),
                 )
             } else { Spacer(Modifier.width(paneWidth)) }
@@ -352,16 +350,14 @@ private fun ServerList(
     onSelect: (ServerNode) -> Unit,
     onPing: () -> Unit,
     onPingOne: (ServerNode) -> Unit,
-    onFastest: () -> Unit,
     modifier: Modifier,
 ) {
-    var sortByPing by remember { mutableStateOf(false) }
     LaunchedEffect(state.nodes.size, autoPing) { if (autoPing && state.nodes.isNotEmpty()) onPing() }
     Column(modifier.padding(16.dp)) {
         Text("Серверы", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        ServerActions(state, sortByPing, onPing, { sortByPing = !sortByPing }, onFastest, Modifier.padding(vertical = 8.dp))
+        ServerRefreshButton(state, onPing, Modifier.padding(vertical = 8.dp))
         if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = mutedColor)
-        val nodes = if (sortByPing) ServerPing.sorted(state.nodes, state.pings) else state.nodes
+        val nodes = state.nodes
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             items(nodes, key = { it.id }) { node ->
                 ServerRow(node, state, mutedColor, onSelect = { onSelect(node) }, onPing = { onPingOne(node) })
