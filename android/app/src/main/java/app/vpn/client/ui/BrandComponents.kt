@@ -381,19 +381,19 @@ fun RemnaClientId(state: UiState, host: String) {
     val id = state.profile?.remnawaveUuid
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     BoxWithConstraints(Modifier.widthIn(max = 700.dp).fillMaxWidth()) {
-        val hostWidth = maxWidth * 0.75f
+        val idWidth = maxWidth * 0.52f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.TextButton(
                 onClick = { id?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) } },
                 enabled = id != null,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(max = idWidth),
             ) {
                 Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Text(
                 host,
-                modifier = Modifier.widthIn(max = hostWidth).padding(start = 4.dp, end = 4.dp),
+                modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
