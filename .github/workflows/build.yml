@@ -105,8 +105,8 @@ jobs:
           APK=android/app/build/outputs/apk/release/KVNUncleMisha.apk
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           PERMISSIONS=$("$(dirname "$APKSIGNER")/aapt" dump permissions "$APK")
-          if grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$PERMISSIONS"; then
-            echo "::error::The Android release must not request permission to install packages"
+          if ! grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$PERMISSIONS"; then
+            echo "::error::The standalone Android release must declare permission for user-confirmed installation"
             exit 1
           fi
           if "$(dirname "$APKSIGNER")/aapt" dump badging "$APK" | grep -Fq "application-debuggable"; then
