@@ -57,6 +57,7 @@ import app.vpn.core.RemoteConfig
 import coil.compose.AsyncImage
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.ServerNode
+import app.vpn.core.Speed
 import app.vpn.core.parseIsoEpochSeconds
 import java.time.Instant
 import java.time.ZoneId
@@ -163,10 +164,12 @@ fun HomeScreen(
             for (block in config.homeBlocks) when (block) {
                 "connect" -> {
                     ConnectButton(config, tunnel, logoUrl, textColor, mutedColor, needsPlan, hadPlan, onBuy, onConnect, onDisconnect)
-                    GradientButton(BYPASS_BUTTON_TEXT, onOpenBypass, multiline = true)
+                    if (tunnel is TunnelState.Connected) {
+                        SpeedPulse(state.speed ?: Speed(0, 0))
+                    } else {
+                        GradientButton(BYPASS_BUTTON_TEXT, onOpenBypass, multiline = true)
+                    }
                     if (needsPlan) PlanOffers(state, onBuy, onTrial)
-                    val speed = state.speed
-                    if (tunnel is TunnelState.Connected && speed != null) SpeedPulse(speed)
                 }
                 "traffic" -> Unit // Трафик и пинг показаны под ID без отдельной карточки.
                 "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
