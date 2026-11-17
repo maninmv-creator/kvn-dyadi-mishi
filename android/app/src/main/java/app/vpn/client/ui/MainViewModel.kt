@@ -9,6 +9,8 @@ import app.vpn.client.data.ApiException
 import app.vpn.client.data.LoadedSubscription
 import app.vpn.client.notify.AdminPostNotifications
 import app.vpn.client.vpn.Tunnel
+import app.vpn.core.ServerPing
+import app.vpn.core.ActiveVpnHost
 import app.vpn.core.Json
 import app.vpn.core.asList
 import app.vpn.core.PingConfig
@@ -132,7 +134,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var telegramJob: Job? = null
     private var lastRefresh = 0L
 
+    private var pingBatch: Job? = null
+    private var availabilityRefresh: Job? = null
+
     init {
+        viewModelScope.launch {
+            while (true) {
+                delay(60_000)
+                val state = _state.value
+                if (loggedIn.value && !state.refreshing && state.deviceLimitSubscription == null) {
+                    val retry = if (tunnel.value is TunnelState.Connected &&
+                        state.selectedNode?.name?.let(ActiveVpnHost::isAutomatic) == true
+                    ) state.nodes.filterNot { ActiveVpnHost.isAutomatic(it.name) }
+                    else ServerPing.unavailable(state.nodes, state.pings)
+                    if (retry.isNotEmpty()) probeServers(retry)
+                }
+            }
+        }
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         app.subscriptions.cached()?.takeIf { loggedIn.value }?.let { c ->
             _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped, fromCache = true) }
@@ -575,7 +593,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         try {
-            Tunnel.start(app, node, config.value, _state.value.nodes)
+            Tunnel.start(app, ServerPing.automaticProfile(node, _state.value.nodes, _state.value.pings), config.value, _state.value.nodes)
         } catch (e: Exception) {
             show("Не удалось применить настройки подключения.")
         }
@@ -584,21 +602,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnect() = Tunnel.stop(app)
 
     /** Проверяет все серверы, не больше восьми одновременно. */
-    fun pingAll() {
-        // Для GET на каждый сервер запускается ядро, поэтому одновременно их меньше.
-        val limit = Semaphore(if (config.value.pingMethod == "get") 4 else 8)
-        _state.value.nodes.forEach { node -> viewModelScope.launch { limit.withPermit { measure(node) } } }
-    }
+    fun pingAll() = probeServers(_state.value.nodes)
 
     fun pingOne(node: ServerNode) {
-        viewModelScope.launch { measure(node) }
+        viewModelScope.launch {
+            val before = _state.value
+            measure(node)
+            if (pingBatch?.isActive != true) availabilityChanged(before)
+        }
+    }
+
+    private fun probeServers(nodes: List<ServerNode>) {
+        if (pingBatch?.isActive == true) return
+        pingBatch = viewModelScope.launch {
+            val before = _state.value
+            val limit = Semaphore(if (config.value.pingMethod == "get") 4 else 8)
+            kotlinx.coroutines.coroutineScope {
+                nodes.forEach { node -> launch { limit.withPermit { measure(node) } } }
+            }
+            availabilityChanged(before)
+        }
+    }
+
+    private fun availabilityChanged(before: UiState) {
+        val after = _state.value
+        if (!loggedIn.value || before.selectedSubscriptionId != after.selectedSubscriptionId) return
+        if (ServerPing.unavailable(before.nodes, before.pings).map { it.id }.toSet() ==
+            ServerPing.unavailable(after.nodes, after.pings).map { it.id }.toSet()) return
+
+        val selected = after.selectedNode
+        if (selected != null && ActiveVpnHost.isAutomatic(selected.name) && tunnel.value is TunnelState.Connected &&
+            ServerPing.automaticProfile(selected, after.nodes, before.pings) != ServerPing.automaticProfile(selected, after.nodes, after.pings)
+        ) connect()
+
+        if (availabilityRefresh?.isActive == true) return
+        availabilityRefresh = viewModelScope.launch {
+            while (_state.value.refreshing) delay(250)
+            if (loggedIn.value && _state.value.selectedSubscriptionId == after.selectedSubscriptionId) refresh()
+        }
     }
 
     private suspend fun measure(node: ServerNode) {
-        if (node.id in _state.value.pinging) return
+        val initial = _state.value
+        if (node.id in initial.pinging) return
         _state.update { it.copy(pinging = it.pinging + node.id) }
-        val ms = withContext(Dispatchers.IO) { ping(node) }
-        _state.update { it.copy(pings = it.pings + (node.id to ms), pinging = it.pinging - node.id) }
+        try {
+            val ms = withContext(Dispatchers.IO) { ping(node) }
+            _state.update {
+                if (it.selectedSubscriptionId == initial.selectedSubscriptionId && node in it.nodes) {
+                    it.copy(pings = it.pings + (node.id to ms))
+                } else it
+            }
+        } finally {
+            _state.update { it.copy(pinging = it.pinging - node.id) }
+        }
     }
 
     private fun ping(node: ServerNode): Long? {

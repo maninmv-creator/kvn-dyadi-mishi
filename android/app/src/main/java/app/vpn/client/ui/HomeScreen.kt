@@ -57,6 +57,7 @@ import app.vpn.core.RemoteConfig
 import coil.compose.AsyncImage
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.ServerNode
+import app.vpn.core.ServerPing
 import app.vpn.core.Speed
 import app.vpn.core.parseIsoEpochSeconds
 import java.time.Instant
@@ -232,7 +233,7 @@ private fun ServerPanel(
     val surface = if (space) Color(0xEB081626) else colors.surfaceVariant
     val content = if (space) Color(0xFFE8F6FF) else colors.onSurface
     val muted = if (space) Color(0xFFBAA58B) else colors.onSurfaceVariant
-    val ordered = state.nodes
+    val ordered = ServerPing.displayOrder(state.nodes, state.pings)
     val selected = state.selectedNode
     val visible = if (showAll) ordered else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
     CompositionLocalProvider(LocalContentColor provides content) {

@@ -9,6 +9,8 @@ import app.vpn.client.data.RunningApp
 import app.vpn.client.data.RunningApps
 import app.vpn.client.data.WebCabinetServer
 import app.vpn.client.data.WebCabinetWindow
+import app.vpn.core.ServerPing
+import app.vpn.core.ActiveVpnHost
 import app.vpn.core.SubscriptionClient
 import app.vpn.core.AppUpdate
 import app.vpn.core.PingConfig
@@ -178,7 +180,23 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     private var telegramJob: Job? = null
     private var startupJob: Job? = null
 
+    private var pingBatch: Job? = null
+    private var availabilityRefresh: Job? = null
+
     init {
+        scope.launch {
+            while (true) {
+                delay(60_000)
+                val state = _state.value
+                if (loggedIn.value && !state.refreshing && state.deviceLimitSubscription == null) {
+                    val retry = if (tunnel.value is TunnelState.Connected &&
+                        state.selectedNode?.name?.let(ActiveVpnHost::isAutomatic) == true
+                    ) state.nodes.filterNot { ActiveVpnHost.isAutomatic(it.name) }
+                    else ServerPing.unavailable(state.nodes, state.pings)
+                    if (retry.isNotEmpty()) probeServers(retry)
+                }
+            }
+        }
         if (store.get("traffic_mode_v2") != "true") {
             store.put(KEY_MODE, "tun")
             store.put("traffic_mode_v2", "true")
@@ -704,26 +722,65 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             show(if (_state.value.subscription == null) "Сначала оформите подписку." else "Серверы ещё не загружены.")
             return
         }
-        tunnelController.start(node, _config.value, _state.value.mode, _state.value.bypassApps, _state.value.nodes)
+        tunnelController.start(ServerPing.automaticProfile(node, _state.value.nodes, _state.value.pings), _config.value, _state.value.mode, _state.value.bypassApps, _state.value.nodes)
     }
 
     fun disconnect() { startupJob?.cancel(); tunnelController.stop() }
 
-    fun pingAll() {
-        // Для GET на каждый сервер запускается ядро, поэтому одновременно их меньше.
-        val limit = Semaphore(8)
-        _state.value.nodes.forEach { node -> scope.launch { limit.withPermit { measure(node) } } }
-    }
+    fun pingAll() = probeServers(_state.value.nodes)
 
     fun pingOne(node: ServerNode) {
-        scope.launch { measure(node) }
+        scope.launch {
+            val before = _state.value
+            measure(node)
+            if (pingBatch?.isActive != true) availabilityChanged(before)
+        }
+    }
+
+    private fun probeServers(nodes: List<ServerNode>) {
+        if (pingBatch?.isActive == true) return
+        pingBatch = scope.launch {
+            val before = _state.value
+            val limit = Semaphore(8)
+            kotlinx.coroutines.coroutineScope {
+                nodes.forEach { node -> launch { limit.withPermit { measure(node) } } }
+            }
+            availabilityChanged(before)
+        }
+    }
+
+    private fun availabilityChanged(before: UiState) {
+        val after = _state.value
+        if (!loggedIn.value || before.selectedSubscriptionId != after.selectedSubscriptionId) return
+        if (ServerPing.unavailable(before.nodes, before.pings).map { it.id }.toSet() ==
+            ServerPing.unavailable(after.nodes, after.pings).map { it.id }.toSet()) return
+
+        val selected = after.selectedNode
+        if (selected != null && ActiveVpnHost.isAutomatic(selected.name) && tunnel.value is TunnelState.Connected &&
+            ServerPing.automaticProfile(selected, after.nodes, before.pings) != ServerPing.automaticProfile(selected, after.nodes, after.pings)
+        ) connect()
+
+        if (availabilityRefresh?.isActive == true) return
+        availabilityRefresh = scope.launch {
+            while (_state.value.refreshing) delay(250)
+            if (loggedIn.value && _state.value.selectedSubscriptionId == after.selectedSubscriptionId) refresh()
+        }
     }
 
     private suspend fun measure(node: ServerNode) {
-        if (node.id in _state.value.pinging) return
+        val initial = _state.value
+        if (node.id in initial.pinging) return
         _state.update { it.copy(pinging = it.pinging + node.id) }
-        val ms = withContext(Dispatchers.IO) { ping(node) }
-        _state.update { it.copy(pings = it.pings + (node.id to ms), pinging = it.pinging - node.id) }
+        try {
+            val ms = withContext(Dispatchers.IO) { ping(node) }
+            _state.update {
+                if (it.selectedSubscriptionId == initial.selectedSubscriptionId && node in it.nodes) {
+                    it.copy(pings = it.pings + (node.id to ms))
+                } else it
+            }
+        } finally {
+            _state.update { it.copy(pinging = it.pinging - node.id) }
+        }
     }
 
     private fun ping(node: ServerNode): Long? {

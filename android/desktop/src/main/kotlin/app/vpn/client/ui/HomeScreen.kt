@@ -62,6 +62,7 @@ import app.vpn.core.ActiveVpnHost
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.RemoteConfig
 import app.vpn.core.ServerNode
+import app.vpn.core.ServerPing
 import app.vpn.core.parseIsoEpochSeconds
 import java.net.URI
 import java.time.Instant
@@ -357,7 +358,7 @@ private fun ServerList(
         Text("Серверы", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         ServerRefreshButton(state, onPing, Modifier.padding(vertical = 8.dp))
         if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = mutedColor)
-        val nodes = state.nodes
+        val nodes = ServerPing.displayOrder(state.nodes, state.pings)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             items(nodes, key = { it.id }) { node ->
                 ServerRow(node, state, mutedColor, onSelect = { onSelect(node) }, onPing = { onPingOne(node) })

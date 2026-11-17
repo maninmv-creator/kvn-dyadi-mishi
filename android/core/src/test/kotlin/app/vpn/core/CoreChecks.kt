@@ -399,6 +399,26 @@ fun main(args: Array<String>) {
     eq("Для сторонней подписки без настройки действует обычный User-Agent",
         SubscriptionClient.userAgent("https://unclemisha.ru@example.org/", "2.0.17", "", "fallback"), "fallback")
 
+    val automatic = namedNodes.first().copy(id = "auto", name = "VPN — Автовыбор")
+    val panelOrder = listOf(automatic) + namedNodes
+    val unreachable = mapOf(namedNodes[0].id to null, namedNodes[1].id to 120L)
+    eq("Нет ответа переносит сервер вниз, не меняя порядок остальных",
+        ServerPing.displayOrder(panelOrder, unreachable),
+        listOf(automatic, namedNodes[1], namedNodes[2], namedNodes[0]))
+    eq("Успешный пинг возвращает сервер на место",
+        ServerPing.displayOrder(panelOrder, unreachable + (namedNodes[0].id to 200L)), panelOrder)
+    val candidates = listOf(namedNodes[0].outbound + ("tag" to "proxy"), namedNodes[1].outbound + ("tag" to "proxy-ws"))
+    val autoProfile = automatic.copy(profile = mapOf(
+        "outbounds" to candidates,
+        "routing" to mapOf("balancers" to listOf(mapOf("selector" to listOf("proxy"), "fallbackTag" to "proxy"))),
+    ))
+    val repaired = ServerPing.automaticProfile(autoProfile, panelOrder, unreachable)
+        .profile?.get("routing").asObj()["balancers"].asList().single().asObj()
+    eq("Работающий участник заменяет недоступный резервный выход", repaired.str("fallbackTag"), "proxy-ws")
+    eq("Недоступный выход исключён из выбора", repaired.strings("selector"), listOf("proxy-ws"))
+    eq("После восстановления балансировщик снова использует исходный профиль",
+        ServerPing.automaticProfile(autoProfile, panelOrder, unreachable + (namedNodes[0].id to 200L)), autoProfile)
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }
