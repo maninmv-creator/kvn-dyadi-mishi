@@ -423,7 +423,7 @@ fun CyberOrb(
             // The bundled bear is always visible, including offline and on first launch.
             // Keep image rendering independent from the decorative glow and blend effects.
             Image(
-                painter = appLogoPainter(),
+                painter = connectBearPainter(),
                 contentDescription = "Медведь — " + title,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(logoSize.dp).graphicsLayer {

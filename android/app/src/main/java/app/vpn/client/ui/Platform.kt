@@ -20,3 +20,6 @@ fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = Co
 
 @Composable
 fun appFontFamily(): FontFamily = FontFamily(Font(R.font.onest))
+
+@Composable
+fun connectBearPainter(): Painter = painterResource(R.drawable.connect_bear)

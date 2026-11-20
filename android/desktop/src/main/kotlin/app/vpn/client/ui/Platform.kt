@@ -39,3 +39,8 @@ fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = Co
 
 @Composable
 fun appFontFamily(): FontFamily = remember { FontFamily(Font("fonts/onest.ttf")) }
+
+@Composable
+fun connectBearPainter(): Painter = remember {
+    BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/connect-bear.png"))).toComposeImageBitmap())
+}
