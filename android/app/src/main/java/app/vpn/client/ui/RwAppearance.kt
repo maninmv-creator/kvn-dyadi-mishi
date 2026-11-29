@@ -3,11 +3,13 @@ package app.vpn.client.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,9 +46,12 @@ fun AppearanceToggle(modifier: Modifier = Modifier) {
     val dark = LocalDarkAppearance.current
     val action = LocalThemeToggle.current
     val label = if (dark) "Включить светлую тему" else "Включить тёмную тему"
-    ActionHint(label) {
-        IconButton(onClick = action, modifier = modifier.size(40.dp).semantics { contentDescription = label }) {
-            Text(if (dark) "☀" else "☾", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+    Box(modifier.size(40.dp)) {
+        ActionHint(label) {
+            IconButton(onClick = action, modifier = Modifier.fillMaxSize().semantics { contentDescription = label }) {
+                Icon(if (dark) TabIcons.Light else TabIcons.Dark, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+            }
         }
     }
 }
