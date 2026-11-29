@@ -44,11 +44,11 @@ fun main() = runBlocking {
         check(rw.subscriptions().isEmpty())
         check(server.takeRequest().path == "/api/client/subscriptions")
 
-        val subscriptionList = """[{"subscription":{"id":17,"mirror":{"status":"active"}},"subscription_url":null}]"""
+        val subscriptionList = """[{"subscription":{"id":17,"client_id":81,"remna":{"user_id":230},"mirror":{"status":"active"}},"subscription_url":null}]"""
         val detail = """{"subscription":{"id":17},"subscription_url":"https://example.invalid/owned-subscription"}"""
         reply(subscriptionList)
         val listed = rw.subscriptions().single()
-        check(listed.id == "17" && listed.subscriptionUrl == null)
+        check(listed.id == "17" && listed.remnawaveId == "230" && listed.subscriptionUrl == null)
         check(server.takeRequest().path == "/api/client/subscriptions")
         reply(detail)
         check(rw.connectionUrl(listed) == "https://example.invalid/owned-subscription")
@@ -68,7 +68,7 @@ fun main() = runBlocking {
         val beforeKey = server.requestCount
         rw.loginKey("https://example.invalid/subscription")
         check(session.subscriptionOnly && session.access == null)
-        check(rw.subscriptions().single().subscriptionUrl == "https://example.invalid/subscription")
+        check(rw.subscriptions().single().let { it.subscriptionUrl == "https://example.invalid/subscription" && it.remnawaveId == null })
         check(rw.connectionUrl(rw.subscriptions().single()) == "https://example.invalid/subscription")
         check(rw.accountProfile() == null)
         check(runCatching { rw.paymentMethods() }.exceptionOrNull() is ApiException)
@@ -81,6 +81,9 @@ fun main() = runBlocking {
         reply("""{"status":"confirmed","login":{"token":"rw-test-telegram","principal":{"client_id":230}}}""")
         rw.awaitTelegramLogin(telegram)
         check(server.takeRequest().path == "/api/client/auth/telegram/status")
+        reply(subscriptionList)
+        check(rw.subscriptions().single().remnawaveId == "230")
+        check(server.takeRequest().path == "/api/client/subscriptions")
         reply(detail)
         check(rw.connectionUrl(listed) == "https://example.invalid/owned-subscription")
         check(server.takeRequest().let { it.path == "/api/client/subscriptions/17" && it.getHeader("Authorization") == "Bearer rw-test-telegram" })

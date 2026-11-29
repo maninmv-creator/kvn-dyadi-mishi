@@ -386,10 +386,12 @@ private fun SubscriptionSummaryCard(sub: app.vpn.core.Subscription, onRenew: () 
     }
 }
 
-/** Canonical Remnawave UUID; never fall back to the cabinet account ID. */
+internal val UiState.remnawaveId: String?
+    get() = subscription?.remnawaveId ?: profile?.remnawaveUuid
+
 @Composable
 fun RemnaClientId(state: UiState, host: String) {
-    val id = state.profile?.remnawaveUuid
+    val id = state.remnawaveId
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     BoxWithConstraints(Modifier.widthIn(max = 700.dp).fillMaxWidth()) {
         val idWidth = maxWidth * 0.52f
@@ -399,7 +401,7 @@ fun RemnaClientId(state: UiState, host: String) {
                 enabled = id != null,
                 modifier = Modifier.widthIn(max = idWidth),
             ) {
-                Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else if (state.profile != null) "ещё не назначен" else "недоступен"),
+                Text("Ваш ID — " + (id ?: if (state.profileLoading) "загружаем…" else "недоступен"),
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Text(

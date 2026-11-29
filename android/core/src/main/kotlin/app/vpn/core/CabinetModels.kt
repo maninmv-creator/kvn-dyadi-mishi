@@ -20,6 +20,7 @@ data class Subscription(
     val isTrial: Boolean,
     val isSecondary: Boolean = false,
     val periodDays: Int? = null,
+    val remnawaveId: String? = null,
 ) {
     val isUsable: Boolean get() = status.lowercase() in setOf("active", "trial")
     val displayName: String get() = tariffName ?: if (isTrial) "Пробный период" else "Подписка"

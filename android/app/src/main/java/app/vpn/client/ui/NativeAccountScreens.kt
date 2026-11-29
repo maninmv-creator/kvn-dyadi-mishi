@@ -183,7 +183,7 @@ fun NativeProfileScreen(
                 }
             }
             AccountCard("Аккаунт") {
-                Text("ID Remnawave: ${profile.remnawaveUuid ?: "ещё не назначен"}", fontSize = 14.sp)
+                Text("ID Remnawave: ${state.remnawaveId ?: "недоступен"}", fontSize = 14.sp)
                 Text("Язык: ${if (profile.language == "ru") "Русский" else profile.language.uppercase()}")
                 Text("Валюта: ${if (profile.currency.equals("rub", true)) "Российский рубль" else profile.currency.uppercase()}")
                 profile.createdAt?.let { Text("Дата регистрации: " + it.substringBefore('T')) }

@@ -28,7 +28,8 @@ object RwMapper {
             m.dbl("traffic_limit_bytes") / GB, m.dbl("traffic_used_bytes") / GB,
             (m["hwid_limit"] as? Number)?.toInt() ?: s.int("device_limit"),
             m.strOrNull("expire_at"), view.strOrNull("subscription_url"), s.str("kind") == "trial",
-            periodDays = view["progress"].asObj().int("days_total").takeIf { it > 0 })
+            periodDays = view["progress"].asObj().int("days_total").takeIf { it > 0 },
+            remnawaveId = (s["remna"].asObj()["user_id"] as? Long)?.takeIf { it > 0 }?.toString())
     }
     fun tariffs(body: Any?): PurchaseOptions {
         val items = body.asObj()["tariffs"].asList().map { raw ->
