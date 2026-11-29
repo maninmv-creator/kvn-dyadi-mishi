@@ -132,7 +132,7 @@ fun IosTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
         Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             items.forEachIndexed { index, item ->
                 val active = index == selected
-                val tint = if (active) colors.primary else colors.onSurfaceVariant
+                val tint = if (!active) colors.onSurfaceVariant else if (LocalDarkAppearance.current) colors.primary else Color(0xFF85475B)
                 Column(
                     Modifier.weight(1f).heightIn(min = 60.dp).clip(shape)
                         .background(if (active) colors.primary.copy(alpha = 0.12f) else Color.Transparent)

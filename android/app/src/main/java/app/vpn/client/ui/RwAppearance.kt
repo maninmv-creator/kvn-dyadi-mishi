@@ -29,11 +29,11 @@ val LocalThemeToggle = staticCompositionLocalOf<() -> Unit> { {} }
 /** UI-only projection. Never writes local appearance into API or VPN settings. */
 fun rwAppearance(source: RemoteConfig, dark: Boolean): RemoteConfig {
     val palette = if (dark) mapOf(
-        "primary" to "#FF4D79", "accent" to "#FF4D79", "onPrimary" to "#101114",
+        "primary" to "#E5A0B4", "accent" to "#E5A0B4", "onPrimary" to "#101114",
         "background" to "#0B0C0F", "surface" to "#16181C", "text" to "#F1F2F4",
         "muted" to "#A3AAB5", "success" to "#3DD68C", "danger" to "#FF6166",
     ) else mapOf(
-        "primary" to "#FF4D79", "accent" to "#FF4D79", "onPrimary" to "#101114",
+        "primary" to "#D995A9", "accent" to "#D995A9", "onPrimary" to "#101114",
         "background" to "#F2F3F6", "surface" to "#FFFFFF", "text" to "#0E1116",
         "muted" to "#5F6773", "success" to "#12733F", "danger" to "#C0262D",
     )

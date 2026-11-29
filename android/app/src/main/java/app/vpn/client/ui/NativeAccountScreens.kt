@@ -120,6 +120,7 @@ fun NativeProfileScreen(
     onOpenBalance: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
+    onConfirmAccount: (() -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
     var editEmail by remember { mutableStateOf(false) }
@@ -160,7 +161,9 @@ fun NativeProfileScreen(
         if (state.subscription?.id == "imported") {
             AccountCard("Подключение по ключу") {
                 Text("VPN доступен по ключу. Войдите по почте и паролю или через Telegram, чтобы открыть данные аккаунта.")
-                OutlinedButton(onClick = { askLogout = true }) { Text("Перейти ко входу в аккаунт") }
+                onConfirmAccount?.let { confirm ->
+                    OutlinedButton(onClick = confirm) { Text("Подтвердить вход") }
+                }
             }
         } else if (profile == null) {
             Text(if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)

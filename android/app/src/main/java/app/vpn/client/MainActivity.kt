@@ -238,6 +238,15 @@ open class MainActivity : ComponentActivity() {
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var splash by rememberSaveable { mutableStateOf(true) }
             var showBypassIntro by remember { mutableStateOf(!television && (application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
+            val keyOnly = state.subscription?.id == "imported"
+            var confirmAccount by remember { mutableStateOf(false) }
+            var accountPromptDismissed by remember { mutableStateOf(false) }
+            LaunchedEffect(keyOnly) {
+                if (!keyOnly) {
+                    confirmAccount = false
+                    accountPromptDismissed = false
+                }
+            }
             var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
             var telegramReminderDismissed by remember(loggedIn, state.profile?.id, state.loginOpening) { mutableStateOf(false) }
@@ -302,6 +311,13 @@ open class MainActivity : ComponentActivity() {
             }
 
             BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; (application as VpnApp).store.put("appearance_dark_v3", darkAppearance.toString()) }) {
+                if (keyOnly && tunnel is TunnelState.Connected && !accountPromptDismissed && !confirmAccount &&
+                    !splash && !showBypassIntro && state.update?.mandatory != true && (config.emailLogin || config.telegramLogin)) {
+                    app.vpn.client.ui.ConnectedAccountPrompt(
+                        onConfirm = { accountPromptDismissed = true; confirmAccount = true },
+                        onLater = { accountPromptDismissed = true },
+                    )
+                }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
                         state.configFailed -> Column(
@@ -322,7 +338,7 @@ open class MainActivity : ComponentActivity() {
                             containerColor = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onBackground,
                             bottomBar = {
-                                if (loggedIn) {
+                                if (loggedIn && !confirmAccount) {
                                     IosTabBar(
                                         items = buildList {
                                             add(TabItem("Главная", TabIcons.Home))
@@ -343,13 +359,14 @@ open class MainActivity : ComponentActivity() {
                                         onBack = { tab = if (loggedIn) 4 else 0 },
                                     )
                                     tab == 6 -> BypassScreen(state, vm::loadInstalledApps, vm::toggleBypass) { tab = 0 }
-                                    !loggedIn -> LoginScreen(
+                                    (!loggedIn || (keyOnly && confirmAccount)) -> LoginScreen(
                                         config, state, logoUrl,
                                         onEmail = vm::loginEmail,
                                         onRegister = vm::register,
                                         onVerifyRegistration = vm::verifyRegistration,
                                         onTelegram = { vm.loginTelegram(::openExternal) },
                                         onCancelTelegram = vm::cancelTelegram,
+                                        onBackToVpn = if (keyOnly) ({ vm.cancelTelegram(); confirmAccount = false }) else null,
                                         onKey = vm::loginKey,
                                         onScanQr = if (television) null else ::scanQr,
                                         onReceiveTv = if (television) ({ tab = 11 }) else null,
@@ -405,6 +422,7 @@ open class MainActivity : ComponentActivity() {
                                     state, vm::refreshCabinet, vm::linkTelegram, vm::linkEmail, vm::changePassword,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                     onLogout = { vm.logout(); tab = 0 }, onBack = { tab = 0 },
+                                    onConfirmAccount = if (config.emailLogin || config.telegramLogin) ({ confirmAccount = true }) else null,
                                 )
                                 tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
                                     state, vm::refreshCabinet, vm::selectSubscription, vm::buyExtraOption,

@@ -220,6 +220,15 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         var tab by remember { mutableIntStateOf(0) }
         var splash by remember { mutableStateOf(true) }
         var showBypassIntro by remember { mutableStateOf(model.store.get("bypass_intro_seen_v1") != "true") }
+        val keyOnly = state.subscription?.id == "imported"
+        var confirmAccount by remember { mutableStateOf(false) }
+        var accountPromptDismissed by remember { mutableStateOf(false) }
+        LaunchedEffect(keyOnly) {
+            if (!keyOnly) {
+                confirmAccount = false
+                accountPromptDismissed = false
+            }
+        }
         var dismissedUpdate by remember { mutableStateOf(-1L) }
         var cabinetPath by remember { mutableStateOf("/cabinet/dashboard") }
         val logoUrl = model.logoUrl
@@ -275,6 +284,13 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         }
 
         BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; model.store.put("appearance_dark_v3", darkAppearance.toString()) }) {
+            if (keyOnly && tunnel is TunnelState.Connected && !accountPromptDismissed && !confirmAccount &&
+                !splash && !showBypassIntro && state.update?.mandatory != true && (config.emailLogin || config.telegramLogin)) {
+                app.vpn.client.ui.ConnectedAccountPrompt(
+                    onConfirm = { accountPromptDismissed = true; confirmAccount = true },
+                    onLater = { accountPromptDismissed = true },
+                )
+            }
             Box(Modifier.fillMaxSize()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when {
@@ -295,7 +311,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                         containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onBackground,
                         bottomBar = {
-                            if (loggedIn) {
+                            if (loggedIn && !confirmAccount) {
                                 IosTabBar(
                                     items = buildList {
                                         add(TabItem("Главная", TabIcons.Home))
@@ -312,13 +328,14 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                         Box(Modifier.padding(padding)) {
                             when {
                                 tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 0 }
-                                !loggedIn -> LoginScreen(
+                                (!loggedIn || (keyOnly && confirmAccount)) -> LoginScreen(
                                     config, state, logoUrl,
                                     onEmail = model::loginEmail,
                                     onRegister = model::register,
                                     onVerifyRegistration = model::verifyRegistration,
                                     onTelegram = { model.loginTelegram(::openAppLink) },
                                     onCancelTelegram = model::cancelTelegram,
+                                    onBackToVpn = if (keyOnly) ({ model.cancelTelegram(); confirmAccount = false }) else null,
                                     onKey = model::loginKey,
                                     onScanQr = ::scanQrFile,
                                 )
@@ -364,6 +381,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     state, model::refreshCabinet, model::linkTelegram, model::linkEmail, model::changePassword,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                     onLogout = { model.logout(); tab = 0 }, onBack = { tab = 0 },
+                                    onConfirmAccount = if (config.emailLogin || config.telegramLogin) ({ confirmAccount = true }) else null,
                                 )
                                 tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
                                     state, model::refreshCabinet, model::selectSubscription, model::buyExtraOption,

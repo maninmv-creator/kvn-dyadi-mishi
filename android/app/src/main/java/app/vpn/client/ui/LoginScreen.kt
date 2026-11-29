@@ -1,5 +1,6 @@
 package app.vpn.client.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -80,20 +81,16 @@ fun LoginScreen(
     onVerifyRegistration: (String) -> Unit,
     onScanQr: ScanQr? = null,
     onReceiveTv: (() -> Unit)? = null,
+    onBackToVpn: (() -> Unit)? = null,
 ) {
+    BackHandler(enabled = onBackToVpn != null && !state.busy) { onBackToVpn?.invoke() }
     val tabs = buildList {
         if (config.emailLogin) add(LoginTab.EMAIL)
         if (config.telegramLogin) add(LoginTab.TELEGRAM)
-        if (config.keyLogin) add(LoginTab.KEY)
+        if (config.keyLogin && onBackToVpn == null) add(LoginTab.KEY)
     }
     var selectedName by rememberSaveable { mutableStateOf(tabs.firstOrNull()?.name.orEmpty()) }
     var registering by rememberSaveable { mutableStateOf(false) }
-    var pendingKey by remember { mutableStateOf<String?>(null) }
-    val verifyKey = config.botType == "rw" || (config.botType == "stealthnet" &&
-        runCatching { java.net.URI(config.cabinetBaseUrl).host }.getOrNull() == "unclemisha.ru")
-    val submitKey: (String) -> Unit = { key ->
-        if (verifyKey && (config.emailLogin || config.telegramLogin)) pendingKey = key else onKey(key)
-    }
     val selected = tabs.firstOrNull { it.name == selectedName } ?: tabs.firstOrNull()
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
@@ -121,7 +118,7 @@ fun LoginScreen(
                 when (tab) {
                     LoginTab.EMAIL -> EmailForm(config, state, registering && config.registrationEnabled, onEmail, onRegister, onVerifyRegistration)
                     LoginTab.TELEGRAM -> TelegramForm(state, onTelegram, onCancelTelegram)
-                    LoginTab.KEY -> KeyForm(state, submitKey)
+                    LoginTab.KEY -> KeyForm(state, onKey)
                     null -> Text("Вход отключён в настройках приложения.", color = colors.onSurface)
                 }
             }
@@ -131,7 +128,7 @@ fun LoginScreen(
                 LoginField(code, { code = it.filter(Char::isDigit).take(6) }, "Код 2FA", TabIcons.Lock, KeyboardType.Number)
                 GradientButton("Подтвердить вход", { onVerifyRegistration(code) }, enabled = !state.busy && code.length == 6)
             }
-            if (config.registrationEnabled && config.emailLogin) {
+            if (onBackToVpn == null && config.registrationEnabled && config.emailLogin) {
                 BrandTextButton(onClick = {
                     selectedName = LoginTab.EMAIL.name
                     registering = !registering
@@ -139,35 +136,26 @@ fun LoginScreen(
                     Text(if (registering) "Уже есть аккаунт? Войти" else "Создать аккаунт")
                 }
             }
-            if (config.keyLogin && onScanQr != null) ImportSubscriptionQr(onScanQr, submitKey)
-            if (config.keyLogin && onReceiveTv != null) {
+            onBackToVpn?.let { back ->
+                TextButton(onClick = back, enabled = !state.busy) { Text("Вернуться к VPN") }
+            }
+            if (onBackToVpn == null && config.keyLogin && onScanQr != null) ImportSubscriptionQr(onScanQr, onKey)
+            if (onBackToVpn == null && config.keyLogin && onReceiveTv != null) {
                 BrandTextButton(onClick = onReceiveTv) { Text("Получить подписку с телефона") }
             }
         }
     }
-    pendingKey?.let { key ->
-        AlertDialog(
-            onDismissRequest = { pendingKey = null },
-            title = { Text("Подтвердите вход") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Войдите в свой аккаунт. Приложение загрузит серверы и данные подписок этого аккаунта.")
-                    if (config.emailLogin) TextButton(onClick = {
-                        pendingKey = null
-                        registering = false
-                        selectedName = LoginTab.EMAIL.name
-                    }) { Text("Подтвердить по почте и паролю") }
-                    if (config.telegramLogin) TextButton(onClick = {
-                        pendingKey = null
-                        selectedName = LoginTab.TELEGRAM.name
-                        onTelegram()
-                    }) { Text("Подтвердить через Telegram") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { pendingKey = null; onKey(key) }) { Text("Продолжить только с VPN") } },
-            dismissButton = { TextButton(onClick = { pendingKey = null }) { Text("Отмена") } },
-        )
-    }
+}
+
+@Composable
+fun ConnectedAccountPrompt(onConfirm: () -> Unit, onLater: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        title = { Text("Подтвердите вход в аккаунт") },
+        text = { Text("VPN уже подключён. Войдите по почте и паролю или через Telegram, чтобы открыть данные и управление подпиской.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Подтвердить вход") } },
+        dismissButton = { TextButton(onClick = onLater) { Text("Позже") } },
+    )
 }
 
 /** Вкладки входа: светящаяся подложка плавно переезжает к выбранной. */
