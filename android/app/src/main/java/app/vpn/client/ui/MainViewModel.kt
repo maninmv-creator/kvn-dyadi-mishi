@@ -339,6 +339,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyLoaded(loaded: LoadedSubscription) {
+        if (!app.subscriptions.isCurrent(loaded)) return
         val before = _state.value.selectedNode
         _state.update {
             it.copy(
@@ -419,7 +420,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun clearAccountView() {
+        communityRequest++
+        Tunnel.stop(app)
+        app.subscriptions.clear()
+        app.expiry.clear()
+        app.store.put(KEY_NODE, null)
+        app.store.put(KEY_SUB, null)
         _state.update { it.copy(profile = null, balance = null, telegramLinked = null, extraOptions = null,
+            subscriptions = emptyList(), selectedSubscriptionId = null, subscriptionsLoaded = false, nodes = emptyList(),
+            selectedNodeId = null, meta = null, pings = emptyMap(), subscriptionUpdatedAt = null,
             options = null, methods = emptyList(), trial = null, referralInfo = null, rouletteInfo = null,
             rouletteResult = null, rouletteEnabled = false, tickets = emptyList(), openTicket = null,
             devices = emptyList(), deviceOffers = emptyList(), devicesLoaded = false,
@@ -445,6 +454,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun verifyRegistration(link: String) = action {
         app.cabinet.verifyRegistration(link)
+        clearAccountView()
         _state.update { it.copy(verificationSent = false, authCodeRequired = false) }
         refresh()
     }

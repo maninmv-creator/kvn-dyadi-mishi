@@ -157,7 +157,13 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     }
     override suspend fun connectionUrl(subscription: Subscription) = subscription.subscriptionUrl
     private suspend fun me() = request("GET", "/client/me").body
-    override suspend fun accountProfile(): AccountProfile? = if (session.subscriptionOnly) null else RwMapper.profile(me(), telegramLinked())
+    override suspend fun accountProfile(): AccountProfile? {
+        if (session.subscriptionOnly) return null
+        val token = session.access
+        val profile = RwMapper.profile(me(), telegramLinked())
+        if (token != session.access) throw ApiException(409, "Аккаунт изменился. Обновите профиль.")
+        return profile
+    }
     override suspend fun balance() = if (session.subscriptionOnly) Balance("—", "₽") else RwMapper.balance(me())
     override suspend fun purchaseOptions() = RwMapper.tariffs(request("GET", if (session.access != null) "/client/catalog" else "/public/catalog", auth = session.access != null).body)
     override suspend fun purchaseTariff(tariff: Tariff, period: TariffPeriod, subscription: Subscription?): String {
@@ -288,7 +294,12 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         if (session.subscriptionOnly) return false
         return try { request("GET", "/client/m/roulette/state").body.asObj().bool("ready") } catch (e: ApiException) { if (e.status == 404) false else throw e }
     }
-    override suspend fun rouletteInfo(): RouletteInfo = RwMapper.roulette(request("GET", "/client/m/roulette/state").body, subscriptions())
+    override suspend fun rouletteInfo(): RouletteInfo {
+        val token = session.access
+        val info = RwMapper.roulette(request("GET", "/client/m/roulette/state").body, subscriptions())
+        if (token != session.access) throw ApiException(409, "Аккаунт изменился. Обновите рулетку.")
+        return info
+    }
     override suspend fun spinRoulette(subscriptionId: String?): RouletteResult = startSpin(subscriptionId, emptyMap())
     private suspend fun startSpin(subscriptionId: String?, answer: Map<String, Any?>): RouletteResult {
         if (RwMapper.rouletteBlocked(subscriptions())) throw ApiException(403, "Извините, вы не можете пользоваться рулеткой: срок подписки превышает 365 дней.")

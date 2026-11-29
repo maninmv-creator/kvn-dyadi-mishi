@@ -12,16 +12,21 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-data class LoadedSubscription(val parsed: ParsedSubscription, val meta: SubscriptionMeta, val fromCache: Boolean)
+data class LoadedSubscription(val parsed: ParsedSubscription, val meta: SubscriptionMeta, val fromCache: Boolean, val epoch: Long = 0)
 
 /** Скачивает подписку Remnawave. Заголовки x-hwid и x-device-* нужны для лимита устройств в панели. */
 class SubscriptionRepository(private val http: OkHttpClient, private val store: SecureStore) {
+    private val cacheLock = Any()
+    private val epoch = java.util.concurrent.atomic.AtomicLong()
+    fun isCurrent(loaded: LoadedSubscription) = loaded.epoch == epoch.get()
     private val emptyMeta = SubscriptionParser.parseMeta(emptyMap())
 
     val hwid: String
         get() = store.get(KEY_HWID) ?: UUID.randomUUID().toString().also { store.put(KEY_HWID, it) }
 
-    suspend fun load(url: String, userAgent: String): LoadedSubscription = withContext(Dispatchers.IO) {
+    suspend fun load(url: String, userAgent: String): LoadedSubscription {
+        val expectedEpoch = epoch.get()
+        return withContext(Dispatchers.IO) {
         if (!url.startsWith("https://")) throw ApiException(0, "Адрес подписки должен начинаться с https://")
         try {
             val request = Request.Builder().url(url)
@@ -37,27 +42,33 @@ class SubscriptionRepository(private val http: OkHttpClient, private val store: 
                 val body = response.body?.string().orEmpty()
                 val parsed = SubscriptionParser.parse(body)
                 if (parsed.nodes.isEmpty()) throw ApiException(0, "В подписке нет поддерживаемых серверов.")
-                store.put(KEY_CACHE, body)
-                store.put(KEY_URL, url)
+                synchronized(cacheLock) {
+                    if (expectedEpoch != epoch.get()) throw kotlinx.coroutines.CancellationException("Account changed")
+                    store.put(KEY_CACHE, body)
+                    store.put(KEY_URL, url)
+                }
                 val headers = response.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
-                LoadedSubscription(parsed, SubscriptionParser.parseMeta(headers), false)
+                LoadedSubscription(parsed, SubscriptionParser.parseMeta(headers), false, expectedEpoch)
             }
         } catch (e: java.io.IOException) {
             cached() ?: throw ApiException(0, "Не удалось загрузить серверы. Проверьте интернет.")
         }
     }
 
+    }
+
     /** Подписка из кэша нужна, когда сеть заблокирована и подключиться можно только к известному серверу. */
-    fun cached(): LoadedSubscription? {
-        val body = store.get(KEY_CACHE) ?: return null
+    fun cached(): LoadedSubscription? = synchronized(cacheLock) {
+        val body = store.get(KEY_CACHE) ?: return@synchronized null
         val parsed = SubscriptionParser.parse(body)
-        return if (parsed.nodes.isEmpty()) null else LoadedSubscription(parsed, emptyMeta, true)
+        if (parsed.nodes.isEmpty()) null else LoadedSubscription(parsed, emptyMeta, true, epoch.get())
     }
 
     /** Последняя рабочая ссылка: подписка обновится при запуске, даже если бот сейчас недоступен. */
-    fun savedUrl(): String? = store.get(KEY_URL)
+    fun savedUrl(): String? = synchronized(cacheLock) { store.get(KEY_URL) }
 
-    fun clear() {
+    fun clear() = synchronized(cacheLock) {
+        epoch.incrementAndGet()
         store.put(KEY_CACHE, null)
         store.put(KEY_URL, null)
     }

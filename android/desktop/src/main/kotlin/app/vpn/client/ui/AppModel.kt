@@ -180,6 +180,8 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         ),
     )
     val state: StateFlow<UiState> = _state
+    @Volatile private var accountGeneration = 0L
+    private val accountCacheLock = Any()
     private var telegramJob: Job? = null
     private var startupJob: Job? = null
 
@@ -489,6 +491,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     private suspend fun fetchSubscription(url: String) {
+        val expectedGeneration = accountGeneration
         val hwid = store.get(KEY_HWID) ?: UUID.randomUUID().toString().also { store.put(KEY_HWID, it) }
         val loaded = withContext(Dispatchers.IO) {
             try {
@@ -505,8 +508,11 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                     val body = r.body?.string().orEmpty()
                     val parsed = SubscriptionParser.parse(body)
                     if (parsed.nodes.isEmpty()) throw ApiException(0, "В подписке нет поддерживаемых серверов.")
-                    store.put(KEY_SUB_CACHE, body)
-                    store.put(KEY_SUB_URL, url)
+                    synchronized(accountCacheLock) {
+                        if (expectedGeneration != accountGeneration) throw CancellationException("Account changed")
+                        store.put(KEY_SUB_CACHE, body)
+                        store.put(KEY_SUB_URL, url)
+                    }
                     val headers = r.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
                     parsed to SubscriptionParser.parseMeta(headers)
                 }
@@ -514,6 +520,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 throw ApiException(0, "Не удалось загрузить серверы. Проверьте интернет.")
             }
         }
+        if (expectedGeneration != accountGeneration) throw CancellationException("Account changed")
         val before = _state.value.selectedNode
         _state.update {
             it.copy(nodes = loaded.first.nodes, skippedNodes = loaded.first.skipped, meta = loaded.second, fromCache = false, subscriptionUpdatedAt = System.currentTimeMillis())
@@ -540,7 +547,16 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     private fun clearAccountView() {
+        communityRequest++
+        startupJob?.cancel()
+        tunnelController.stop()
+        synchronized(accountCacheLock) {
+            accountGeneration++
+            for (key in listOf(KEY_SUB_CACHE, KEY_SUB_URL, KEY_NODE, KEY_SUB, KEY_SENT)) store.put(key, null)
+        }
         _state.update { it.copy(profile = null, balance = null, telegramLinked = null, extraOptions = null,
+            subscriptions = emptyList(), selectedSubscriptionId = null, subscriptionsLoaded = false, nodes = emptyList(),
+            selectedNodeId = null, meta = null, pings = emptyMap(), subscriptionUpdatedAt = null,
             options = null, methods = emptyList(), trial = null, referralInfo = null, rouletteInfo = null,
             rouletteResult = null, rouletteEnabled = false, tickets = emptyList(), openTicket = null,
             devices = emptyList(), deviceOffers = emptyList(), devicesLoaded = false,
@@ -566,6 +582,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun verifyRegistration(link: String) = action {
         cabinet.verifyRegistration(link)
+        clearAccountView()
         _state.update { it.copy(verificationSent = false, authCodeRequired = false) }
         refresh()
     }
