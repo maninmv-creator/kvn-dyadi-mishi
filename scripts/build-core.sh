@@ -18,6 +18,7 @@ while read -r module affected fixed; do
   current=$(go list -m -f '{{.Version}}' "$module")
   if [ "$current" = "$affected" ]; then go get "$module@$fixed"; fi
 done <<'SECURITY_PATCHES'
+github.com/gorilla/websocket v1.5.3 v1.5.4-0.20240701034025-d67f41855da4
 github.com/andybalholm/brotli v1.2.3 v1.2.7
 github.com/klauspost/compress v1.20.0 v1.20.2
 github.com/klauspost/compress v1.20.1 v1.20.2
