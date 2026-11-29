@@ -191,7 +191,7 @@ fun HomeScreen(
                             Text(state.selectedNode?.name ?: if (state.refreshing) "Загружаем…" else "Нет доступных серверов", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         "traffic" -> Info("Трафик") {
-                            state.subscription?.let { sub ->
+                            state.subscription?.takeUnless { it.id == "imported" }?.let { sub ->
                                 if (sub.trafficLimitGb <= 0.0) {
                                     Text("%.1f ГБ, без лимита".format(sub.trafficUsedGb))
                                 } else {
@@ -199,18 +199,20 @@ fun HomeScreen(
                                     Spacer(Modifier.height(6.dp))
                                     LinearProgressIndicator(progress = { (sub.trafficUsedGb / sub.trafficLimitGb).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                                 }
-                            } ?: Text("Данные подписки пока недоступны", fontSize = 12.sp)
+                            } ?: Text(state.meta?.takeIf { it.uploadBytes != null || it.downloadBytes != null }?.let {
+                                "%.1f ГБ использовано".format(((it.uploadBytes ?: 0) + (it.downloadBytes ?: 0)) / 1073741824.0)
+                            } ?: "Данные о трафике пока недоступны", fontSize = 12.sp)
                             SelectedServerPing(state)
                         }
                         "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices)
-                        "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        "buy" -> if (state.subscription?.id != "imported") Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                             GradientButton(config.text("buy"), onBuy)
                             onOpenOptions?.let { GradientButton("Опции", it) }
                         }
                         "support" -> {
                             ManualSetupCard(state.subscription?.subscriptionUrl, onCopyConnection, onShareConnection)
-                            onOpenReferrals?.let { GradientButton("Рефералы", it) }
+                            if (state.subscription?.id != "imported") onOpenReferrals?.let { GradientButton("Рефералы", it) }
                             val url = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() }
                             if (config.supportTickets) {
                                 BrandTextButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }

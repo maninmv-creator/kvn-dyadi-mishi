@@ -157,7 +157,12 @@ fun NativeProfileScreen(
     )
     if (askLogout) AlertDialog(onDismissRequest = { askLogout = false }, title = { Text("Выйти из аккаунта?") }, text = { Text("VPN отключится, а сохранённые данные аккаунта будут удалены с этого устройства.") }, confirmButton = { TextButton(onClick = { askLogout = false; onLogout() }) { Text("Выйти") } }, dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } })
     NativeAccountPage("Профиль", state.profileLoading, onBack, onRefresh) {
-        if (profile == null) {
+        if (state.subscription?.id == "imported") {
+            AccountCard("Подключение по ключу") {
+                Text("VPN доступен по ключу. Войдите по почте и паролю или через Telegram, чтобы открыть данные аккаунта.")
+                OutlinedButton(onClick = { askLogout = true }) { Text("Перейти ко входу в аккаунт") }
+            }
+        } else if (profile == null) {
             Text(if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)
         } else {
             AccountCard("Электронная почта") {
@@ -188,7 +193,7 @@ fun NativeProfileScreen(
                 else Text("Сначала привяжите электронную почту.", fontSize = 14.sp)
             }
         }
-        state.balance?.let { balance -> GradientButton(balance.label, onOpenBalance, label = "Баланс") }
+        if (state.subscription?.id != "imported") state.balance?.let { balance -> GradientButton(balance.label, onOpenBalance, label = "Баланс") }
         OutlinedButton(onClick = { askLogout = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта") }
     }
 }

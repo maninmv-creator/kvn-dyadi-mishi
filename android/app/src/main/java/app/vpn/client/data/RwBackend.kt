@@ -155,7 +155,13 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         if (session.subscriptionOnly) return listOf(Subscription("imported", "active", null, "Подписка по ссылке", 0.0, 0.0, 0, null, session.subscriptionUrl, false))
         return RwMapper.subscriptions(request("GET", "/client/subscriptions").body)
     }
-    override suspend fun connectionUrl(subscription: Subscription) = subscription.subscriptionUrl
+    override suspend fun connectionUrl(subscription: Subscription): String? {
+        if (session.subscriptionOnly) return session.subscriptionUrl
+        val id = subscription.id.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        // The list endpoint returns a cached summary. Only the detail endpoint supplies the live URL.
+        return request("GET", "/client/subscriptions/$id").body.asObj()
+            .strOrNull("subscription_url")?.trim()?.takeIf { it.isNotEmpty() }
+    }
     private suspend fun me() = request("GET", "/client/me").body
     override suspend fun accountProfile(): AccountProfile? {
         if (session.subscriptionOnly) return null

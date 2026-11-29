@@ -44,6 +44,16 @@ fun main() = runBlocking {
         check(rw.subscriptions().isEmpty())
         check(server.takeRequest().path == "/api/client/subscriptions")
 
+        val subscriptionList = """[{"subscription":{"id":17,"mirror":{"status":"active"}},"subscription_url":null}]"""
+        val detail = """{"subscription":{"id":17},"subscription_url":"https://example.invalid/owned-subscription"}"""
+        reply(subscriptionList)
+        val listed = rw.subscriptions().single()
+        check(listed.id == "17" && listed.subscriptionUrl == null)
+        check(server.takeRequest().path == "/api/client/subscriptions")
+        reply(detail)
+        check(rw.connectionUrl(listed) == "https://example.invalid/owned-subscription")
+        check(server.takeRequest().let { it.path == "/api/client/subscriptions/17" && it.getHeader("Authorization") == "Bearer rw-test-session" })
+
         reply("""{"client":{"id":230},"currency":"RUB","email":"qa@example.invalid","has_password":true}""")
         reply("""{"methods":[{"kind":"telegram","account":"test"}]}""")
         check(rw.accountProfile()?.let { it.id == "230" && it.telegramLinked == true && it.hasPassword == true } == true)
@@ -59,9 +69,22 @@ fun main() = runBlocking {
         rw.loginKey("https://example.invalid/subscription")
         check(session.subscriptionOnly && session.access == null)
         check(rw.subscriptions().single().subscriptionUrl == "https://example.invalid/subscription")
+        check(rw.connectionUrl(rw.subscriptions().single()) == "https://example.invalid/subscription")
         check(rw.accountProfile() == null)
         check(runCatching { rw.paymentMethods() }.exceptionOrNull() is ApiException)
         check(server.requestCount == beforeKey) // A subscription link never authenticates to account APIs.
+
+        val telegramExpiry = java.time.Instant.now().plusSeconds(60)
+        reply("""{"poll_token":"test-poll","link":"https://t.me/ExampleBot?start=test","expires_at":"$telegramExpiry"}""")
+        val telegram = rw.requestTelegramLogin()
+        check(server.takeRequest().path == "/api/client/auth/telegram")
+        reply("""{"status":"confirmed","login":{"token":"rw-test-telegram","principal":{"client_id":230}}}""")
+        rw.awaitTelegramLogin(telegram)
+        check(server.takeRequest().path == "/api/client/auth/telegram/status")
+        reply(detail)
+        check(rw.connectionUrl(listed) == "https://example.invalid/owned-subscription")
+        check(server.takeRequest().let { it.path == "/api/client/subscriptions/17" && it.getHeader("Authorization") == "Bearer rw-test-telegram" })
+        println("RW email and Telegram resolve the live URL; imported keys stay scoped to VPN")
 
         reply("""{"status":"totp_required","challenge":"test-challenge"}""")
         check(runCatching { rw.loginEmail("qa@example.invalid", "test-password") }.exceptionOrNull() is AuthCodeRequired)

@@ -176,14 +176,14 @@ fun HomeScreen(
                 }
                 "traffic" -> Unit // Трафик и пинг показаны под ID без отдельной карточки.
                 "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices)
-                "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                "buy" -> if (state.subscription?.id != "imported") Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                     GradientButton(config.text("buy"), onBuy)
                     onOpenOptions?.let { GradientButton("Опции", it) }
                 }
                 "support" -> {
                     ManualSetupCard(state.subscription?.subscriptionUrl, onCopyConnection, onShareConnection)
-                    onOpenReferrals?.let { GradientButton("Рефералы", it) }
+                    if (state.subscription?.id != "imported") onOpenReferrals?.let { GradientButton("Рефералы", it) }
                     val url = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() }
                     if (config.supportTickets) {
                         BrandTextButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }
@@ -281,13 +281,14 @@ private fun ExpiryBanner(config: RemoteConfig, state: UiState, onBuy: () -> Unit
 
 @Composable
 private fun CompactTrafficAndPing(state: UiState, color: Color) {
-    val sub = state.subscription
+    val sub = state.subscription?.takeUnless { it.id == "imported" }
     val meta = state.meta
-    val used = sub?.trafficUsedGb ?: meta?.takeIf { it.totalBytes != null }?.let { ((it.uploadBytes ?: 0) + (it.downloadBytes ?: 0)) / GIB }
+    val used = sub?.trafficUsedGb ?: meta?.takeIf { it.uploadBytes != null || it.downloadBytes != null }?.let { ((it.uploadBytes ?: 0) + (it.downloadBytes ?: 0)) / GIB }
     val total = sub?.trafficLimitGb ?: meta?.totalBytes?.let { it / GIB }
     val locale = java.util.Locale.forLanguageTag("ru")
     val traffic = when {
-        used == null || total == null -> "нет данных"
+        used == null -> "нет данных"
+        total == null -> String.format(locale, "%.1f ГБ", used)
         total <= 0.0 -> String.format(locale, "%.1f ГБ / ∞", used)
         else -> String.format(locale, "%.1f / %.0f ГБ", used, total)
     }

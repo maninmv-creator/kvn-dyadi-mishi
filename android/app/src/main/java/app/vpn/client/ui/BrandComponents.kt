@@ -341,6 +341,7 @@ private fun StatTile(title: String, value: String, modifier: Modifier, enabled: 
 
 @Composable
 fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit, onLoadDevices: () -> Unit, onDeleteDevice: (app.vpn.core.DeviceInfo) -> Unit, onBuyDevices: (app.vpn.core.DeviceOffer) -> Unit) {
+    if (state.subscription?.id == "imported") return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StatTiles(state, onClearDevices)
         DevicesSection(state, onLoadDevices, onDeleteDevice, onBuyDevices, compact = true)

@@ -324,12 +324,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadNodes(sub: Subscription) {
-        val url = sub.subscriptionUrl ?: app.cabinet.connectionUrl(sub) ?: throw ApiException(0, "Бот не вернул ссылку на подписку.")
+        val url = sub.subscriptionUrl?.takeIf { it.isNotBlank() } ?: app.cabinet.connectionUrl(sub)
+            ?: throw ApiException(0, "Сервис не вернул ссылку. Проверьте статус подписки в личном кабинете.")
+        if (!loggedIn.value || _state.value.selectedSubscriptionId != sub.id) return
         if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
         try {
             applyLoaded(app.subscriptions.load(url, config.value.subscriptionUserAgent))
             _state.update { state ->
-                if (state.deviceLimitSubscription?.id == sub.id) state.copy(deviceLimitSubscription = null) else state
+                if (state.subscription != sub) state else state.copy(
+                    subscriptions = state.subscriptions.map { if (it.id == sub.id) it.copy(subscriptionUrl = url) else it },
+                    deviceLimitSubscription = state.deviceLimitSubscription?.takeUnless { it.id == sub.id },
+                )
             }
         } catch (_: DeviceLimitReached) {
             _state.update { state ->
