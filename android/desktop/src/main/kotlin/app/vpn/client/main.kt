@@ -257,6 +257,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         }
     }
 }
+        app.vpn.client.ui.RwActionDialogs(state, model::confirmRwAction, model::cancelRwConfirmation, model::confirmRwEmail)
         LaunchedEffect(state.message) {
             state.message?.let {
                 snackbar.showSnackbar(it)

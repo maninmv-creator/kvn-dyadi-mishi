@@ -44,4 +44,26 @@ object RwMapper {
     fun devices(body: Any?) = body.asList().map { raw -> raw.asObj().let {
         DeviceInfo(it.str("hwid"), it.str("title", "Устройство"), it.str("platform"), it.strOrNull("added_at"))
     } }
+    fun ticket(body: Any?): SupportTicket = body.asObj().let {
+        SupportTicket(id(it["id"]), it.strOrNull("subject")?.takeIf(String::isNotBlank) ?: "Обращение №${id(it["id"])}", it.str("status"), it.strOrNull("updated_at"))
+    }
+    fun thread(body: Any?): SupportTicketDetail {
+        val o = body.asObj(); val ticket = ticket(o["ticket"])
+        return SupportTicketDetail(ticket, o["messages"].asList().mapIndexed { index, raw -> raw.asObj().let {
+            SupportMessage(index.toString(), it.str("body"), it.str("author") != "client", it.strOrNull("created_at"), it["attachments"].asList().isNotEmpty())
+        } }, !ticket.isClosed)
+    }
+    fun roulette(body: Any?, subscriptions: List<Subscription>): RouletteInfo {
+        val o = body.asObj(); val spins = o["spins"].asObj()
+        val next = parseIsoEpochSeconds(spins.strOrNull("free_next_at")) ?: 0
+        return RouletteInfo(o.bool("ready"), spins.long("total") > 0, false, (next - System.currentTimeMillis() / 1000).coerceAtLeast(0),
+            o["sectors"].asList().map { it.asObj() }.mapIndexed { index, s -> RouletteSector(id(s["index"]), s.str("title"), listOf("#d6a363", "#26a69a", "#8e6ec4", "#b88755")[index % 4]) },
+            subscriptions.filter { it.isUsable }.map { RouletteSubscription(it.id, it.displayName) },
+            o["history"].asList().map { it.asObj().str("title") }, spins.strOrNull("free_blocked"))
+    }
+    fun rouletteResult(body: Any?): RouletteResult = body.asObj()["spin"].asObj().let {
+        require(id(it["id"]).isNotBlank()) { "RW не вернула результат вращения." }
+        val code = it.strOrNull("code")?.takeIf(String::isNotBlank)
+        RouletteResult(id(it["id"]), id(it["sector"]), it.str("title") + (code?.let { " · Промокод: $it" } ?: ""))
+    }
 }

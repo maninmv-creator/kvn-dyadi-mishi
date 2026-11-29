@@ -43,11 +43,11 @@ data class AccountProfile(
     val needsLoginDetails: Boolean get() = email.isNullOrBlank() || hasPassword == false
 }
 
-data class ExtraOption(val id: String, val kind: String, val title: String, val description: String, val price: Double, val currency: String) {
+data class ExtraOption(val id: String, val kind: String, val title: String, val description: String, val price: Double, val currency: String, val subscriptionId: String? = null, val exactPrice: Boolean = false) {
     private fun label(amount: Double) = String.format(Locale.forLanguageTag("ru"), "%.2f %s", amount, StealthnetMapper.symbol(currency))
     val basePriceLabel: String get() = label(price)
     fun priceFor(subscription: Subscription, now: Long = System.currentTimeMillis()): Double {
-        if (kind != "devices") return price
+        if (kind != "devices" || exactPrice) return price
         val end = subscription.endDate?.let { raw -> runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull() ?: parseIsoEpochSeconds(raw)?.times(1000) } ?: return price
         return kotlin.math.floor(price * kotlin.math.max(1.0, (end - now) / 86_400_000.0) / 30.0)
     }

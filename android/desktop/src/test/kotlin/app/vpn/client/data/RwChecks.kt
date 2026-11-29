@@ -84,6 +84,53 @@ fun main() = runBlocking {
             check(com.google.zxing.MultiFormatReader().decode(bitmap).text == url)
         }
         println("RW referral links and subscription QR round-trip checks passed")
+        val quote = """{"kind":"renewal","quote":{"total":{"minor":24900,"currency":"RUB"}},"methods":[{"provider":"balance","unavailable":null}]}"""
+        val tariff = app.vpn.core.Tariff("5", "Тестовый тариф", null, "Безлимит", 3, emptyList())
+        val period = app.vpn.core.TariffPeriod(30, "30 дней", "249 рублей", "8")
+        reply(quote)
+        check(runCatching { rw.purchaseTariff(tariff, period, null) }.exceptionOrNull() is UserConfirmationRequired)
+        check(server.takeRequest().path == "/api/client/quote")
+        val beforeConfirm = server.requestCount
+        check(beforeConfirm > 0) // No checkout request is sent until the user confirms the server's actual quote.
+        reply(quote)
+        reply("""{"type":"completed","order_id":"test-order"}""")
+        check(rw.confirmAction() == "Покупка оформлена")
+        check(server.takeRequest().path == "/api/client/quote")
+        check(server.takeRequest().path == "/api/client/checkout")
+
+        reply("""[{"id":12,"status":"open","subject":"Тест","updated_at":"2026-11-29T00:00:00Z"}]""")
+        check(rw.tickets().single().id == "12")
+        server.takeRequest()
+        reply("""{"ticket":{"id":12,"status":"open","subject":"Тест"},"messages":[{"author":"support","body":"Ответ","created_at":"2026-11-29T00:00:00Z","attachments":[]}]}""")
+        check(rw.ticket("12").messages.single().fromSupport)
+        check(server.takeRequest().path == "/api/client/support/tickets/12")
+
+        reply("""{"available":true,"variants":[{"id":1,"days":30,"traffic":{"limit_bytes":5368709120}}]}""")
+        val trial = rw.trialInfo()
+        check(trial.available && trial.days == 30 && trial.trafficLimitGb == 5)
+        server.takeRequest()
+        reply("""{"confirm":{"token":"test-human-token","text":"Подтвердите пробную подписку","check":{"kind":"button"}}}""")
+        check(runCatching { rw.activateTrial(trial) }.exceptionOrNull() is UserConfirmationRequired)
+        check(server.takeRequest().path == "/api/client/trial")
+        reply("""{"order_id":"trial-order"}""")
+        check(rw.confirmAction() == "Пробная подписка подключена")
+        check(server.takeRequest().let { Json.parse(it.body.readUtf8()).asObj().str("confirm") == "test-human-token" })
+
+        reply("""{"available":true,"proof":null,"without_code":false}""")
+        reply("""{"email":"qa@example.invalid","expires_at":"2026-11-29T01:00:00Z"}""")
+        check(runCatching { rw.requestLinkEmail("qa@example.invalid") }.exceptionOrNull() is EmailCodeRequired)
+        server.takeRequest(); server.takeRequest()
+        reply("""{"email":"qa@example.invalid"}""")
+        check(rw.confirmEmail("123456") == "Почта подтверждена")
+        check(server.takeRequest().path == "/api/client/security/email/confirm")
+        println("RW purchase confirmation, support, trial confirmation and email verification checks passed")
+        reply(quote)
+        check(runCatching { rw.purchaseTariff(tariff, period, null) }.exceptionOrNull() is UserConfirmationRequired)
+        server.takeRequest()
+        val countBeforeSwitch = server.requestCount
+        session.signIn("different-rw-account", null)
+        check(runCatching { rw.confirmAction() }.exceptionOrNull() is ApiException)
+        check(server.requestCount == countBeforeSwitch) // A confirmation cannot be used for another signed-in account.
         println("RW HTTPS adapter checks passed: login, bearer, profile, balance, subscriptions, expired session, isolated subscription key, 2FA, top-up units")
     } finally { server.shutdown() }
 }

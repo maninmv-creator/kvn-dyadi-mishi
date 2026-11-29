@@ -271,6 +271,7 @@ open class MainActivity : ComponentActivity() {
                     tab = 1
                 }
             }
+        app.vpn.client.ui.RwActionDialogs(state, vm::confirmRwAction, vm::cancelRwConfirmation, vm::confirmRwEmail)
             LaunchedEffect(state.message) {
                 state.message?.let {
                     snackbar.showSnackbar(it)

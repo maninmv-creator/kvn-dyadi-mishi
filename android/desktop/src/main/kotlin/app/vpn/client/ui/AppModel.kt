@@ -107,6 +107,8 @@ data class UiState(
     val subscriptionUpdatedAt: Long? = null,
     val verificationSent: Boolean = false,
     val authCodeRequired: Boolean = false,
+    val confirmationText: String? = null,
+    val emailCodeRequired: Boolean = false,
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
     val openNews: NewsItem? = null,
@@ -378,6 +380,10 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 block()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.UserConfirmationRequired) {
+                _state.update { it.copy(confirmationText = e.text) }
+            } catch (e: app.vpn.client.data.EmailCodeRequired) {
+                _state.update { it.copy(emailCodeRequired = true) }
             } catch (e: app.vpn.client.data.AuthCodeRequired) {
                 _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
@@ -533,20 +539,29 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         if (sent.size != before) store.put(KEY_SENT, Json.write(sent.toList().takeLast(200)))
     }
 
+    private fun clearAccountView() {
+        _state.update { it.copy(profile = null, balance = null, telegramLinked = null, extraOptions = null,
+            options = null, methods = emptyList(), trial = null, referralInfo = null, rouletteInfo = null,
+            rouletteResult = null, rouletteEnabled = false, tickets = emptyList(), openTicket = null,
+            devices = emptyList(), deviceOffers = emptyList(), devicesLoaded = false,
+            confirmationText = null, emailCodeRequired = false, authCodeRequired = false) }
+    }
     fun loginEmail(email: String, password: String) = action {
         cabinet.loginEmail(email.trim(), password)
+        clearAccountView()
         refresh()
     }
 
     fun loginKey(key: String) = action {
         cabinet.loginKey(key)
+        clearAccountView()
         refresh()
     }
 
     fun register(email: String, password: String) = action {
         _state.update { it.copy(verificationSent = false) }
         val signedIn = cabinet.register(email.trim(), password)
-        if (signedIn) refresh() else _state.update { it.copy(verificationSent = true) }
+        if (signedIn) { clearAccountView(); refresh() } else _state.update { it.copy(verificationSent = true) }
     }
 
     fun verifyRegistration(link: String) = action {
@@ -639,9 +654,14 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 val login = cabinet.requestTelegramLogin()
                 openLink(login.url)
                 cabinet.awaitTelegramLogin(login)
+        clearAccountView()
                 refresh()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.UserConfirmationRequired) {
+                _state.update { it.copy(confirmationText = e.text) }
+            } catch (e: app.vpn.client.data.EmailCodeRequired) {
+                _state.update { it.copy(emailCodeRequired = true) }
             } catch (e: app.vpn.client.data.AuthCodeRequired) {
                 _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
@@ -832,6 +852,18 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         refresh()
     }
 
+    fun cancelRwConfirmation() = _state.update { it.copy(confirmationText = null, emailCodeRequired = false) }
+    fun confirmRwAction() = action {
+        show(cabinet.confirmAction())
+        _state.update { it.copy(confirmationText = null) }
+        refresh()
+        loadCommunity(true)
+    }
+    fun confirmRwEmail(code: String) = action {
+        show(cabinet.confirmEmail(code))
+        _state.update { it.copy(emailCodeRequired = false) }
+        refreshCabinet()
+    }
     fun linkEmail(email: String) = action {
         show(cabinet.requestLinkEmail(email))
         refreshCabinet()

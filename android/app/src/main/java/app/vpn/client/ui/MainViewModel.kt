@@ -86,6 +86,8 @@ data class UiState(
     val openNewsTab: Boolean = false,
     val verificationSent: Boolean = false,
     val authCodeRequired: Boolean = false,
+    val confirmationText: String? = null,
+    val emailCodeRequired: Boolean = false,
     val loginOpening: Int = 0,
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
@@ -402,6 +404,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 block()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.UserConfirmationRequired) {
+                _state.update { it.copy(confirmationText = e.text) }
+            } catch (e: app.vpn.client.data.EmailCodeRequired) {
+                _state.update { it.copy(emailCodeRequired = true) }
             } catch (e: app.vpn.client.data.AuthCodeRequired) {
                 _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
@@ -412,20 +418,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun clearAccountView() {
+        _state.update { it.copy(profile = null, balance = null, telegramLinked = null, extraOptions = null,
+            options = null, methods = emptyList(), trial = null, referralInfo = null, rouletteInfo = null,
+            rouletteResult = null, rouletteEnabled = false, tickets = emptyList(), openTicket = null,
+            devices = emptyList(), deviceOffers = emptyList(), devicesLoaded = false,
+            confirmationText = null, emailCodeRequired = false, authCodeRequired = false) }
+    }
     fun loginEmail(email: String, password: String) = action {
         app.cabinet.loginEmail(email.trim(), password)
+        clearAccountView()
         refresh()
     }
 
     fun loginKey(key: String) = action {
         app.cabinet.loginKey(key)
+        clearAccountView()
         refresh()
     }
 
     fun register(email: String, password: String) = action {
         _state.update { it.copy(verificationSent = false) }
         val signedIn = app.cabinet.register(email.trim(), password)
-        if (signedIn) refresh() else _state.update { it.copy(verificationSent = true) }
+        if (signedIn) { clearAccountView(); refresh() } else _state.update { it.copy(verificationSent = true) }
     }
 
     fun verifyRegistration(link: String) = action {
@@ -521,9 +536,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val login = app.cabinet.requestTelegramLogin()
                 openLink(login.url)
                 app.cabinet.awaitTelegramLogin(login)
+        clearAccountView()
                 refresh()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.UserConfirmationRequired) {
+                _state.update { it.copy(confirmationText = e.text) }
+            } catch (e: app.vpn.client.data.EmailCodeRequired) {
+                _state.update { it.copy(emailCodeRequired = true) }
             } catch (e: app.vpn.client.data.AuthCodeRequired) {
                 _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
@@ -768,6 +788,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
+    fun cancelRwConfirmation() = _state.update { it.copy(confirmationText = null, emailCodeRequired = false) }
+    fun confirmRwAction() = action {
+        show(app.cabinet.confirmAction())
+        _state.update { it.copy(confirmationText = null) }
+        refresh()
+        loadCommunity(true)
+    }
+    fun confirmRwEmail(code: String) = action {
+        show(app.cabinet.confirmEmail(code))
+        _state.update { it.copy(emailCodeRequired = false) }
+        refreshCabinet()
+    }
     fun linkEmail(email: String) = action {
         show(app.cabinet.requestLinkEmail(email))
         refreshCabinet()

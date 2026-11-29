@@ -2,12 +2,74 @@ package app.vpn.client.data
 
 import app.vpn.core.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Direct RW client. Never exchanges a subscription URL for an account session. */
 class RwBackend(private val api: ApiTransport, private val session: Session) : CabinetBackend {
     private var signupEmail: String? = null
     private var signupToken: String? = null
     private var totpChallenge: String? = null
+    private var pendingAction: (suspend () -> String)? = null
+    private var pendingToken: String? = null
+    private var pendingEmail: String? = null
+    private var promoCode: String? = null
+    private var spinRequestId: String? = null
+
+    private fun confirmation(text: String, action: suspend () -> String): Nothing {
+        pendingToken = session.access
+        pendingAction = action
+        throw UserConfirmationRequired(text)
+    }
+    override suspend fun confirmAction(): String {
+        if (pendingToken == null || pendingToken != session.access || session.subscriptionOnly) {
+            pendingAction = null
+            throw ApiException(403, "Подтверждение устарело. Повторите действие.")
+        }
+        val action = pendingAction ?: throw ApiException(0, "Повторите действие.")
+        val message = action()
+        pendingAction = null
+        return message
+    }
+    private suspend fun human(prompt: Map<String, Any?>, action: suspend (Map<String, Any?>) -> String): Nothing {
+        val token = prompt.str("token")
+        val check = prompt["check"].asObj()
+        val kind = check.str("kind", "button")
+        if (token.isBlank()) throw ApiException(0, "RW не вернула подтверждение.")
+        if (kind !in setOf("button", "work")) throw ApiException(0, "RW запросила CAPTCHA. Выполните это действие в личном кабинете.")
+        val shown = System.currentTimeMillis()
+        confirmation(prompt.str("text", "Подтвердите действие")) {
+            val answer = linkedMapOf<String, Any?>("confirm" to token)
+            if (kind == "work") answer["proof"] = withContext(Dispatchers.Default) {
+                val bits = check.int("bits")
+                if (bits !in 0..24) throw ApiException(0, "Для этой проверки откройте личный кабинет.")
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                val deadline = System.currentTimeMillis() + 30_000
+                var nonce = 0L
+                while (true) {
+                    if (nonce % 4096L == 0L) {
+                        currentCoroutineContext().ensureActive()
+                        if (System.currentTimeMillis() > deadline) throw ApiException(0, "Проверка заняла слишком много времени. Повторите в кабинете.")
+                    }
+                    val hash = digest.digest((token + ":" + nonce).toByteArray(Charsets.UTF_8))
+                    var left = bits
+                    val valid = hash.all { byte ->
+                        val take = left.coerceIn(0, 8)
+                        left -= take
+                        take == 0 || ((byte.toInt() and 255) ushr (8 - take)) == 0
+                    }
+                    if (valid) break
+                    nonce++
+                }
+                nonce.toString()
+            }
+            delay((2100 - (System.currentTimeMillis() - shown)).coerceAtLeast(0))
+            action(answer)
+        }
+    }
+
 
     private suspend fun request(method: String, path: String, body: Map<String, Any?>? = null, auth: Boolean = true): ApiResponse {
         val token = if (auth) {
@@ -15,6 +77,7 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
             session.access ?: throw ApiException(401, "Войдите через почту или Telegram.")
         } else null
         val r = api.send(method, path, body, token = token)
+        if (auth && session.access != token) throw ApiException(409, "Аккаунт изменился. Обновите данные.")
         if (auth && r.status == 401) {
             session.clear()
             throw ApiException(401, "Сессия RW завершилась. Войдите снова через почту или Telegram.")
@@ -31,6 +94,7 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         }
         val token = o.str("token")
         if (token.isBlank() || o["principal"] !is Map<*, *>) throw ApiException(0, "RW не вернула действительную сессию.")
+        pendingAction = null; pendingEmail = null; promoCode = null; spinRequestId = null
         session.signIn(token, null)
         totpChallenge = null
     }
@@ -59,6 +123,7 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     override suspend fun loginKey(key: String) {
         val url = SubscriptionKey.normalize(key)?.takeIf { it.startsWith("https://") }
             ?: throw ApiException(0, "Вставьте HTTPS-ссылку подписки.")
+        pendingAction = null; pendingEmail = null; promoCode = null; spinRequestId = null
         session.signInSubscription(url)
     }
     override suspend fun requestTelegramLogin(): TelegramLogin {
@@ -96,13 +161,27 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     override suspend fun purchaseTariff(tariff: Tariff, period: TariffPeriod, subscription: Subscription?): String {
         val cart = linkedMapOf<String, Any?>("tariff_id" to tariff.id.toLong(), "period_id" to (period.optionId?.toLongOrNull() ?: throw ApiException(0, "Обновите список тарифов.")))
         subscription?.takeIf { it.id != "imported" }?.let { cart["subscription_id"] = it.id.toLong() }
-        // RW computes and checks the price and available methods; the app never supplies its own price.
-        val quote = request("POST", "/client/quote", cart).body.asObj()
-        val balance = quote["methods"].asList().map { it.asObj() }.firstOrNull { it.str("provider") == "balance" && it["unavailable"] == null }
-            ?: throw ApiException(0, "Оплата с баланса недоступна. Пополните баланс или оплатите в личном кабинете.")
-        val result = request("POST", "/client/checkout", mapOf("cart" to cart, "provider" to balance.str("provider"))).body.asObj()
-        if (result.str("type") != "completed") throw ApiException(0, "RW ожидает подтверждение оплаты. Проверьте заказ в личном кабинете.")
-        return "Подписка оформлена"
+        promoCode?.let { cart["promo_code"] = it }
+        return preparePurchase("/client/quote", "/client/checkout", "cart", cart, tariff.name)
+    }
+    private suspend fun preparePurchase(quotePath: String, checkoutPath: String, key: String, item: Map<String, Any?>, title: String): String {
+        val quoted = request("POST", quotePath, item).body.asObj()
+        val balance = quoted["methods"].asList().map { it.asObj() }.firstOrNull { it.str("provider") == "balance" && it["unavailable"] == null }
+            ?: throw ApiException(0, "Оплата с баланса недоступна. Пополните баланс или выберите оплату в личном кабинете.")
+        val total = quoted["quote"].asObj()["total"].asObj()
+        if (total["minor"] !is Number) throw ApiException(0, "RW не вернула стоимость. Обновите данные.")
+        val transition = if (quoted.str("kind") == "change") "\nТекущая подписка будет заменена новой. Оставшиеся дни не переносятся, ссылка остаётся прежней." else ""
+        confirmation("$title\nК оплате с баланса: ${RwMapper.money(total)}.$transition") {
+            val latest = request("POST", quotePath, item).body.asObj()
+            if (latest["quote"].asObj()["total"].asObj() != total || latest.str("kind") != quoted.str("kind")) {
+                preparePurchase(quotePath, checkoutPath, key, item, title)
+            } else {
+                val result = request("POST", checkoutPath, mapOf(key to item, "provider" to balance.str("provider"))).body.asObj()
+                if (result.str("type") != "completed") throw ApiException(0, "RW ожидает подтверждение оплаты. Проверьте заказ в личном кабинете.")
+                promoCode = null
+                "Покупка оформлена"
+            }
+        }
     }
     override suspend fun paymentMethods(): List<PaymentMethod> {
         val o = request("GET", "/client/topup").body.asObj()
@@ -132,7 +211,34 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         return o["methods"].asList().any { it.asObj().str("kind") == "telegram" }
     }
     override suspend fun requestTelegramLink(): String? = request("POST", "/client/security/logins/telegram", emptyMap()).body.asObj().strOrNull("link")
-    override suspend fun extraOptions() = ExtraOptionCatalog(false, emptyList())
+    override suspend fun extraOptions(): ExtraOptionCatalog {
+        if (session.subscriptionOnly) return ExtraOptionCatalog(false, emptyList())
+        val options = mutableListOf<ExtraOption>()
+        for (sub in subscriptions().filter { it.isUsable }) {
+            val r = try { request("GET", "/client/m/options/offer/${sub.id}") } catch (e: ApiException) { if (e.status == 404) continue else throw e }
+            val o = r.body.asObj()
+            val devices = o["devices"].asObj()["offer"].asObj()
+            if (devices.int("can_add") > 0) {
+                val price = devices["per_device"].asObj()
+                options += ExtraOption("rw:${sub.id}:devices:1", "devices", "Ещё одно устройство", "Дополнительное устройство до окончания подписки.", price.long("minor") / 100.0, price.str("currency", "RUB"), sub.id, true)
+            }
+            val traffic = o["traffic"].asObj()["offer"].asObj()
+            for (pack in traffic["packs"].asList().map { it.asObj() }) {
+                val gb = pack.int("gb"); val price = pack["price"].asObj()
+                if (gb > 0) options += ExtraOption("rw:${sub.id}:traffic:$gb", "traffic", "Дополнительный трафик: $gb ГБ", "Пакет трафика для выбранной подписки.", price.long("minor") / 100.0, price.str("currency", "RUB"), sub.id, true)
+            }
+        }
+        return ExtraOptionCatalog(options.isNotEmpty(), options)
+    }
+    override suspend fun buyExtraOption(subscription: Subscription, option: ExtraOption): String {
+        val parts = option.id.split(":")
+        if (parts.size != 4 || parts[0] != "rw" || parts[1] != subscription.id || parts[2] !in setOf("devices", "traffic")) throw ApiException(0, "Обновите список опций.")
+        val count = parts[3].toIntOrNull()?.takeIf { it > 0 } ?: throw ApiException(0, "Некорректная опция.")
+        val payload = mapOf("subscription_id" to subscription.id.toLong(), (if (parts[2] == "devices") "count" else "gb") to count)
+        val item = mapOf("module" to "options", "kind" to parts[2], "payload" to payload, "subscription_id" to subscription.id.toLong())
+        return preparePurchase("/client/items/quote", "/client/items/checkout", "item", item, option.title)
+    }
+
     override suspend fun referralInfo(): ReferralInfo? {
         val o = request("GET", "/client/m/referral/me").body.asObj()
         val code = o.str("code").takeIf { Regex("[A-Z0-9]{4,16}").matches(it) }
@@ -145,18 +251,83 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
                 "Друг должен зарегистрироваться по вашей ссылке. " + if (levels.isBlank()) "Условия начислений определяются реферальной программой." else "Вознаграждение с оплат: $levels.",
             o.int("invited"), -1, RwMapper.money(o["earned"]), 0)
     }
-    override suspend fun deviceOffers(subscription: Subscription) = emptyList<DeviceOffer>()
-    override suspend fun buyDevices(subscription: Subscription, offer: DeviceOffer): String = unavailable()
-    override suspend fun activatePromo(code: String): String = unavailable()
-    override suspend fun trialInfo() = TrialInfo(false, 0, false)
-    override suspend fun activateTrial(trial: TrialInfo) { unavailable() }
-    override suspend fun rouletteEnabled() = false
-    override suspend fun news() = emptyList<NewsItem>()
-    override suspend fun newsBody(slug: String): String = unavailable()
-    override suspend fun tickets() = emptyList<SupportTicket>()
-    override suspend fun ticket(id: String): SupportTicketDetail = unavailable()
-    override suspend fun createTicket(title: String, message: String): String = unavailable()
-    override suspend fun sendTicketMessage(id: String, message: String) { unavailable() }
-    override suspend fun legalDocs() = LegalDocs.stealthnet(emptyMap<String, Any?>())
-    private fun unavailable(): Nothing = throw ApiException(0, "Эта функция RW пока доступна в личном кабинете.")
+    override suspend fun deviceOffers(subscription: Subscription) = extraOptions().items.filter { it.subscriptionId == subscription.id && it.kind == "devices" }.map { DeviceOffer(it.id, 1, it.basePriceLabel) }
+    override suspend fun buyDevices(subscription: Subscription, offer: DeviceOffer): String {
+        val option = extraOptions().items.firstOrNull { it.id == offer.id && it.subscriptionId == subscription.id } ?: throw ApiException(0, "Обновите опции устройств.")
+        return buyExtraOption(subscription, option)
+    }
+    override suspend fun activatePromo(code: String): String {
+        val checked = request("POST", "/client/m/promo/check", mapOf("code" to code.trim())).body.asObj()
+        if (checked.bool("discount")) {
+            promoCode = checked.str("code").ifBlank { code.trim() }
+            return "Промокод будет применён к следующей покупке подписки в приложении. Проверьте скидку в подтверждении оплаты."
+        }
+        val sub = subscriptions().firstOrNull { it.isUsable } ?: throw ApiException(0, "Для этого промокода выберите действующую подписку в кабинете.")
+        request("POST", "/client/m/promo/activate", mapOf("code" to code.trim(), "subscription_id" to sub.id.toLong()))
+        return "Промокод активирован"
+    }
+    override suspend fun trialInfo(): TrialInfo {
+        if (session.subscriptionOnly) return TrialInfo(false, 0, false)
+        val o = request("GET", "/client/trial").body.asObj()
+        val v = o["variants"].asList().firstOrNull().asObj()
+        return TrialInfo(o.bool("available") && v.isNotEmpty(), v.int("days"), false, RwMapper.id(v["id"]).takeIf { it.isNotBlank() },
+            (v["traffic"].asObj()["limit_bytes"] as? Number)?.toLong()?.div(1073741824)?.toInt())
+    }
+    override suspend fun activateTrial(trial: TrialInfo) {
+        startTrial(mapOf("variant" to (trial.id?.toIntOrNull() ?: throw ApiException(0, "Обновите пробное предложение."))))
+    }
+    private suspend fun startTrial(body: Map<String, Any?>): String {
+        val o = request("POST", "/client/trial", body).body.asObj()
+        if (o["confirm"] is Map<*, *>) human(o["confirm"].asObj()) { startTrial(body + it) }
+        if (o["order_id"] == null) throw ApiException(0, "RW не подтвердила выдачу пробной подписки.")
+        return "Пробная подписка подключена"
+    }
+    override suspend fun rouletteEnabled(): Boolean {
+        if (session.subscriptionOnly) return false
+        return try { request("GET", "/client/m/roulette/state").body.asObj().bool("ready") } catch (e: ApiException) { if (e.status == 404) false else throw e }
+    }
+    override suspend fun rouletteInfo(): RouletteInfo = RwMapper.roulette(request("GET", "/client/m/roulette/state").body, subscriptions())
+    override suspend fun spinRoulette(subscriptionId: String?): RouletteResult = startSpin(subscriptionId, emptyMap())
+    private suspend fun startSpin(subscriptionId: String?, answer: Map<String, Any?>): RouletteResult {
+        val id = spinRequestId ?: java.util.UUID.randomUUID().toString().also { spinRequestId = it }
+        val body = linkedMapOf<String, Any?>("request_id" to id)
+        subscriptionId?.let { body["subscription_id"] = it.toLong() }
+        body.putAll(answer)
+        val o = request("POST", "/client/m/roulette/spin", body).body.asObj()
+        if (o["confirm"] is Map<*, *>) human(o["confirm"].asObj()) { startSpin(subscriptionId, it).label }
+        val result = RwMapper.rouletteResult(o)
+        spinRequestId = null
+        return result
+    }
+    override suspend fun news() = emptyList<NewsItem>() // News is delivered by the existing editor relay.
+    override suspend fun newsBody(slug: String): String = throw ApiException(404, "Новость недоступна.")
+    override suspend fun tickets() = request("GET", "/client/support/tickets").body.asList().map { RwMapper.ticket(it) }
+    override suspend fun ticket(id: String) = RwMapper.thread(request("GET", "/client/support/tickets/${id.toLong()}").body)
+    override suspend fun createTicket(title: String, message: String): String = RwMapper.id(request("POST", "/client/support/tickets", mapOf("subject" to title.trim().take(200), "body" to message.take(4000))).body.asObj()["ticket_id"])
+    override suspend fun sendTicketMessage(id: String, message: String) { request("POST", "/client/support/tickets/${id.toLong()}", mapOf("body" to message.take(4000))) }
+    override suspend fun legalDocs(): LegalDocs {
+        val o = request("GET", "/public/site", auth = false).body.asObj()
+        val docs = o["documents"].asList().map { it.asObj() }
+        return LegalDocs(supportUrl = o.str("support_url"), privacyUrl = docs.firstOrNull { it.str("title").contains("конфиденциальности", true) }?.str("url").orEmpty(),
+            offerUrl = docs.firstOrNull { it.str("title").contains("оферт", true) }?.str("url").orEmpty())
+    }
+    override suspend fun requestLinkEmail(email: String): String {
+        val state = request("GET", "/client/security/email").body.asObj()
+        if (state["proof"] != null) throw ApiException(403, "Для смены почты RW требует подтверждение паролем или 2FA. Измените адрес в разделе безопасности личного кабинета.")
+        if (state.bool("without_code")) {
+            request("POST", "/client/security/email/link", mapOf("email" to email.trim()))
+            return "Почта добавлена по настройкам RW."
+        }
+        if (!state.bool("available")) throw ApiException(403, "Отправка подтверждения почты недоступна по настройкам RW.")
+        request("POST", "/client/security/email/start", mapOf("email" to email.trim()))
+        pendingEmail = email.trim()
+        throw EmailCodeRequired()
+    }
+    override suspend fun confirmEmail(code: String): String {
+        val email = pendingEmail ?: throw ApiException(0, "Сначала запросите письмо подтверждения.")
+        if (!Regex("[0-9]{6}").matches(code.trim())) throw ApiException(0, "Введите шестизначный код из письма.")
+        request("POST", "/client/security/email/confirm", mapOf("email" to email, "code" to code.trim()))
+        pendingEmail = null
+        return "Почта подтверждена"
+    }
 }

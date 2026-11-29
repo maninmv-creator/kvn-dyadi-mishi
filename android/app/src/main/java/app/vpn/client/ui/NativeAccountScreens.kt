@@ -47,13 +47,33 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextAlign
 
 @Composable
+fun RwActionDialogs(state: UiState, onConfirm: () -> Unit, onCancel: () -> Unit, onEmailConfirm: (String) -> Unit) {
+    state.confirmationText?.let { text ->
+        AlertDialog(onDismissRequest = { if (!state.busy) onCancel() }, title = { Text("Подтвердите действие") },
+            text = { Text(text) },
+            confirmButton = { TextButton(onClick = onConfirm, enabled = !state.busy) { Text(if (state.busy) "Подтверждаем…" else "Подтвердить") } },
+            dismissButton = { TextButton(onClick = onCancel, enabled = !state.busy) { Text("Отмена") } })
+    }
+    if (state.emailCodeRequired) {
+        var code by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { if (!state.busy) onCancel() }, title = { Text("Подтвердите почту") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Введите шестизначный код из письма RW.")
+                OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isDigit).take(6) }, label = { Text("Код из письма") }, singleLine = true)
+            } },
+            confirmButton = { TextButton(onClick = { onEmailConfirm(code) }, enabled = !state.busy && code.length == 6) { Text("Подтвердить почту") } },
+            dismissButton = { TextButton(onClick = onCancel, enabled = !state.busy) { Text("Позже") } })
+    }
+}
+
+@Composable
 fun LoginDetailsReminder(profile: AccountProfile, onOpenProfile: () -> Unit, onLater: () -> Unit) {
     AlertDialog(
         onDismissRequest = onLater,
         title = { Text("Настройте вход по почте") },
         text = {
             Text(if (profile.email.isNullOrBlank()) {
-                "Добавьте электронную почту и подтвердите адрес по ссылке из письма. Затем задайте пароль, если его ещё нет. Так вы сможете войти с другого устройства."
+                "Добавьте электронную почту и подтвердите адрес по инструкции из письма. Затем задайте пароль, если его ещё нет. Так вы сможете войти с другого устройства."
             } else {
                 "Задайте пароль для входа с вашей электронной почтой."
             })
@@ -111,7 +131,7 @@ fun NativeProfileScreen(
         onDismissRequest = { editEmail = false; email = "" },
         title = { Text("Привязать электронную почту") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("На этот адрес придёт письмо для подтверждения. Откройте письмо, подтвердите адрес и обновите данные профиля.")
+            Text("Укажите адрес электронной почты. Если потребуется подтверждение, следуйте инструкции из письма. Код подтверждения можно ввести в приложении.")
             OutlinedTextField(value = email, onValueChange = { email = it.take(254) }, label = { Text("Email") }, singleLine = true)
         } },
         confirmButton = { TextButton(onClick = { val value = email.trim(); editEmail = false; email = ""; onLinkEmail(value) }, enabled = !state.busy && Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+").matches(email.trim())) { Text("Отправить письмо") } },
@@ -201,13 +221,14 @@ fun NativeOptionsScreen(state: UiState, onRefresh: () -> Unit, onSelect: (String
             }
         }
         val catalog = state.extraOptions
+        val items = catalog?.items.orEmpty().filter { it.subscriptionId == null || it.subscriptionId == selected?.id }
         when {
             catalog == null -> Text(if (state.cabinetLoading) "Загружаем доступные опции…" else "Не удалось получить список опций. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
-            !catalog.enabled || catalog.items.isEmpty() -> Text("Сейчас нет доступных дополнительных опций.", color = Color(0xFFF4EADC))
-            else -> catalog.items.forEach { option ->
+            !catalog.enabled || items.isEmpty() -> Text("Сейчас нет доступных дополнительных опций.", color = Color(0xFFF4EADC))
+            else -> items.forEach { option ->
                 AccountCard(option.title) {
                     if (option.description.isNotBlank()) Text(option.description, fontSize = 15.sp, lineHeight = 22.sp)
-                    Text(if (option.kind == "devices") "Базовая стоимость: ${option.basePriceLabel} за 30 дней" else option.basePriceLabel, fontSize = 16.sp)
+                    Text(if (option.kind == "devices" && !option.exactPrice) "Базовая стоимость: ${option.basePriceLabel} за 30 дней" else option.basePriceLabel, fontSize = 16.sp)
                     selected?.let { Text("Для выбранной подписки: ${option.priceLabelFor(it)}", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
                     GradientButton("Выбрать опцию", { selected?.let { pending = option to it } }, enabled = !state.busy && selected != null)
                 }

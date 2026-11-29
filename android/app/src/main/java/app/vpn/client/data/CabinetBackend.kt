@@ -29,6 +29,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 class DeviceLimitReached : Exception("Нет свободных мест для нового устройства.")
 class AuthCodeRequired : Exception("Введите код двухфакторной защиты.")
+class UserConfirmationRequired(val text: String) : Exception(text)
+class EmailCodeRequired : Exception("Введите код из письма.")
 
 class ApiException(val status: Int, message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -36,6 +38,8 @@ data class TelegramLogin(val token: String, val url: String, val expiresInSecond
 
 /** Всё, что приложению нужно от бота продаж. Чтобы подключить новый бот, достаточно реализовать этот интерфейс. */
 interface CabinetBackend {
+    suspend fun confirmAction(): String = throw ApiException(0, "Подтверждение устарело. Повторите действие.")
+    suspend fun confirmEmail(code: String): String = throw ApiException(0, "Подтверждение почты недоступно.")
     suspend fun loginEmail(email: String, password: String)
     /** Возвращает true, если пользователь сразу вошёл, и false, если нужно подтвердить email. */
     suspend fun register(email: String, password: String): Boolean
