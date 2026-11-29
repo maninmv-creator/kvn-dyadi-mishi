@@ -356,7 +356,7 @@ fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -
                 GradientButton(if (info.pendingReward) "Получить приз" else "Вращать бесплатно", { confirm = true }, enabled = info.enabled && info.canSpin && !state.busy && !animating)
             }
             AccountCard("Возможные призы") { info.sectors.forEach { Text("• ${it.label}", fontSize = 16.sp, lineHeight = 23.sp) } }
-            if (info.history.isNotEmpty()) AccountCard("Последние выигрыши") { info.history.forEach { Text(it) } }
+            if (info.history.isNotEmpty()) AccountCard("Последние выигрыши") { info.history.forEach { label -> androidx.compose.foundation.text.selection.SelectionContainer { Text(label) } } }
         }
     }
 }

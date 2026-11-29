@@ -17,6 +17,8 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     private var pendingEmail: String? = null
     private var promoCode: String? = null
     private var spinRequestId: String? = null
+    private var lastSpinResult: RouletteResult? = null
+    override fun lastRouletteResult() = lastSpinResult
 
     private fun confirmation(text: String, action: suspend () -> String): Nothing {
         pendingToken = session.access
@@ -94,7 +96,7 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         }
         val token = o.str("token")
         if (token.isBlank() || o["principal"] !is Map<*, *>) throw ApiException(0, "RW не вернула действительную сессию.")
-        pendingAction = null; pendingEmail = null; promoCode = null; spinRequestId = null
+        pendingAction = null; pendingEmail = null; promoCode = null; spinRequestId = null; lastSpinResult = null
         session.signIn(token, null)
         totpChallenge = null
     }
@@ -123,7 +125,7 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     override suspend fun loginKey(key: String) {
         val url = SubscriptionKey.normalize(key)?.takeIf { it.startsWith("https://") }
             ?: throw ApiException(0, "Вставьте HTTPS-ссылку подписки.")
-        pendingAction = null; pendingEmail = null; promoCode = null; spinRequestId = null
+        pendingAction = null; pendingEmail = null; promoCode = null; spinRequestId = null; lastSpinResult = null
         session.signInSubscription(url)
     }
     override suspend fun requestTelegramLogin(): TelegramLogin {
@@ -297,6 +299,7 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         val o = request("POST", "/client/m/roulette/spin", body).body.asObj()
         if (o["confirm"] is Map<*, *>) human(o["confirm"].asObj()) { startSpin(subscriptionId, it).label }
         val result = RwMapper.rouletteResult(o)
+        lastSpinResult = result
         spinRequestId = null
         return result
     }

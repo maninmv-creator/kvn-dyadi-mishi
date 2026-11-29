@@ -855,7 +855,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     fun cancelRwConfirmation() = _state.update { it.copy(confirmationText = null, emailCodeRequired = false) }
     fun confirmRwAction() = action {
         show(cabinet.confirmAction())
-        _state.update { it.copy(confirmationText = null) }
+        _state.update { it.copy(confirmationText = null, rouletteResult = cabinet.lastRouletteResult() ?: it.rouletteResult) }
         refresh()
         loadCommunity(true)
     }

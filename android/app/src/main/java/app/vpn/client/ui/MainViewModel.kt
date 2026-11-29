@@ -791,7 +791,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelRwConfirmation() = _state.update { it.copy(confirmationText = null, emailCodeRequired = false) }
     fun confirmRwAction() = action {
         show(app.cabinet.confirmAction())
-        _state.update { it.copy(confirmationText = null) }
+        _state.update { it.copy(confirmationText = null, rouletteResult = app.cabinet.lastRouletteResult() ?: it.rouletteResult) }
         refresh()
         loadCommunity(true)
     }

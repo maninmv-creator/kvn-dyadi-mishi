@@ -31,6 +31,7 @@ fun main(args: Array<String>) {
     eq("RW device limit", rwSubs.single().deviceLimit, 3)
     check("RW roulette over 365 days is blocked", RwMapper.rouletteBlocked(rwSubs.map { it.copy(endDate = "2030-01-01T00:00:00Z") }, 0))
     check("RW roulette expired subscription is ignored", !RwMapper.rouletteBlocked(rwSubs.map { it.copy(status = "expired", endDate = "2030-01-01T00:00:00Z") }, 0))
+    check("RW roulette promo code stays in history", RwMapper.roulette(Json.parse("""{"history":[{"title":"Скидка","code":"RWTEST"}]}"""), emptyList()).history.single().contains("RWTEST"))
     eq("RW no fabricated subscriptions", RwMapper.subscriptions(emptyList<Any>()), emptyList<Subscription>())
     val rwTariffs = RwMapper.tariffs(Json.parse("""{"tariffs":[{"tariff":{"id":5,"name":"Тест","devices":{"included":3},"traffic":{"limit_bytes":null}},"periods":[{"period_id":8,"days":30,"price":{"minor":24900,"currency":"RUB"}}]}]}"""))
     eq("RW tariff period ID", rwTariffs.tariffs.single().periods.single().optionId, "8")

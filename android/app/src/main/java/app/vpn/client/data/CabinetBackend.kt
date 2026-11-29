@@ -38,6 +38,7 @@ data class TelegramLogin(val token: String, val url: String, val expiresInSecond
 
 /** Всё, что приложению нужно от бота продаж. Чтобы подключить новый бот, достаточно реализовать этот интерфейс. */
 interface CabinetBackend {
+    fun lastRouletteResult(): app.vpn.core.RouletteResult? = null
     suspend fun confirmAction(): String = throw ApiException(0, "Подтверждение устарело. Повторите действие.")
     suspend fun confirmEmail(code: String): String = throw ApiException(0, "Подтверждение почты недоступно.")
     suspend fun loginEmail(email: String, password: String)

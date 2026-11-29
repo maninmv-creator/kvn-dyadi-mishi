@@ -60,7 +60,7 @@ object RwMapper {
         return RouletteInfo(o.bool("ready"), !longSubscription && spins.long("total") > 0, false, (next - System.currentTimeMillis() / 1000).coerceAtLeast(0),
             o["sectors"].asList().map { it.asObj() }.mapIndexed { index, s -> RouletteSector(id(s["index"]), s.str("title"), listOf("#d6a363", "#26a69a", "#8e6ec4", "#b88755")[index % 4]) },
             subscriptions.filter { it.isUsable }.map { RouletteSubscription(it.id, it.displayName) },
-            o["history"].asList().map { it.asObj().str("title") }, if (longSubscription) "Извините, вы не можете пользоваться рулеткой: срок подписки превышает 365 дней." else spins.strOrNull("free_blocked"))
+            o["history"].asList().map { it.asObj().let { h -> h.str("title") + (h.strOrNull("code")?.takeIf(String::isNotBlank)?.let { " · Промокод: $it" } ?: "") } }, if (longSubscription) "Извините, вы не можете пользоваться рулеткой: срок подписки превышает 365 дней." else spins.strOrNull("free_blocked"))
     }
     fun rouletteBlocked(subscriptions: List<Subscription>, now: Long = System.currentTimeMillis() / 1000): Boolean =
         subscriptions.any { it.isUsable && (parseIsoEpochSeconds(it.endDate)?.let { end -> end > now + 365L * 86400 } ?: it.endDate.isNullOrBlank()) }
