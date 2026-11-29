@@ -224,8 +224,6 @@ fun NativeReferralsScreen(
     onLoad: () -> Unit,
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
-    qrActionLabel: String,
-    onShareQr: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     var qrTitle by remember { mutableStateOf<String?>(null) }
@@ -238,9 +236,11 @@ fun NativeReferralsScreen(
     if (!qrUrl.isNullOrBlank()) AlertDialog(
         onDismissRequest = { qrTitle = null },
         title = { Text("Реферальный QR-код · $qrTitle") },
-        text = { SubscriptionQr(qrUrl) },
-        confirmButton = { TextButton(onClick = { onShareQr(qrUrl) }) { Text(qrActionLabel) } },
-        dismissButton = { TextButton(onClick = { qrTitle = null }) { Text("Закрыть") } },
+        text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SubscriptionQr(qrUrl)
+            Text("Отсканируйте QR-код камерой другого телефона, чтобы открыть вашу реферальную ссылку.")
+        } },
+        confirmButton = { TextButton(onClick = { qrTitle = null }) { Text("Закрыть") } },
     )
     LaunchedEffect(Unit) { onLoad() }
     NativeAccountPage("Рефералы", state.communityLoading, onBack, onLoad) {
@@ -264,7 +264,7 @@ fun NativeReferralsScreen(
             }
             AccountCard("Ваши результаты") {
                 Text("Приглашено: ${info.invited}")
-                Text("Совершили оплату: ${info.purchased}")
+                if (info.purchased >= 0) Text("Совершили оплату: ${info.purchased}")
                 Text("Начислено: ${info.earned}")
                 if (info.earnedDays > 0) Text("Дней подписки начислено: ${info.earnedDays}")
             }

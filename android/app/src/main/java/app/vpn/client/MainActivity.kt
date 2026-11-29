@@ -186,29 +186,6 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun shareReferralQr(url: String) {
-        try {
-            val qr = app.vpn.client.ui.encodeQr(url, 768)
-            val pixels = IntArray(qr.width * qr.height) { i ->
-                if (qr[i % qr.width, i / qr.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-            }
-            val bitmap = android.graphics.Bitmap.createBitmap(pixels, qr.width, qr.height, android.graphics.Bitmap.Config.ARGB_8888)
-            val dir = File(cacheDir, "referral-qr").apply { mkdirs() }
-            val file = File.createTempFile("referral-", ".png", dir)
-            file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
-            val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newUri(contentResolver, "Реферальный QR-код", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(intent, "Отправить реферальный QR-код"))
-        } catch (_: Exception) {
-            Toast.makeText(this, "Не удалось отправить QR-код", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     /** Открываем только https и tg: адреса приходят с сервера. */
     private fun openCabinetInBrowser() {
         val base = Uri.parse(vm.config.value.cabinetBaseUrl)
@@ -416,7 +393,7 @@ open class MainActivity : ComponentActivity() {
   }, { url ->
       try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }, "Отправить реферальную ссылку")) }
       catch (_: ActivityNotFoundException) { Toast.makeText(this@MainActivity, "Нет приложения для отправки", Toast.LENGTH_SHORT).show() }
-  }, "Отправить QR", ::shareReferralQr, { tab = 0 })
+  }, { tab = 0 })
                                 tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
                                     state, vm::refreshCabinet, vm::linkTelegram, vm::linkEmail, vm::changePassword,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },

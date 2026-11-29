@@ -30,7 +30,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class DeviceLimitReached : Exception("Нет свободных мест для нового устройства.")
 class AuthCodeRequired : Exception("Введите код двухфакторной защиты.")
 
-class ApiException(val status: Int, message: String) : Exception(message)
+class ApiException(val status: Int, message: String, cause: Throwable? = null) : Exception(message, cause)
 
 data class TelegramLogin(val token: String, val url: String, val expiresInSeconds: Int)
 
@@ -137,6 +137,8 @@ class Session(private val store: SessionStorage) {
 class ApiResponse(val status: Int, val body: Any?)
 
 class ApiTransport(private val http: OkHttpClient, private val baseUrl: () -> String) {
+    fun referralSiteUrl(code: String): String = baseUrl().toHttpUrl().newBuilder()
+        .encodedPath("/").query(null).fragment(null).addQueryParameter("ref", code).build().toString()
     fun registrationToken(link: String): String? {
         val origin = runCatching { baseUrl().toHttpUrl() }.getOrNull() ?: return null
         val url = runCatching { link.trim().toHttpUrl() }.getOrNull() ?: return null
@@ -165,7 +167,7 @@ class ApiTransport(private val http: OkHttpClient, private val baseUrl: () -> St
                 ApiResponse(response.code, runCatching { Json.parse(text) }.getOrNull())
             }
         } catch (e: java.io.IOException) {
-            throw ApiException(0, "Нет связи с сервером. Проверьте интернет.")
+            throw ApiException(0, "Нет связи с сервером. Проверьте интернет.", e)
         }
     }
 

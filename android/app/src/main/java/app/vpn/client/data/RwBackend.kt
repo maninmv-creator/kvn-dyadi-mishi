@@ -133,6 +133,18 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     }
     override suspend fun requestTelegramLink(): String? = request("POST", "/client/security/logins/telegram", emptyMap()).body.asObj().strOrNull("link")
     override suspend fun extraOptions() = ExtraOptionCatalog(false, emptyList())
+    override suspend fun referralInfo(): ReferralInfo? {
+        val o = request("GET", "/client/m/referral/me").body.asObj()
+        val code = o.str("code").takeIf { Regex("[A-Z0-9]{4,16}").matches(it) }
+            ?: throw ApiException(0, "RW не вернула реферальную ссылку.")
+        val levels = o["levels"].asList().mapIndexedNotNull { index, raw ->
+            (raw as? Number)?.toInt()?.takeIf { it > 0 }?.let { "${index + 1}-й уровень: $it%" }
+        }.joinToString("; ")
+        return ReferralInfo(api.referralSiteUrl(code), o.strOrNull("bot_link")?.takeIf { it.startsWith("https://t.me/") },
+            "Приглашайте друзей по своей ссылке или QR-коду на сайт либо в Telegram-бота. " +
+                "Друг должен зарегистрироваться по вашей ссылке. " + if (levels.isBlank()) "Условия начислений определяются реферальной программой." else "Вознаграждение с оплат: $levels.",
+            o.int("invited"), -1, RwMapper.money(o["earned"]), 0)
+    }
     override suspend fun deviceOffers(subscription: Subscription) = emptyList<DeviceOffer>()
     override suspend fun buyDevices(subscription: Subscription, offer: DeviceOffer): String = unavailable()
     override suspend fun activatePromo(code: String): String = unavailable()

@@ -176,21 +176,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         resizable = false,
     ) {
         val qrScope = rememberCoroutineScope()
-        fun saveReferralQr(url: String) {
-            val dialog = FileDialog(window, "Сохранить реферальный QR-код", FileDialog.SAVE)
-            try {
-                dialog.file = "referral-qr.png"
-                dialog.isVisible = true
-                val name = dialog.file ?: return
-                val file = File(dialog.directory, if (name.endsWith(".png", ignoreCase = true)) name else "$name.png")
-                qrScope.launch {
-                    val saved = withContext(Dispatchers.IO) { runCatching { saveQrImage(url, file) }.isSuccess }
-                    if (!saved) javax.swing.JOptionPane.showMessageDialog(window, "Не удалось сохранить QR-код.")
-                }
-            } finally {
-                dialog.dispose()
-            }
-        }
         fun scanQrFile(onResult: (String) -> Unit) {
             val dialog = FileDialog(window, "Выберите изображение с QR-кодом", FileDialog.LOAD)
             try {
@@ -274,8 +259,8 @@ private fun desktopApplication(autoConnect: Boolean) = application {
 }
         LaunchedEffect(state.message) {
             state.message?.let {
-                model.consumeMessage()
                 snackbar.showSnackbar(it)
+                model.consumeMessage()
             }
         }
         LaunchedEffect(state.paymentUrl) {
@@ -366,7 +351,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     state, { model.loadCommunity(false) },
                                     { url -> java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null) },
                                     { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) },
-                                    "Сохранить PNG", ::saveReferralQr, { tab = 0 },
+                                    { tab = 0 },
                                 )
                                 tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
                                     state, model::refreshCabinet, model::linkTelegram, model::linkEmail, model::changePassword,

@@ -23,7 +23,7 @@ fun ManualSetupCard(url: String?, onCopy: (String) -> Unit, onShare: (String) ->
     var showQr by remember(url) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Ссылка для подключения других устройств к Вашей подписке", style = MaterialTheme.typography.titleSmall)
+            Text("Поделиться своей подпиской", style = MaterialTheme.typography.titleSmall)
             if (url.isNullOrBlank()) {
                 Text("Ссылка появится после загрузки действующей подписки.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
