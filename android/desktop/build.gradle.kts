@@ -97,6 +97,12 @@ tasks.register<JavaExec>("rwChecks") {
     mainClass.set("app.vpn.client.data.RwChecksKt")
 }
 
+val androidSubscriptionTestSources by tasks.registering(Sync::class) {
+    from("../app/src/main/java") { include("app/vpn/client/data/SubscriptionRepository.kt") }
+    into(layout.buildDirectory.dir("generated/android-subscription-test"))
+}
+kotlin.sourceSets["test"].kotlin.srcDir(androidSubscriptionTestSources.map { it.destinationDir })
+
 compose.desktop {
     application {
         mainClass = "app.vpn.client.MainKt"

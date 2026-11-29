@@ -15,7 +15,7 @@ import okhttp3.Request
 data class LoadedSubscription(val parsed: ParsedSubscription, val meta: SubscriptionMeta, val fromCache: Boolean, val epoch: Long = 0)
 
 /** Скачивает подписку Remnawave. Заголовки x-hwid и x-device-* нужны для лимита устройств в панели. */
-class SubscriptionRepository(private val http: OkHttpClient, private val store: SecureStore) {
+class SubscriptionRepository(private val http: OkHttpClient, private val store: SessionStorage) {
     private val cacheLock = Any()
     private val epoch = java.util.concurrent.atomic.AtomicLong()
     fun isCurrent(loaded: LoadedSubscription) = loaded.epoch == epoch.get()

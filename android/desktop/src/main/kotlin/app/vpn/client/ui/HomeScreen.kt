@@ -153,9 +153,9 @@ fun HomeScreen(
                         )
                     }
                     RemnaClientId(state, when (tunnel) {
-                    is TunnelState.Connected -> "Хост — " + (tunnel.activeHost ?: "ожидаем трафик")
+                    is TunnelState.Connected -> (tunnel.activeHost ?: "ожидаем трафик")
                     TunnelState.Connecting -> "подключаемся…"
-                    else -> state.selectedNode?.name?.takeUnless(ActiveVpnHost::isAutomatic)?.let { "Выбран — $it" }
+                    else -> state.selectedNode?.name?.takeUnless(ActiveVpnHost::isAutomatic)
                         ?: "VPN выключен"
                 })
                 }

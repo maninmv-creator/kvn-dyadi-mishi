@@ -4,6 +4,8 @@ import app.vpn.core.Json
 import app.vpn.core.asObj
 import app.vpn.core.str
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -137,6 +139,26 @@ fun main() = runBlocking {
         session.signIn("different-rw-account", null)
         check(runCatching { rw.confirmAction() }.exceptionOrNull() is ApiException)
         check(server.requestCount == countBeforeSwitch) // A confirmation cannot be used for another signed-in account.
+        val cacheValues = mutableMapOf<String, String>()
+        val cacheStorage = object : SessionStorage {
+            override fun get(key: String) = cacheValues[key]
+            override fun put(key: String, value: String?) { if (value == null) cacheValues.remove(key) else cacheValues[key] = value }
+        }
+        val repository = SubscriptionRepository(client, cacheStorage)
+        val payload = "vless://8f4a124d-31dc-4b45-aad9-2ff09e611ead@example.invalid:443?encryption=none&security=tls&sni=example.invalid&type=tcp#Test"
+        server.enqueue(MockResponse().setBody(payload).setBodyDelay(400, java.util.concurrent.TimeUnit.MILLISECONDS))
+        val oldLoad = async(Dispatchers.Default) { repository.load(server.url("/old-subscription").toString(), "test") }
+        server.takeRequest()
+        repository.clear()
+        check(runCatching { oldLoad.await() }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        check(repository.cached() == null)
+        reply(payload)
+        val freshLoad = repository.load(server.url("/fresh-subscription").toString(), "test")
+        server.takeRequest()
+        check(repository.isCurrent(freshLoad) && repository.cached() != null)
+        repository.clear()
+        check(!repository.isCurrent(freshLoad) && repository.cached() == null)
+        println("Android subscription repository cache isolation and stale-download checks passed")
         println("RW HTTPS adapter checks passed: login, bearer, profile, balance, subscriptions, expired session, isolated subscription key, 2FA, top-up units")
     } finally { server.shutdown() }
 }
