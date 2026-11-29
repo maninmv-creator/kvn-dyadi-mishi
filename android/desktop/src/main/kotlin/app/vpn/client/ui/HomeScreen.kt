@@ -126,6 +126,9 @@ fun HomeScreen(
     onShareConnection: (String) -> Unit,
     onOpenReferrals: (() -> Unit)?,
     onClearDevices: () -> Unit,
+    onLoadDevices: () -> Unit,
+    onDeleteDevice: (app.vpn.core.DeviceInfo) -> Unit,
+    onBuyDevices: (app.vpn.core.DeviceOffer) -> Unit,
     onOpenBalance: () -> Unit,
     onTrial: () -> Unit,
     onOpenUpdates: () -> Unit,
@@ -133,7 +136,7 @@ fun HomeScreen(
     onOpenLink: (String) -> Unit,
 ) {
     val danger = config.c("danger")
-    val space = config.backgroundUrl.isEmpty()
+    val space = false
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
     val mutedColor = if (space) Color(0xFFBAA58B) else MaterialTheme.colorScheme.onSurfaceVariant
     val needsPlan = state.needsPlan && state.nodes.isEmpty()
@@ -142,7 +145,7 @@ fun HomeScreen(
       val paneWidth = (maxWidth * 0.29f).coerceAtMost(340.dp)
       CompositionLocalProvider(LocalContentColor provides textColor) {
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    HomeHeading(config.appName) {
                     val updated = state.subscriptionUpdatedAt
                     if (state.refreshing) {
                         Text("Обновляем…", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor)
@@ -151,6 +154,7 @@ fun HomeScreen(
                             "Обновлено " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(updated).atZone(ZoneId.systemDefault())),
                             fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor,
                         )
+                    }
                     }
                     RemnaClientId(state, when (tunnel) {
                     is TunnelState.Connected -> (tunnel.activeHost ?: "ожидаем трафик")
@@ -198,7 +202,7 @@ fun HomeScreen(
                             } ?: Text("Данные подписки пока недоступны", fontSize = 12.sp)
                             SelectedServerPing(state)
                         }
-                        "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
+                        "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices)
                         "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                             GradientButton(config.text("buy"), onBuy)

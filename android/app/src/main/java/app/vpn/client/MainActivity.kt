@@ -45,6 +45,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vpn.client.ui.BrandBackground
+import app.vpn.client.ui.rwAppearance
 import app.vpn.client.ui.BrandTheme
 import app.vpn.client.ui.BypassScreen
 import app.vpn.client.ui.IosTabBar
@@ -226,7 +227,9 @@ open class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
-            val config by vm.config.collectAsStateWithLifecycle()
+            val remoteConfig by vm.config.collectAsStateWithLifecycle()
+            var darkAppearance by remember { mutableStateOf((application as VpnApp).store.get("appearance_dark_v3") != "false") }
+            val config = remember(remoteConfig, darkAppearance) { rwAppearance(remoteConfig, darkAppearance) }
             val state by vm.state.collectAsStateWithLifecycle()
             val loggedIn by vm.loggedIn.collectAsStateWithLifecycle()
             val tunnel by vm.tunnel.collectAsStateWithLifecycle()
@@ -298,7 +301,7 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            BrandTheme(config) {
+            BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; (application as VpnApp).store.put("appearance_dark_v3", darkAppearance.toString()) }) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
                         state.configFailed -> Column(
@@ -312,7 +315,7 @@ open class MainActivity : ComponentActivity() {
                         !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         else -> BrandBackground((application as VpnApp).config.resolveMediaUrl(config.backgroundUrl), config.backgroundDim) {
                             // Картинка из редактора важнее: сеть рисуем, только если её нет.
-                            val cyber = config.backgroundUrl.isEmpty()
+                            val cyber = false // RW appearance uses opaque, theme-aware surfaces.
                             if (cyber && tab != 6) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
                             CyberTheme(cyber) {
                             Scaffold(
@@ -382,6 +385,9 @@ open class MainActivity : ComponentActivity() {
                                         },
                                         onOpenReferrals = if (config.botType == "stealthnet") ({ tab = 10 }) else null,
                                         onClearDevices = vm::clearDevices,
+                                        onLoadDevices = vm::loadDevices,
+                                        onDeleteDevice = vm::deleteDevice,
+                                        onBuyDevices = vm::buyDevices,
                                         onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                         onSupport = ::openExternal,
                                         onOpenSupport = { tab = 7 },

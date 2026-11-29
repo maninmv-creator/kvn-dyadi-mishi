@@ -88,7 +88,7 @@ fun NewsScreen(state: UiState, onLoad: () -> Unit, onOpen: (NewsItem) -> Unit, o
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Новости", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onBackground)
+        PageHeading("Новости")
         when {
             state.newsLoading && state.news.isEmpty() -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             state.news.isEmpty() -> Text("Новостей пока нет", color = MaterialTheme.colorScheme.onSurfaceVariant)

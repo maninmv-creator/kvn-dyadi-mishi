@@ -27,6 +27,7 @@ val sharedSources by tasks.registering(Sync::class) {
             "app/vpn/client/data/PostsClient.kt",
             "app/vpn/client/data/TvTransferClient.kt",
             "app/vpn/client/ui/BrandComponents.kt",
+            "app/vpn/client/ui/RwAppearance.kt",
             "app/vpn/client/ui/NewsScreen.kt",
             "app/vpn/client/ui/DevicesSection.kt",
             "app/vpn/client/ui/AboutScreen.kt",

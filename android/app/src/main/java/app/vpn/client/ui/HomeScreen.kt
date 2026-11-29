@@ -115,6 +115,9 @@ fun HomeScreen(
     onShareConnection: (String) -> Unit,
     onOpenReferrals: (() -> Unit)?,
     onClearDevices: () -> Unit,
+    onLoadDevices: () -> Unit,
+    onDeleteDevice: (app.vpn.core.DeviceInfo) -> Unit,
+    onBuyDevices: (app.vpn.core.DeviceOffer) -> Unit,
     onOpenBalance: () -> Unit,
     onTrial: () -> Unit,
     onSupport: (String) -> Unit,
@@ -125,7 +128,7 @@ fun HomeScreen(
     val success = config.c("success")
     val danger = config.c("danger")
 
-    val space = config.backgroundUrl.isEmpty()
+    val space = false
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
     val mutedColor = if (space) Color(0xFFBAA58B) else MaterialTheme.colorScheme.onSurfaceVariant
     val needsPlan = state.needsPlan && state.nodes.isEmpty()
@@ -140,8 +143,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = textColor)
-                SubscriptionStatus(state, mutedColor)
+                HomeHeading(config.appName) { SubscriptionStatus(state, mutedColor) }
                 RemnaClientId(state, when (tunnel) {
                     is TunnelState.Connected -> (tunnel.activeHost ?: "ожидаем трафик")
                     TunnelState.Connecting -> "подключаемся…"
@@ -173,7 +175,7 @@ fun HomeScreen(
                     if (needsPlan) PlanOffers(state, onBuy, onTrial)
                 }
                 "traffic" -> Unit // Трафик и пинг показаны под ID без отдельной карточки.
-                "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance)
+                "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices)
                 "buy" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                     GradientButton(config.text("buy"), onBuy)
@@ -238,7 +240,7 @@ private fun ServerPanel(
     val visible = if (showAll) ordered else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
     CompositionLocalProvider(LocalContentColor provides content) {
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp, Color(0x8046BEE6), shape).animateContentSize().padding(10.dp),
+            Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp, colors.outline.copy(alpha = 0.22f), shape).animateContentSize().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ServerRefreshButton(state, onPing)

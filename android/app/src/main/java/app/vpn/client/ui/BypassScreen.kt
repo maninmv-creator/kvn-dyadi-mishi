@@ -78,7 +78,7 @@ fun BypassScreen(state: UiState, onLoad: () -> Unit, onToggle: (String) -> Unit,
     val found = state.installedApps.filter { text.isEmpty() || text in it.label.lowercase() || text in it.packageName.lowercase() }
     val excluded = found.filter { it.packageName in state.bypassApps }
     val others = found.filter { it.packageName !in state.bypassApps && (showBackground || !it.background) }
-    LazyColumn(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF100D0A)).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
                 BrandTextButton(onClick = onBack) { Text("← Назад") }

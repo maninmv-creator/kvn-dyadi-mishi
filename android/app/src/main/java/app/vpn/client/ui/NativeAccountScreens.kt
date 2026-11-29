@@ -86,10 +86,13 @@ fun LoginDetailsReminder(profile: AccountProfile, onOpenProfile: () -> Unit, onL
 @Composable
 private fun NativeAccountPage(title: String, loading: Boolean, onBack: () -> Unit, onRefresh: () -> Unit, content: @Composable () -> Unit) {
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(Color(0xFF100D0A)).verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            TextButton(onClick = onBack) { Text("← Назад") }
-            Text(title, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF4EADC))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack, modifier = Modifier.weight(1f)) { Text("← Назад") }
+                AppearanceToggle()
+            }
+            Text(title, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
             TextButton(onClick = onRefresh, enabled = !loading) { Text("Обновить данные") }
             if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             content()
@@ -99,7 +102,7 @@ private fun NativeAccountPage(title: String, loading: Boolean, onBack: () -> Uni
 
 @Composable
 private fun AccountCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B140E), contentColor = Color(0xFFF4EADC))) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface)) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             content()
@@ -155,7 +158,7 @@ fun NativeProfileScreen(
     if (askLogout) AlertDialog(onDismissRequest = { askLogout = false }, title = { Text("Выйти из аккаунта?") }, text = { Text("VPN отключится, а сохранённые данные аккаунта будут удалены с этого устройства.") }, confirmButton = { TextButton(onClick = { askLogout = false; onLogout() }) { Text("Выйти") } }, dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } })
     NativeAccountPage("Профиль", state.profileLoading, onBack, onRefresh) {
         if (profile == null) {
-            Text(if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = Color(0xFFF4EADC))
+            Text(if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)
         } else {
             AccountCard("Электронная почта") {
                 Text(profile.email ?: "Не привязана", fontSize = 17.sp)
@@ -223,8 +226,8 @@ fun NativeOptionsScreen(state: UiState, onRefresh: () -> Unit, onSelect: (String
         val catalog = state.extraOptions
         val items = catalog?.items.orEmpty().filter { it.subscriptionId == null || it.subscriptionId == selected?.id }
         when {
-            catalog == null -> Text(if (state.cabinetLoading) "Загружаем доступные опции…" else "Не удалось получить список опций. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
-            !catalog.enabled || items.isEmpty() -> Text("Сейчас нет доступных дополнительных опций.", color = Color(0xFFF4EADC))
+            catalog == null -> Text(if (state.cabinetLoading) "Загружаем доступные опции…" else "Не удалось получить список опций. Нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)
+            !catalog.enabled || items.isEmpty() -> Text("Сейчас нет доступных дополнительных опций.", color = MaterialTheme.colorScheme.onSurface)
             else -> items.forEach { option ->
                 AccountCard(option.title) {
                     if (option.description.isNotBlank()) Text(option.description, fontSize = 15.sp, lineHeight = 22.sp)
@@ -267,7 +270,7 @@ fun NativeReferralsScreen(
     NativeAccountPage("Рефералы", state.communityLoading, onBack, onLoad) {
         state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val info = state.referralInfo
-        if (info == null) Text(if (state.communityLoading) "Загружаем реферальную программу…" else "Данные пока недоступны. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
+        if (info == null) Text(if (state.communityLoading) "Загружаем реферальную программу…" else "Данные пока недоступны. Нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)
         else {
             AccountCard("Приглашайте друзей") { Text(info.description, fontSize = 16.sp, lineHeight = 24.sp) }
             listOf("Сайт" to info.siteUrl, "Telegram-бот" to info.botUrl).forEach { (title, url) ->
@@ -295,6 +298,7 @@ fun NativeReferralsScreen(
 
 @Composable
 fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -> Unit, onBack: () -> Unit) {
+    val wheelCenterColor = MaterialTheme.colorScheme.surfaceVariant
     LaunchedEffect(Unit) { onLoad() }
     val info = state.rouletteInfo
     val eligibilityMessage = info?.eligibilityMessage
@@ -324,7 +328,7 @@ fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -
         state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (eligibilityMessage != null) {
             AccountCard("Рулетка недоступна") { Text(eligibilityMessage) }
-        } else if (info == null) Text(if (state.communityLoading) "Загружаем рулетку…" else "Не удалось получить данные. Нажмите «Обновить данные».", color = Color(0xFFF4EADC))
+        } else if (info == null) Text(if (state.communityLoading) "Загружаем рулетку…" else "Не удалось получить данные. Нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)
         else {
             if (info.sectors.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -336,7 +340,7 @@ fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -
                                 val color = runCatching { Color((0xFF000000 or sector.color.removePrefix("#").toLong(16)).toInt()) }.getOrDefault(Color(0xFFD6A363))
                                 drawArc(color, -90f + i * step, step, true)
                             }
-                            drawCircle(Color(0xFF1B140E), radius = 44.dp.toPx())
+                            drawCircle(wheelCenterColor, radius = 44.dp.toPx())
                         }
                         Text(if (state.busy || animating) "✦" else "VPN", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     }

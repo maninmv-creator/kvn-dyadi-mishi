@@ -42,6 +42,7 @@ import androidx.compose.ui.window.rememberWindowState
 import app.vpn.client.tunnel.TunnelState
 import app.vpn.client.ui.AppModel
 import app.vpn.client.ui.BrandBackground
+import app.vpn.client.ui.rwAppearance
 import app.vpn.client.ui.BrandTheme
 import app.vpn.client.ui.BypassScreen
 import app.vpn.client.ui.IosTabBar
@@ -115,7 +116,9 @@ private fun desktopApplication(autoConnect: Boolean) = application {
     }
 
 
-    val config by model.config.collectAsState()
+    val remoteConfig by model.config.collectAsState()
+            var darkAppearance by remember { mutableStateOf(model.store.get("appearance_dark_v3") != "false") }
+            val config = remember(remoteConfig, darkAppearance) { rwAppearance(remoteConfig, darkAppearance) }
     val state by model.state.collectAsState()
     val updateDownload = UpdateDownloadState(state.updateProgress, state.updateFile?.exists() == true, state.updateError)
     val loggedIn by model.loggedIn.collectAsState()
@@ -271,7 +274,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             }
         }
 
-        BrandTheme(config) {
+        BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; model.store.put("appearance_dark_v3", darkAppearance.toString()) }) {
             Box(Modifier.fillMaxSize()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when {
@@ -285,7 +288,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                     }
                     !state.configReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     else -> BrandBackground(model.backgroundUrl, config.backgroundDim) {
-                        val cyber = config.backgroundUrl.isEmpty()
+                        val cyber = false // RW appearance uses opaque, theme-aware surfaces.
                         if (cyber && tab != 6) CyberBackdrop(tunnel is TunnelState.Connected, anchored = tab == 0 || tab == 4 || !loggedIn)
                         CyberTheme(cyber) {
                         Scaffold(
@@ -343,6 +346,9 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onShareConnection = { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) },
                                     onOpenReferrals = if (config.botType == "stealthnet") ({ tab = 10 }) else null,
                                     onClearDevices = model::clearDevices,
+                                        onLoadDevices = model::loadDevices,
+                                        onDeleteDevice = model::deleteDevice,
+                                        onBuyDevices = model::buyDevices,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openAppLink,

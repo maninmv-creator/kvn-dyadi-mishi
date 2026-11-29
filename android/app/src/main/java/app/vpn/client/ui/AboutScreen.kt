@@ -124,10 +124,10 @@ fun MoreScreen(
                 Triple("Новостная группа", "Новости сервиса, объявления и общение", "https://t.me/KVN_from_Uncle_Misha"),
                 Triple("Создатель проекта", "Михаил Манин — написать лично", "https://t.me/ManinMiha"),
             ).forEach { (title, description, url) ->
-                androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), shape = RoundedCornerShape(18.dp), colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF1B140E), contentColor = Color(0xFFF4EADC))) {
+                androidx.compose.material3.OutlinedButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), shape = RoundedCornerShape(18.dp), colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(title, fontWeight = FontWeight.Bold)
-                        Text(description, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, color = Color(0xFFBAA58B))
+                        Text(description, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -147,7 +147,9 @@ fun MoreScreen(
     val offerText = config.offerText.ifBlank { legal?.offerText.orEmpty() }
     val offerUrl = config.offerUrl.ifBlank { legal?.offerUrl.orEmpty() }
 
+    val toggleAppearance = LocalThemeToggle.current
     val appItems = buildList {
+        add(MoreItem("Сменить светлую / тёмную тему", TabIcons.More, onClick = toggleAppearance))
         onOpenAndroidTv?.let { add(MoreItem("Android TV", TabIcons.Cabinet, onClick = it)) }
         onOpenAnnouncements?.let { add(MoreItem("Объявления", TabIcons.News, onClick = it)) }
         onOpenCabinetBrowser?.let { add(MoreItem("Личный кабинет", TabIcons.Cabinet, onClick = it)) }
@@ -171,6 +173,7 @@ fun MoreScreen(
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            PageHeading("Ещё")
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Image(appLogoPainter(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp).cyberAnchor())
                 Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = colors.onBackground)
@@ -271,12 +274,12 @@ const val BYPASS_BUTTON_TEXT = "Выбери российские приложе
 @Composable
 fun BypassGuideCard() {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1B140E)).padding(18.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Какие приложения выбрать", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF4EADC))
-        Text("Выбирайте только те приложения, которые не должны работать через VPN: например, банковские приложения, Ozon, MAX и другие российские сервисы.", fontSize = 16.sp, lineHeight = 24.sp, color = Color(0xFFF4EADC))
-        Text("Браузеры, в том числе российские, оставьте под VPN — не добавляйте их в исключения.", fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF4EADC))
-        Text("Если какое-то приложение не запускается при включённом VPN, добавьте его в этот список. Включённый переключатель означает, что приложение работает без VPN, через ваш обычный интернет и IP-адрес. После изменения списка включённый VPN кратко переподключится.", fontSize = 15.sp, lineHeight = 23.sp, color = Color(0xFFBAA58B))
+        Text("Какие приложения выбрать", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Text("Выбирайте только те приложения, которые не должны работать через VPN: например, банковские приложения, Ozon, MAX и другие российские сервисы.", fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+        Text("Браузеры, в том числе российские, оставьте под VPN — не добавляйте их в исключения.", fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Text("Если какое-то приложение не запускается при включённом VPN, добавьте его в этот список. Включённый переключатель означает, что приложение работает без VPN, через ваш обычный интернет и IP-адрес. После изменения списка включённый VPN кратко переподключится.", fontSize = 15.sp, lineHeight = 23.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -34,21 +34,24 @@ import app.vpn.core.DeviceOffer
 
 /** Устройства выбранной подписки: список, удаление с подтверждением и покупка новых с баланса. */
 @Composable
-fun DevicesSection(state: UiState, onLoad: () -> Unit, onDelete: (DeviceInfo) -> Unit, onBuy: (DeviceOffer) -> Unit) {
+fun DevicesSection(state: UiState, onLoad: () -> Unit, onDelete: (DeviceInfo) -> Unit, onBuy: (DeviceOffer) -> Unit, compact: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val subscription = state.subscription ?: return
-    var deleting by remember { mutableStateOf<DeviceInfo?>(null) }
-    var offer by remember { mutableStateOf<DeviceOffer?>(null) }
+    var deleting by remember(subscription.id) { mutableStateOf<DeviceInfo?>(null) }
+    var offer by remember(subscription.id) { mutableStateOf<DeviceOffer?>(null) }
     LaunchedEffect(subscription.id) { onLoad() }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Мои устройства", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = colors.onBackground)
+        if (!compact) Text("Мои устройства", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = colors.onBackground)
         val limit = subscription.deviceLimit
         val used = state.devices.size
-        Text(if (limit > 0) "Подключено $used из $limit" else "Подключено: $used", color = colors.onBackground)
-        if (limit > 0) LinearProgressIndicator(progress = { (used.toFloat() / limit).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+        if (!compact) {
+            Text(if (limit > 0) "Подключено $used из $limit" else "Подключено: $used", color = colors.onBackground)
+            if (limit > 0) LinearProgressIndicator(progress = { (used.toFloat() / limit).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+        }
         if (state.devicesLoading && state.devices.isEmpty()) CircularProgressIndicator()
         state.devicesError?.let { Text(it, color = colors.error) }
+        if (state.devicesLoaded && state.devices.isEmpty() && state.devicesError == null) Text("Нет подключённых устройств", color = colors.onSurfaceVariant)
         for (device in state.devices) {
             val mine = device.hwid == state.currentHwid
             val shape = RoundedCornerShape(18.dp)
@@ -68,7 +71,7 @@ fun DevicesSection(state: UiState, onLoad: () -> Unit, onDelete: (DeviceInfo) ->
                 BrandTextButton(onClick = { deleting = device }, enabled = !state.busy) { Text("Удалить", color = colors.error) }
             }
         }
-        if (state.deviceOffers.isNotEmpty()) {
+        if (!compact && state.deviceOffers.isNotEmpty()) {
             Text("Докупить устройства", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.onBackground, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (item in state.deviceOffers.take(4)) {

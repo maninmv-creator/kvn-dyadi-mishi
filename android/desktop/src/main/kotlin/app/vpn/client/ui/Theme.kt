@@ -6,6 +6,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -18,7 +19,7 @@ fun parseColor(hex: String, fallback: Color = Color.Gray): Color =
 fun RemoteConfig.c(key: String): Color = parseColor(color(key))
 
 @Composable
-fun BrandTheme(config: RemoteConfig, content: @Composable () -> Unit) {
+fun BrandTheme(config: RemoteConfig, darkAppearance: Boolean = true, onToggleTheme: () -> Unit = {}, content: @Composable () -> Unit) {
     val family = appFontFamily()
     val base = Typography()
     val typography = Typography(
@@ -65,6 +66,6 @@ fun BrandTheme(config: RemoteConfig, content: @Composable () -> Unit) {
         colorScheme = scheme,
         typography = typography,
         shapes = Shapes(small = RoundedCornerShape(r / 2), medium = RoundedCornerShape(r), large = RoundedCornerShape(r), extraLarge = RoundedCornerShape(r)),
-        content = content,
+        content = { CompositionLocalProvider(LocalDarkAppearance provides darkAppearance, LocalThemeToggle provides onToggleTheme, content = content) },
     )
 }

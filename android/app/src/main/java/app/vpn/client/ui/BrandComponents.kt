@@ -125,44 +125,26 @@ data class TabItem(val title: String, val icon: ImageVector, val badge: Boolean 
 @Composable
 fun IosTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(36.dp)
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth()
-                .shadow(18.dp, shape).clip(shape)
-                .background(lerp(colors.surfaceVariant, colors.primary, 0.12f).copy(alpha = 0.98f))
-                .border(1.dp, lerp(colors.surfaceVariant, colors.primary, 0.6f), shape)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(Modifier.fillMaxWidth().background(colors.surfaceVariant).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             items.forEachIndexed { index, item ->
                 val active = index == selected
-                val tint by animateColorAsState(if (active) colors.onPrimary else colors.onBackground.copy(alpha = 0.88f))
-                val labelTint by animateColorAsState(if (active) colors.primary else colors.onBackground.copy(alpha = 0.88f))
-                val scale by animateFloatAsState(if (active) 1f else 0.82f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                val tint = if (active) colors.primary else colors.onSurfaceVariant
                 Column(
-                    Modifier.weight(1f).heightIn(min = 76.dp).clip(RoundedCornerShape(20.dp))
+                    Modifier.weight(1f).heightIn(min = 60.dp).clip(shape)
+                        .background(if (active) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
                         .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) }),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
                 ) {
-                    ActionHint(item.title) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            if (active) Box(
-                                Modifier.size(46.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(colors.secondary, colors.primary)))
-                                    .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
-                            )
-                            Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp))
-                            if (item.badge) Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(9.dp).clip(CircleShape).background(colors.error))
-                        }
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                        if (item.badge) Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(colors.error))
                     }
-                    Text(item.title, color = labelTint, fontSize = 12.sp, lineHeight = 16.sp,
+                    Text(item.title, color = tint, fontSize = 12.sp, lineHeight = 16.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = TextAlign.Center, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
@@ -284,23 +266,7 @@ fun SplashOverlay(appName: String, background: Color, accent: Color, onDone: () 
 @Composable
 fun BrandBackground(url: String, dimPercent: Int, content: @Composable BoxScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            drawRect(
-                Brush.radialGradient(
-                    listOf(lerp(colors.background, colors.primary, 0.42f), lerp(colors.background, colors.primary, 0.1f), colors.background),
-                    center = Offset(size.width / 2, size.height * 0.28f),
-                    radius = maxOf(size.width, size.height) * 0.75f,
-                ),
-            )
-        },
-    ) {
-        if (url.isNotEmpty()) {
-            RemoteImage(url, Modifier.matchParentSize())
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = dimPercent / 100f)))
-        }
-        content()
-    }
+    Box(Modifier.fillMaxSize().background(colors.background), content = content)
 }
 
 /** Главная кнопка действия: градиент из логотипа. */
@@ -325,7 +291,7 @@ fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
 fun BrandTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     TextButton(
         onClick = onClick, modifier = modifier, enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(contentColor = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.5f)),
+        colors = ButtonDefaults.textButtonColors(contentColor = if (LocalDarkAppearance.current) lerp(MaterialTheme.colorScheme.primary, Color.White, 0.3f) else lerp(MaterialTheme.colorScheme.primary, Color.Black, 0.3f)),
         content = content,
     )
 }
@@ -372,9 +338,10 @@ private fun StatTile(title: String, value: String, modifier: Modifier, enabled: 
 }
 
 @Composable
-fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit) {
+fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit, onLoadDevices: () -> Unit, onDeleteDevice: (app.vpn.core.DeviceInfo) -> Unit, onBuyDevices: (app.vpn.core.DeviceOffer) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StatTiles(state, onClearDevices)
+        DevicesSection(state, onLoadDevices, onDeleteDevice, onBuyDevices, compact = true)
         val amount = state.balance?.label?.filter { it.isDigit() || it == ',' || it == '.' || it == '-' }?.takeIf { it.isNotEmpty() } ?: "—"
         GradientButton("$amount рублей", onBalance, label = "Баланс")
     }

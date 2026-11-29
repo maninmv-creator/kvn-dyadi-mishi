@@ -739,9 +739,11 @@ fun SpeedPulse(speed: Speed, modifier: Modifier = Modifier) {
         }
     }
     val shape = RoundedCornerShape(14.dp)
-    val accent = Color(0xFFD6A363)
+    val colors = MaterialTheme.colorScheme
+    val accent = colors.primary
+    val pulseTip = colors.onSurface
     Row(
-        modifier.fillMaxWidth().clip(shape).background(Color(0xF51B140E)).border(1.dp, Color(0x80493320), shape).padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().clip(shape).background(colors.surfaceVariant).border(1.dp, colors.outline.copy(alpha = 0.2f), shape).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.weight(1f).height(46.dp)) {
@@ -755,17 +757,17 @@ fun SpeedPulse(speed: Speed, modifier: Modifier = Modifier) {
                 val y = middle - samples[(start + i) % PULSE_POINTS] * rise
                 if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
             }
-            val fade = Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.White))
+            val fade = Brush.horizontalGradient(listOf(Color.Transparent, accent, pulseTip))
             drawPath(line, fade, alpha = 0.28f, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             drawPath(line, fade, style = Stroke(1.8f.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             val tip = Offset(size.width, middle - samples[(start + PULSE_POINTS - 1) % PULSE_POINTS] * rise)
             drawCircle(accent, 6.dp.toPx(), tip, alpha = 0.35f)
-            drawCircle(Color.White, 2.5f.dp.toPx(), tip)
+            drawCircle(pulseTip, 2.5f.dp.toPx(), tip)
         }
         Spacer(Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Text("↓ " + SpeedFormat.label(speed.down), fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5CF2B0), maxLines = 1)
-            Text("↑ " + SpeedFormat.label(speed.up), fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7FDFFF), maxLines = 1)
+            Text("↓ " + SpeedFormat.label(speed.down), fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.tertiary, maxLines = 1)
+            Text("↑ " + SpeedFormat.label(speed.up), fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurfaceVariant, maxLines = 1)
         }
     }
 }
