@@ -132,7 +132,7 @@ fun IosTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
         Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             items.forEachIndexed { index, item ->
                 val active = index == selected
-                val tint = if (!active) colors.onSurfaceVariant else if (LocalDarkAppearance.current) colors.primary else Color(0xFF85475B)
+                val tint = if (!active) colors.onSurfaceVariant else if (LocalDarkAppearance.current) colors.primary else Color(0xFF36566E)
                 Column(
                     Modifier.weight(1f).heightIn(min = 60.dp).clip(shape)
                         .background(if (active) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
@@ -275,15 +275,26 @@ fun BrandBackground(url: String, dimPercent: Int, content: @Composable BoxScope.
 @Composable
 fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, highlight: Boolean = false, label: String? = null, multiline: Boolean = false) {
     val colors = MaterialTheme.colorScheme
+    val dark = LocalDarkAppearance.current
+    val fill = when {
+        !enabled -> SolidColor(colors.onSurface.copy(alpha = 0.2f))
+        highlight -> SolidColor(if (dark) Color(0xFF292E38) else Color(0xFFE8ECF0))
+        else -> Brush.horizontalGradient(listOf(colors.secondary, colors.primary))
+    }
+    val textColor = when {
+        !enabled -> colors.onSurface
+        highlight -> if (dark) Color(0xFFC8D4E0) else Color(0xFF40546A)
+        else -> colors.onPrimary
+    }
     Box(
         modifier.fillMaxWidth().then(if (multiline) Modifier.heightIn(min = 56.dp) else Modifier.height(if (label == null) 56.dp else 68.dp)).clip(RoundedCornerShape(18.dp))
-            .background(if (enabled) Brush.horizontalGradient(if (highlight) listOf(Color(0xFF8E75DF), Color(0xFFBDA2FF)) else listOf(colors.secondary, colors.primary)) else SolidColor(colors.onSurface.copy(alpha = 0.2f)))
+            .background(fill)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = if (multiline) 12.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            label?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary) }
-            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (highlight) Color(0xFF190D32) else colors.onPrimary)
+            label?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = textColor) }
+            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = textColor)
         }
     }
 }
