@@ -180,7 +180,7 @@ fun MoreScreen(
             }
             onOpenBypass?.let { GradientButton(BYPASS_BUTTON_TEXT, it, multiline = true) }
             onAddQuickTile?.let { GradientButton("Добавить VPN в шторку Android", it, multiline = true) }
-            onOpenUpdates?.let { GradientButton("Обновления", it, label = updateBadge, multiline = true) }
+            onOpenUpdates?.let { GradientButton("Обновления", it, highlight = true, label = updateBadge, multiline = true) }
             MoreGroup("Приложение", appItems)
             trafficSettings?.let { settings ->
                 Text("Режим VPN", fontWeight = FontWeight.SemiBold)
