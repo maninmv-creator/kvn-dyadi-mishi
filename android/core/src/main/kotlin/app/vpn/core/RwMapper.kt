@@ -26,8 +26,9 @@ object RwMapper {
         Subscription(id(s["id"]), if (status == "expiring") "active" else status,
             id(s["tariff_id"]).takeIf { it.isNotBlank() }, tariff.strOrNull("name"),
             m.dbl("traffic_limit_bytes") / GB, m.dbl("traffic_used_bytes") / GB,
-            (s["device_limit"] as? Number)?.toInt() ?: m.int("hwid_limit"),
-            m.strOrNull("expire_at"), view.strOrNull("subscription_url"), s.str("kind") == "trial")
+            (m["hwid_limit"] as? Number)?.toInt() ?: s.int("device_limit"),
+            m.strOrNull("expire_at"), view.strOrNull("subscription_url"), s.str("kind") == "trial",
+            periodDays = view["progress"].asObj().int("days_total").takeIf { it > 0 })
     }
     fun tariffs(body: Any?): PurchaseOptions {
         val items = body.asObj()["tariffs"].asList().map { raw ->
@@ -42,7 +43,7 @@ object RwMapper {
         return PurchaseOptions(true, items)
     }
     fun devices(body: Any?) = body.asList().map { raw -> raw.asObj().let {
-        DeviceInfo(it.str("hwid"), it.str("title", "Устройство"), it.str("platform"), it.strOrNull("added_at"))
+        DeviceInfo(it.str("hwid"), it.str("title", "Устройство"), it.str("platform"), it.strOrNull("added_at"), it.strOrNull("app"))
     } }
     fun ticket(body: Any?): SupportTicket = body.asObj().let {
         SupportTicket(id(it["id"]), it.strOrNull("subject")?.takeIf(String::isNotBlank) ?: "Обращение №${id(it["id"])}", it.str("status"), it.strOrNull("updated_at"))

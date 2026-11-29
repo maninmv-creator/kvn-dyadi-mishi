@@ -153,7 +153,6 @@ fun MoreScreen(
         onOpenAndroidTv?.let { add(MoreItem("Android TV", TabIcons.Cabinet, onClick = it)) }
         onOpenAnnouncements?.let { add(MoreItem("Объявления", TabIcons.News, onClick = it)) }
         onOpenCabinetBrowser?.let { add(MoreItem("Личный кабинет", TabIcons.Cabinet, onClick = it)) }
-        if (onOpenUpdates != null) add(MoreItem("Обновления", TabIcons.Update, updateBadge, onOpenUpdates))
     }
     val contactItems = buildList {
         add(MoreItem("Контакты", TabIcons.Support) { contactsOpen = true })
@@ -181,6 +180,7 @@ fun MoreScreen(
             }
             onOpenBypass?.let { GradientButton(BYPASS_BUTTON_TEXT, it, multiline = true) }
             onAddQuickTile?.let { GradientButton("Добавить VPN в шторку Android", it, multiline = true) }
+            onOpenUpdates?.let { GradientButton("Обновления", it, label = updateBadge, multiline = true) }
             MoreGroup("Приложение", appItems)
             trafficSettings?.let { settings ->
                 Text("Режим VPN", fontWeight = FontWeight.SemiBold)

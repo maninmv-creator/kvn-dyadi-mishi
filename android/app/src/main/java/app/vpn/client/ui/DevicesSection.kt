@@ -13,6 +13,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -34,17 +35,32 @@ import app.vpn.core.DeviceOffer
 
 /** Устройства выбранной подписки: список, удаление с подтверждением и покупка новых с баланса. */
 @Composable
-fun DevicesSection(state: UiState, onLoad: () -> Unit, onDelete: (DeviceInfo) -> Unit, onBuy: (DeviceOffer) -> Unit, compact: Boolean = false) {
+fun DevicesSection(state: UiState, onLoad: () -> Unit, onDelete: (DeviceInfo) -> Unit, onBuy: (DeviceOffer) -> Unit, onClear: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val subscription = state.subscription ?: return
     var deleting by remember(subscription.id) { mutableStateOf<DeviceInfo?>(null) }
     var offer by remember(subscription.id) { mutableStateOf<DeviceOffer?>(null) }
+    var confirmClear by remember(subscription.id) { mutableStateOf(false) }
+    val compact = onClear != null
+    val panelShape = RoundedCornerShape(18.dp)
     LaunchedEffect(subscription.id) { onLoad() }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val panel = if (compact) Modifier.clip(panelShape).background(colors.surfaceVariant)
+        .border(1.dp, colors.outline.copy(alpha = 0.22f), panelShape).padding(12.dp) else Modifier
+    Column(Modifier.fillMaxWidth().then(panel), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {
         if (!compact) Text("Мои устройства", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = colors.onBackground)
         val limit = subscription.deviceLimit
         val used = state.devices.size
+        if (onClear != null) {
+            val count = if (state.devicesLoaded || used > 0) used.toString() else "—"
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Устройства $count из " + if (limit > 0) "$limit" else "∞",
+                    modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                BrandTextButton(onClick = { confirmClear = true }, enabled = !state.busy && !state.devicesLoading && used > 0) {
+                    Text("Очистить список", fontSize = 12.sp)
+                }
+            }
+        }
         if (!compact) {
             Text(if (limit > 0) "Подключено $used из $limit" else "Подключено: $used", color = colors.onBackground)
             if (limit > 0) LinearProgressIndicator(progress = { (used.toFloat() / limit).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
@@ -52,23 +68,25 @@ fun DevicesSection(state: UiState, onLoad: () -> Unit, onDelete: (DeviceInfo) ->
         if (state.devicesLoading && state.devices.isEmpty()) CircularProgressIndicator()
         state.devicesError?.let { Text(it, color = colors.error) }
         if (state.devicesLoaded && state.devices.isEmpty() && state.devicesError == null) Text("Нет подключённых устройств", color = colors.onSurfaceVariant)
-        for (device in state.devices) {
+        for ((index, device) in state.devices.withIndex()) {
             val mine = device.hwid == state.currentHwid
             val shape = RoundedCornerShape(18.dp)
+            if (compact && index > 0) HorizontalDivider(color = colors.outline.copy(alpha = 0.25f))
+            val row = if (compact) Modifier.padding(vertical = 2.dp) else Modifier.clip(shape).background(colors.surfaceVariant)
+                .border(if (mine) 2.dp else 1.dp, if (mine) colors.primary else colors.onSurface.copy(alpha = 0.14f), shape)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
             Row(
-                Modifier.fillMaxWidth().clip(shape).background(colors.surfaceVariant)
-                    .border(if (mine) 2.dp else 1.dp, if (mine) colors.primary else colors.onSurface.copy(alpha = 0.14f), shape)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().then(row),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(device.name, fontWeight = FontWeight.Bold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOf(device.platform, if (mine) "это устройство" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                        listOf(device.app.orEmpty().ifBlank { device.platform }, if (mine) "это устройство" else "").filter { it.isNotBlank() }.joinToString(" · "),
                         fontSize = 13.sp, color = colors.onSurfaceVariant,
                     )
                 }
-                BrandTextButton(onClick = { deleting = device }, enabled = !state.busy) { Text("Удалить", color = colors.error) }
+                BrandTextButton(onClick = { deleting = device }, enabled = !state.busy) { Text("Отключить", color = colors.error, fontSize = 12.sp) }
             }
         }
         if (!compact && state.deviceOffers.isNotEmpty()) {
@@ -89,12 +107,20 @@ fun DevicesSection(state: UiState, onLoad: () -> Unit, onDelete: (DeviceInfo) ->
         }
     }
 
+    if (confirmClear && onClear != null) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Очистить список устройств?") },
+        text = { Text("VPN отключится. Все устройства будут удалены из этой подписки. При новом подключении они смогут зарегистрироваться снова.") },
+        confirmButton = { BrandTextButton(onClick = { confirmClear = false; onClear() }, enabled = !state.busy) { Text("Очистить") } },
+        dismissButton = { BrandTextButton(onClick = { confirmClear = false }) { Text("Отмена") } },
+    )
+
     deleting?.let { device ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Удалить устройство?") },
+            title = { Text("Отключить устройство?") },
             text = { Text("«${device.name}» отключится. Место в лимите освободится. Приложение на этом устройстве сможет подключиться снова, если лимит позволит.") },
-            confirmButton = { Button(onClick = { onDelete(device); deleting = null }) { Text("Удалить") } },
+            confirmButton = { Button(onClick = { onDelete(device); deleting = null }, enabled = !state.busy) { Text("Отключить") } },
             dismissButton = { BrandTextButton(onClick = { deleting = null }) { Text("Отмена") } },
         )
     }

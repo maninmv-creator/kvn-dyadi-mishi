@@ -139,6 +139,7 @@ fun HomeScreen(
     val space = false
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
     val mutedColor = if (space) Color(0xFFBAA58B) else MaterialTheme.colorScheme.onSurfaceVariant
+    val hasSubscriptionCard = state.subscription != null && "expiry" in config.homeBlocks
     val needsPlan = state.needsPlan && state.nodes.isEmpty()
     val showServers = !(needsPlan && state.nodes.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -204,11 +205,13 @@ fun HomeScreen(
                             } ?: "Данные о трафике пока недоступны", fontSize = 12.sp)
                             SelectedServerPing(state)
                         }
-                        "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices)
+                        "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices, onBuy, onOpenOptions)
                         "buy" -> if (state.subscription?.id != "imported") Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
-                            GradientButton(config.text("buy"), onBuy)
-                            onOpenOptions?.let { GradientButton("Опции", it) }
+                            if (!hasSubscriptionCard) {
+                                GradientButton(config.text("buy"), onBuy)
+                                onOpenOptions?.let { GradientButton("Опции", it) }
+                            }
                         }
                         "support" -> {
                             ManualSetupCard(state.subscription?.subscriptionUrl, onCopyConnection, onShareConnection)

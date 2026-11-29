@@ -1,6 +1,6 @@
 package app.vpn.core
 
-data class DeviceInfo(val hwid: String, val name: String, val platform: String, val createdAt: String?)
+data class DeviceInfo(val hwid: String, val name: String, val platform: String, val createdAt: String?, val app: String? = null)
 data class DeviceOffer(val id: String, val count: Int, val priceLabel: String)
 
 object DeviceMapper {

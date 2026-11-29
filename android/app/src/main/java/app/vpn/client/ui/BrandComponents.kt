@@ -40,6 +40,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -309,55 +310,79 @@ fun BrandTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled:
     )
 }
 
-/** Плитки «Подписка» и «Устройства» на главном экране. */
 @Composable
-fun StatTiles(state: UiState, onClearDevices: (() -> Unit)? = null) {
-    val sub = state.subscription ?: return
-    var confirmClear by remember { mutableStateOf(false) }
-    val days = daysLeft(sub.endDate)
-    val period = when {
-        days == null -> sub.displayName
-        days < 0 -> "Срок истёк"
-        days == 0L -> "Сегодня"
-        else -> "$days дн."
-    }
-    val devices = when {
-        state.devicesLoaded && sub.deviceLimit > 0 -> "${state.devices.size} из ${sub.deviceLimit}"
-        sub.deviceLimit <= 0 -> if (state.devicesLoaded) "${state.devices.size} из ∞" else "— из ∞"
-        state.devices.isNotEmpty() -> "${state.devices.size} из ${sub.deviceLimit}"
-        else -> "— из ${sub.deviceLimit}"
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile("Подписка", period, Modifier.weight(1f))
-        StatTile("Устройства", devices, Modifier.weight(1f), enabled = !state.busy, onAction = onClearDevices?.let { { confirmClear = true } })
-    }
-    if (confirmClear) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { confirmClear = false },
-        title = { Text("Очистить устройства?") },
-        text = { Text("VPN отключится. Все привязки устройств текущей подписки будут удалены в сервисе. При новом подключении устройство сможет зарегистрироваться заново.") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; onClearDevices?.invoke() }) { Text("Очистить") } },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Отмена") } },
-    )
-}
-
-@Composable
-private fun StatTile(title: String, value: String, modifier: Modifier, enabled: Boolean = true, onAction: (() -> Unit)? = null) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(colors.surfaceVariant).border(1.dp, colors.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp)).padding(14.dp)) {
-        Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
-        Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = colors.onSurface, maxLines = 1)
-        if (onAction != null) TextButton(onClick = onAction, enabled = enabled) { Text("Очистить устройства", fontSize = 11.sp) }
-    }
-}
-
-@Composable
-fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit, onLoadDevices: () -> Unit, onDeleteDevice: (app.vpn.core.DeviceInfo) -> Unit, onBuyDevices: (app.vpn.core.DeviceOffer) -> Unit) {
-    if (state.subscription?.id == "imported") return
+fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit, onLoadDevices: () -> Unit, onDeleteDevice: (app.vpn.core.DeviceInfo) -> Unit, onBuyDevices: (app.vpn.core.DeviceOffer) -> Unit, onRenew: () -> Unit, onExtras: (() -> Unit)?) {
+    val sub = state.subscription
+    if (sub?.id == "imported") return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatTiles(state, onClearDevices)
-        DevicesSection(state, onLoadDevices, onDeleteDevice, onBuyDevices, compact = true)
+        if (sub != null) {
+            SubscriptionSummaryCard(sub, onRenew, onExtras)
+            DevicesSection(state, onLoadDevices, onDeleteDevice, onBuyDevices, onClear = onClearDevices)
+        }
         val amount = state.balance?.label?.filter { it.isDigit() || it == ',' || it == '.' || it == '-' }?.takeIf { it.isNotEmpty() } ?: "—"
         GradientButton("$amount рублей", onBalance, label = "Баланс")
+    }
+}
+
+@Composable
+private fun SubscriptionSummaryCard(sub: app.vpn.core.Subscription, onRenew: () -> Unit, onExtras: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    val locale = java.util.Locale.forLanguageTag("ru")
+    val expiry = app.vpn.core.parseIsoEpochSeconds(sub.endDate)
+    val expiryLabel = expiry?.let {
+        java.time.format.DateTimeFormatter.ofPattern("d MMMM uuuu", locale)
+            .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(it))
+    }
+    val days = daysLeft(sub.endDate)
+    val remaining = when {
+        days == null -> null
+        days < 0 -> "Срок истёк"
+        days == 0L -> "Заканчивается сегодня"
+        else -> {
+            val word = when {
+                days % 100 in 11L..14L -> "дней"
+                days % 10 == 1L -> "день"
+                days % 10 in 2L..4L -> "дня"
+                else -> "дней"
+            }
+            java.text.NumberFormat.getIntegerInstance(locale).format(days) + " " + word
+        }
+    }
+    val status = when (sub.status.lowercase()) {
+        "trial" -> "Пробная"
+        "active", "expiring" -> "Активна"
+        "limited" -> "Лимит исчерпан"
+        "expired" -> "Истекла"
+        "blocked" -> "Заблокирована"
+        else -> "Неактивна"
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(colors.surfaceVariant)
+            .border(1.dp, colors.outline.copy(alpha = 0.22f), shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(sub.displayName, modifier = Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+            Text(status, fontSize = 12.sp, color = if (sub.isUsable) colors.tertiary else colors.onSurfaceVariant)
+        }
+        remaining?.let { Text(it, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = colors.onSurface) }
+        expiryLabel?.let { Text("до $it", fontSize = 13.sp, color = colors.onSurfaceVariant) }
+        val totalDays = sub.periodDays
+        if (days != null && totalDays != null && totalDays > 0) {
+            LinearProgressIndicator(progress = { (days.toFloat() / totalDays).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+        }
+        val traffic = if (sub.trafficLimitGb <= 0) "без лимита"
+            else String.format(locale, "%.1f из %.1f ГБ", sub.trafficUsedGb, sub.trafficLimitGb)
+        Text("Трафик: $traffic", fontSize = 13.sp, color = colors.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.Button(onClick = onRenew, modifier = Modifier.weight(1f)) { Text("Продлить") }
+            if (onExtras != null) {
+                androidx.compose.material3.OutlinedButton(onClick = onExtras, modifier = Modifier.weight(1f)) {
+                    Text("Докупить", color = colors.onSurface)
+                }
+            }
+        }
     }
 }
 
