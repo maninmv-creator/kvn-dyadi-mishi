@@ -17,7 +17,7 @@ object RwMapper {
         val o = body.asObj(); val c = o["client"].asObj()
         return AccountProfile(id(c["id"]), o.strOrNull("email"), null, linked,
             o.str("locale", c.str("locale", "ru")), o.str("currency", "RUB"), c.strOrNull("created_at"),
-            o["has_password"] as? Boolean, null, null)
+            o["has_password"] as? Boolean, o["two_factor"] as? Boolean ?: (o["two_factor"].asObj()["enabled"] as? Boolean), null)
     }
     fun subscriptions(body: Any?): List<Subscription> = body.asList().map { raw ->
         val view = raw.asObj(); val s = view["subscription"].asObj(); val m = s["mirror"].asObj()
@@ -56,11 +56,14 @@ object RwMapper {
     fun roulette(body: Any?, subscriptions: List<Subscription>): RouletteInfo {
         val o = body.asObj(); val spins = o["spins"].asObj()
         val next = parseIsoEpochSeconds(spins.strOrNull("free_next_at")) ?: 0
-        return RouletteInfo(o.bool("ready"), spins.long("total") > 0, false, (next - System.currentTimeMillis() / 1000).coerceAtLeast(0),
+        val longSubscription = rouletteBlocked(subscriptions)
+        return RouletteInfo(o.bool("ready"), !longSubscription && spins.long("total") > 0, false, (next - System.currentTimeMillis() / 1000).coerceAtLeast(0),
             o["sectors"].asList().map { it.asObj() }.mapIndexed { index, s -> RouletteSector(id(s["index"]), s.str("title"), listOf("#d6a363", "#26a69a", "#8e6ec4", "#b88755")[index % 4]) },
             subscriptions.filter { it.isUsable }.map { RouletteSubscription(it.id, it.displayName) },
-            o["history"].asList().map { it.asObj().str("title") }, spins.strOrNull("free_blocked"))
+            o["history"].asList().map { it.asObj().str("title") }, if (longSubscription) "Извините, вы не можете пользоваться рулеткой: срок подписки превышает 365 дней." else spins.strOrNull("free_blocked"))
     }
+    fun rouletteBlocked(subscriptions: List<Subscription>, now: Long = System.currentTimeMillis() / 1000): Boolean =
+        subscriptions.any { it.isUsable && (parseIsoEpochSeconds(it.endDate)?.let { end -> end > now + 365L * 86400 } ?: it.endDate.isNullOrBlank()) }
     fun rouletteResult(body: Any?): RouletteResult = body.asObj()["spin"].asObj().let {
         require(id(it["id"]).isNotBlank()) { "RW не вернула результат вращения." }
         val code = it.strOrNull("code")?.takeIf(String::isNotBlank)

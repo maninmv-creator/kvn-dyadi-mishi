@@ -373,7 +373,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onOpenAndroidTv = { tab = 11 },
                                     onOpenCabinetBrowser = {
                                         val base = runCatching { java.net.URI(config.cabinetBaseUrl) }.getOrNull()
-                                        if (base?.scheme == "https" && base.host != null) openExternal(java.net.URI("https", base.authority, "/cabinet/dashboard", null, null).toASCIIString())
+                                        if (base?.scheme == "https" && base.host != null) openExternal(java.net.URI("https", base.authority, if (base.host == "unclemisha.ru") "/cabinet" else "/cabinet/dashboard", null, null).toASCIIString())
                                     },
                                     onOpenLink = ::openAppLink,
                                     onLogout = {

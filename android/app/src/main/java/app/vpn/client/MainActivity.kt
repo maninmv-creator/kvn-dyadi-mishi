@@ -189,7 +189,7 @@ open class MainActivity : ComponentActivity() {
     /** Открываем только https и tg: адреса приходят с сервера. */
     private fun openCabinetInBrowser() {
         val base = Uri.parse(vm.config.value.cabinetBaseUrl)
-        val url = base.buildUpon().path("/cabinet/dashboard").clearQuery().fragment(null).build()
+        val url = base.buildUpon().path(if (base.host == "unclemisha.ru") "/cabinet" else "/cabinet/dashboard").clearQuery().fragment(null).build()
         if (url.scheme != "https" || url.host.isNullOrBlank()) return
         try { startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)) }
         catch (_: ActivityNotFoundException) { Toast.makeText(this, "На устройстве не найден браузер", Toast.LENGTH_LONG).show() }

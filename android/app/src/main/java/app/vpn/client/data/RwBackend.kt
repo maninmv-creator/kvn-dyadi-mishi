@@ -289,6 +289,7 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     override suspend fun rouletteInfo(): RouletteInfo = RwMapper.roulette(request("GET", "/client/m/roulette/state").body, subscriptions())
     override suspend fun spinRoulette(subscriptionId: String?): RouletteResult = startSpin(subscriptionId, emptyMap())
     private suspend fun startSpin(subscriptionId: String?, answer: Map<String, Any?>): RouletteResult {
+        if (RwMapper.rouletteBlocked(subscriptions())) throw ApiException(403, "Извините, вы не можете пользоваться рулеткой: срок подписки превышает 365 дней.")
         val id = spinRequestId ?: java.util.UUID.randomUUID().toString().also { spinRequestId = it }
         val body = linkedMapOf<String, Any?>("request_id" to id)
         subscriptionId?.let { body["subscription_id"] = it.toLong() }
