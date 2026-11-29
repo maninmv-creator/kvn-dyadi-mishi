@@ -28,6 +28,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 class DeviceLimitReached : Exception("Нет свободных мест для нового устройства.")
+class AuthCodeRequired : Exception("Введите код двухфакторной защиты.")
 
 class ApiException(val status: Int, message: String) : Exception(message)
 
@@ -79,9 +80,22 @@ interface CabinetBackend {
 }
 
 /** Токены пользователя. Общие для адаптеров, но при смене бота сбрасываются. */
-class Session(private val store: SecureStore) {
-    private val _loggedIn = MutableStateFlow(store.get(KEY_ACCESS) != null || store.get(KEY_REFRESH) != null)
+interface SessionStorage {
+    fun get(key: String): String?
+    fun put(key: String, value: String?)
+}
+
+class Session(private val store: SessionStorage) {
+    private val _loggedIn = MutableStateFlow(store.get(KEY_ACCESS) != null || store.get(KEY_REFRESH) != null || store.get("rw_subscription_only") == "true")
     val loggedIn: StateFlow<Boolean> = _loggedIn
+    val subscriptionOnly: Boolean get() = store.get("rw_subscription_only") == "true"
+
+    fun signInSubscription(url: String) {
+        clear()
+        subscriptionUrl = url
+        store.put("rw_subscription_only", "true")
+        _loggedIn.value = true
+    }
 
     var access: String?
         get() = store.get(KEY_ACCESS)
@@ -98,12 +112,14 @@ class Session(private val store: SecureStore) {
         set(value) = store.put(KEY_SUB_URL, value)
 
     fun signIn(accessToken: String, refreshToken: String?) {
+        store.put("rw_subscription_only", null)
         access = accessToken
-        refreshToken?.let { refresh = it }
+        refresh = refreshToken
         _loggedIn.value = true
     }
 
     fun clear() {
+        store.put("rw_subscription_only", null)
         access = null
         refresh = null
         subscriptionUrl = null
@@ -161,6 +177,7 @@ class ApiTransport(private val http: OkHttpClient, private val baseUrl: () -> St
             detail.asObj().strOrNull("message") != null -> detail.asObj().str("message")
             !o.strOrNull("message").isNullOrBlank() -> o.str("message")
             !o.strOrNull("error").isNullOrBlank() -> o.str("error")
+            !o["error"].asObj().strOrNull("message").isNullOrBlank() -> o["error"].asObj().str("message")
             r.status == 429 -> "Слишком много запросов. Попробуйте позже."
             r.status >= 500 -> "Сервер временно недоступен."
             else -> "Ошибка запроса (${r.status})"

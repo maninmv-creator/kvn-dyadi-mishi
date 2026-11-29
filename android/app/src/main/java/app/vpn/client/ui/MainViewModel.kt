@@ -85,6 +85,7 @@ data class UiState(
     val openCabinet: Boolean = false,
     val openNewsTab: Boolean = false,
     val verificationSent: Boolean = false,
+    val authCodeRequired: Boolean = false,
     val loginOpening: Int = 0,
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
@@ -401,6 +402,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 block()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.AuthCodeRequired) {
+                _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
                 show(errorText(e))
             } finally {
@@ -427,7 +430,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun verifyRegistration(link: String) = action {
         app.cabinet.verifyRegistration(link)
-        _state.update { it.copy(verificationSent = false) }
+        _state.update { it.copy(verificationSent = false, authCodeRequired = false) }
         refresh()
     }
 
@@ -521,6 +524,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 refresh()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.AuthCodeRequired) {
+                _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
                 show(errorText(e))
             } finally {

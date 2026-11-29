@@ -9,7 +9,7 @@ import java.util.Base64
 import java.util.Properties
 
 /** Хранит токены и подписку, зашифрованные средствами Windows: прочитать их может только этот пользователь. */
-class SecureStore {
+class SecureStore : SessionStorage {
     // Storage identity must not depend on a translated brand or command-line encoding.
     val dir: File = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "ru.unclemisha.kvn").apply {
         check(isDirectory || mkdirs()) { "Не удалось создать папку настроек приложения." }
@@ -18,7 +18,7 @@ class SecureStore {
     private val data = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
 
     @Synchronized
-    fun put(key: String, value: String?) {
+    override fun put(key: String, value: String?) {
         if (value == null) {
             data.remove(key)
         } else {
@@ -30,7 +30,7 @@ class SecureStore {
     }
 
     @Synchronized
-    fun get(key: String): String? {
+    override fun get(key: String): String? {
         val encoded = data.getProperty(key) ?: return null
         return runCatching { String(Crypt32Util.cryptUnprotectData(Base64.getDecoder().decode(encoded)), Charsets.UTF_8) }.getOrNull()
     }

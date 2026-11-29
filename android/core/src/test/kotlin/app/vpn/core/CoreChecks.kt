@@ -19,6 +19,21 @@ private fun b64(s: String) = Base64.getEncoder().encodeToString(s.toByteArray())
 fun main(args: Array<String>) {
     val fixtures = File(args.firstOrNull() ?: "../shared/fixtures")
 
+    val rwMe = Json.parse("""{"client":{"id":230,"locale":"ru"},"balance":{"minor":30025,"currency":"RUB"},"currency":"RUB","has_password":true,"email":"qa@example.invalid"}""")
+    check("RW minor-unit balance", RwMapper.balance(rwMe).label.startsWith("300,25"))
+    eq("RW profile numeric ID", RwMapper.profile(rwMe, true).id, "230")
+    eq("RW password state", RwMapper.profile(rwMe, true).hasPassword, true)
+    val rwSubs = RwMapper.subscriptions(Json.parse("""[{"status":"expiring","subscription_url":"https://example.invalid/sub","tariff":{"name":"Премиум"},"subscription":{"id":386,"tariff_id":5,"kind":"paid","mirror":{"traffic_limit_bytes":5368709120,"traffic_used_bytes":1073741824,"hwid_limit":3,"expire_at":"2026-12-01T00:00:00Z"}}}]"""))
+    eq("RW subscription ID", rwSubs.single().id, "386")
+    eq("RW expiring remains usable", rwSubs.single().isUsable, true)
+    eq("RW traffic bytes", rwSubs.single().trafficLimitGb, 5.0)
+    eq("RW traffic used", rwSubs.single().trafficUsedGb, 1.0)
+    eq("RW device limit", rwSubs.single().deviceLimit, 3)
+    eq("RW no fabricated subscriptions", RwMapper.subscriptions(emptyList<Any>()), emptyList<Subscription>())
+    val rwTariffs = RwMapper.tariffs(Json.parse("""{"tariffs":[{"tariff":{"id":5,"name":"Тест","devices":{"included":3},"traffic":{"limit_bytes":null}},"periods":[{"period_id":8,"days":30,"price":{"minor":24900,"currency":"RUB"}}]}]}"""))
+    eq("RW tariff period ID", rwTariffs.tariffs.single().periods.single().optionId, "8")
+    check("RW tariff price units", rwTariffs.tariffs.single().periods.single().priceLabel.startsWith("249,00"))
+
     val pairCode = "TESTC2DE"
     val pairSid = ByteArray(16) { it.toByte() }
     val generator = TvPairing.generator("TESTCODE", pairSid, TvTarget.INCY).compress().toByteArray()

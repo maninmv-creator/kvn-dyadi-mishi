@@ -296,8 +296,8 @@ open class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(state.message) {
                 state.message?.let {
-                    vm.consumeMessage()
                     snackbar.showSnackbar(it)
+                    vm.consumeMessage()
                 }
             }
             LaunchedEffect(state.openNativePage) {

@@ -22,6 +22,7 @@ val sharedSources by tasks.registering(Sync::class) {
             "app/vpn/client/data/CabinetBackend.kt",
             "app/vpn/client/data/BedolagaBackend.kt",
             "app/vpn/client/data/StealthnetBackend.kt",
+            "app/vpn/client/data/RwBackend.kt",
             "app/vpn/client/data/Cabinet.kt",
             "app/vpn/client/data/PostsClient.kt",
             "app/vpn/client/data/TvTransferClient.kt",
@@ -86,6 +87,14 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("net.java.dev.jna:jna-platform:5.17.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
+}
+
+tasks.register<JavaExec>("rwChecks") {
+    dependsOn("testClasses")
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("app.vpn.client.data.RwChecksKt")
 }
 
 compose.desktop {

@@ -106,6 +106,7 @@ data class UiState(
     val currentHwid: String? = null,
     val subscriptionUpdatedAt: Long? = null,
     val verificationSent: Boolean = false,
+    val authCodeRequired: Boolean = false,
     val news: List<NewsItem> = emptyList(),
     val newsLoading: Boolean = false,
     val openNews: NewsItem? = null,
@@ -377,6 +378,8 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 block()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.AuthCodeRequired) {
+                _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
                 show(errorText(e))
             } finally {
@@ -548,7 +551,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun verifyRegistration(link: String) = action {
         cabinet.verifyRegistration(link)
-        _state.update { it.copy(verificationSent = false) }
+        _state.update { it.copy(verificationSent = false, authCodeRequired = false) }
         refresh()
     }
 
@@ -639,6 +642,8 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 refresh()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: app.vpn.client.data.AuthCodeRequired) {
+                _state.update { it.copy(authCodeRequired = true) }
             } catch (e: Exception) {
                 show(errorText(e))
             } finally {

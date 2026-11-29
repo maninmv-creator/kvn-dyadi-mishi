@@ -10,12 +10,15 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     private val api = ApiTransport(http) { config().cabinetBaseUrl }
     private val bedolaga = BedolagaBackend(api, session)
     private val stealthnet = StealthnetBackend(api, session)
+    private val rw = RwBackend(api, session)
+    private fun usesRw() = config().botType == "rw" ||
+        (config().botType == "stealthnet" && runCatching { java.net.URI(config().cabinetBaseUrl).host }.getOrNull() == "unclemisha.ru")
     val loggedIn: StateFlow<Boolean> = session.loggedIn
 
     fun logout() = session.clear()
 
     fun syncBackend() {
-        val type = config().botType
+        val type = if (usesRw()) "rw" else config().botType
         if (session.botType != type) {
             if (session.botType != null) session.clear()
             session.botType = type
@@ -25,7 +28,7 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     private val active: CabinetBackend
         get() {
             syncBackend()
-            return if (config().botType == "stealthnet") stealthnet else bedolaga
+            return if (usesRw()) rw else if (config().botType == "stealthnet") stealthnet else bedolaga
         }
 
     override suspend fun loginEmail(email: String, password: String) = active.loginEmail(email, password)
@@ -65,7 +68,7 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     override suspend fun rouletteEnabled() = active.rouletteEnabled()
 
     /** Рабочий токен для кабинета панели. У других ботов такой страницы нет. */
-    suspend fun webSessionToken(): String? = if (config().botType == "stealthnet") stealthnet.freshToken() else null
+    suspend fun webSessionToken(): String? = if (usesRw()) null else if (config().botType == "stealthnet") stealthnet.freshToken() else null
     override suspend fun tickets() = active.tickets()
     override suspend fun ticket(id: String) = active.ticket(id)
     override suspend fun createTicket(title: String, message: String) = active.createTicket(title, message)

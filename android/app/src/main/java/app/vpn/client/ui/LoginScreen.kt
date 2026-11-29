@@ -117,6 +117,12 @@ fun LoginScreen(
                     null -> Text("Вход отключён в настройках приложения.", color = colors.onSurface)
                 }
             }
+            if (state.authCodeRequired) {
+                var code by remember { mutableStateOf("") }
+                Text("Введите код двухфакторной защиты из приложения-аутентификатора.")
+                LoginField(code, { code = it.filter(Char::isDigit).take(6) }, "Код 2FA", TabIcons.Lock, KeyboardType.Number)
+                GradientButton("Подтвердить вход", { onVerifyRegistration(code) }, enabled = !state.busy && code.length == 6)
+            }
             if (config.registrationEnabled && config.emailLogin) {
                 BrandTextButton(onClick = {
                     selectedName = LoginTab.EMAIL.name
@@ -214,7 +220,8 @@ private fun EmailForm(
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var confirmationLink by remember { mutableStateOf("") }
-    val emailOnly = registering && config.botType == "stealthnet"
+    val rw = config.botType == "rw" || (config.botType == "stealthnet" && runCatching { java.net.URI(config.cabinetBaseUrl).host }.getOrNull() == "unclemisha.ru")
+    val emailOnly = registering && config.botType == "stealthnet" && !rw
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LoginField(email, { email = it }, "Email", TabIcons.Mail, KeyboardType.Email)
         if (!emailOnly) LoginField(password, { password = it }, "Пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
@@ -229,6 +236,10 @@ private fun EmailForm(
                 { onRegister(email.trim(), if (emailOnly) "" else password) },
                 enabled = !state.busy && "@" in email && (emailOnly || (password.length >= 8 && repeat == password)),
             )
+            if (rw && state.verificationSent) {
+                LoginField(confirmationLink, { confirmationLink = it.filter(Char::isDigit).take(6) }, "Код из письма", TabIcons.Mail, KeyboardType.Number)
+                BrandTextButton(onClick = { onVerifyRegistration(confirmationLink) }, enabled = !state.busy && confirmationLink.length == 6) { Text("Подтвердить email") }
+            }
             if (emailOnly) {
                 Text("Скопируйте ссылку подтверждения из письма и вставьте сюда. После подтверждения задайте пароль в профиле.", fontSize = 13.sp, color = colors.onSurfaceVariant)
                 LoginField(confirmationLink, { confirmationLink = it.take(2048) }, "Ссылка из письма", TabIcons.Mail, KeyboardType.Uri)
@@ -243,7 +254,7 @@ private fun EmailForm(
                 enabled = !state.busy && email.isNotBlank() && password.isNotEmpty(),
             )
         }
-        if (registering && state.verificationSent) {
+        if (registering && state.verificationSent && !rw) {
             Text(if (emailOnly) "Письмо отправлено. Вставьте ссылку из него выше." else "Мы отправили письмо. Подтвердите email по ссылке из него, затем войдите.", fontSize = 13.sp, color = colors.onSurfaceVariant)
         }
     }

@@ -11,11 +11,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Хранит токены, подписку и конфиг ядра зашифрованными ключом из Android Keystore. */
-class SecureStore(context: Context) {
+class SecureStore(context: Context) : SessionStorage {
     private val prefs = context.applicationContext.getSharedPreferences("secure", Context.MODE_PRIVATE)
 
     @Synchronized
-    fun put(key: String, value: String?) {
+    override fun put(key: String, value: String?) {
         val edit = prefs.edit()
         if (value == null) {
             edit.remove(key)
@@ -29,7 +29,7 @@ class SecureStore(context: Context) {
     }
 
     @Synchronized
-    fun get(key: String): String? {
+    override fun get(key: String): String? {
         val encoded = prefs.getString(key, null) ?: return null
         return runCatching {
             val data = Base64.decode(encoded, Base64.NO_WRAP)
