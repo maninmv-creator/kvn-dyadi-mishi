@@ -107,7 +107,6 @@ fun MoreScreen(
     trafficSettings: (@Composable () -> Unit)? = null,
     onAddQuickTile: (() -> Unit)? = null,
     onOpenCabinetBrowser: (() -> Unit)? = null,
-    onOpenAnnouncements: (() -> Unit)? = null,
     onOpenAndroidTv: (() -> Unit)? = null,
 ) {
     var document by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -151,7 +150,6 @@ fun MoreScreen(
     val appItems = buildList {
         add(MoreItem("Сменить светлую / тёмную тему", TabIcons.More, onClick = toggleAppearance))
         onOpenAndroidTv?.let { add(MoreItem("Android TV", TabIcons.Cabinet, onClick = it)) }
-        onOpenAnnouncements?.let { add(MoreItem("Объявления", TabIcons.News, onClick = it)) }
         onOpenCabinetBrowser?.let { add(MoreItem("Личный кабинет", TabIcons.Cabinet, onClick = it)) }
     }
     val contactItems = buildList {
@@ -180,7 +178,16 @@ fun MoreScreen(
             }
             onOpenBypass?.let { GradientButton(BYPASS_BUTTON_TEXT, it, multiline = true) }
             onAddQuickTile?.let { GradientButton("Добавить VPN в шторку Android", it, multiline = true) }
-            onOpenUpdates?.let { GradientButton("Обновления", it, highlight = true, label = updateBadge, multiline = true) }
+            onOpenUpdates?.let {
+                GradientButton(
+                    "Обновления",
+                    it,
+                    modifier = Modifier.border(1.dp, colors.error.copy(alpha = 0.7f), RoundedCornerShape(18.dp)),
+                    highlight = true,
+                    label = updateBadge,
+                    multiline = true,
+                )
+            }
             MoreGroup("Приложение", appItems)
             trafficSettings?.let { settings ->
                 Text("Режим VPN", fontWeight = FontWeight.SemiBold)

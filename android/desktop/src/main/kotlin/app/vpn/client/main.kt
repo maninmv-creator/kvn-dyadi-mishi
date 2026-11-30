@@ -393,7 +393,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     versionLabel = "Версия ${BuildInfo.VERSION_NAME}",
                                     updateBadge = if (state.update != null) "Новая версия" else null,
                                     onOpenUpdates = { tab = 5 },
-                                    onOpenAnnouncements = { tab = 2 },
                                     onOpenAndroidTv = { tab = 11 },
                                     onOpenCabinetBrowser = {
                                         val base = runCatching { java.net.URI(config.cabinetBaseUrl) }.getOrNull()

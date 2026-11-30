@@ -434,7 +434,6 @@ open class MainActivity : ComponentActivity() {
                                         versionLabel = "Версия ${BuildConfig.VERSION_NAME}" + (state.coreVersion?.let { " · $it" } ?: ""),
                                         updateBadge = if (state.update != null) "Новая версия" else null,
                                         onOpenUpdates = { tab = 5 },
-                                        onOpenAnnouncements = { tab = 2 },
                                         onOpenAndroidTv = { tab = 11 },
                                         onOpenCabinetBrowser = ::openCabinetInBrowser,
                                         onOpenLink = ::openExternal,
