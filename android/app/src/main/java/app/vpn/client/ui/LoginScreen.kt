@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +73,6 @@ private enum class LoginTab(val title: String, val icon: ImageVector) {
 fun LoginScreen(
     config: RemoteConfig,
     state: UiState,
-    logoUrl: String,
     onEmail: (String, String) -> Unit,
     onRegister: (String, String) -> Unit,
     onRequestPasswordReset: (String) -> Unit,
@@ -111,7 +111,9 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(12.dp))
-        Box(Modifier.size(112.dp).cyberAnchor(), contentAlignment = Alignment.Center) { BrandLogo(logoUrl, 92) }
+        Box(Modifier.size(112.dp).cyberAnchor(), contentAlignment = Alignment.Center) {
+            Image(appLogoPainter(), contentDescription = null, modifier = Modifier.size(92.dp))
+        }
         Text(config.appName, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = colors.onBackground)
         Text(config.text("loginTitle"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))

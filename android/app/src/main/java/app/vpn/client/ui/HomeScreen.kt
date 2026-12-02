@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,7 +52,6 @@ import androidx.compose.ui.unit.sp
 import app.vpn.client.vpn.TunnelState
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.RemoteConfig
-import coil.compose.AsyncImage
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.ServerNode
 import app.vpn.core.ServerPing
@@ -63,16 +60,6 @@ import app.vpn.core.parseIsoEpochSeconds
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-@Composable
-fun BrandLogo(url: String, sizeDp: Int) {
-    val modifier = Modifier.size(sizeDp.dp).clip(RoundedCornerShape((sizeDp / 4).dp))
-    if (url.isEmpty()) {
-        Image(appLogoPainter(), contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
-    } else {
-        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
-    }
-}
 
 @Composable
 private fun InfoCard(title: String, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {

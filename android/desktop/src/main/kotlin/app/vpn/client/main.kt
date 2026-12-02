@@ -329,7 +329,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                             when {
                                 tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 0 }
                                 (!loggedIn || (keyOnly && confirmAccount)) -> LoginScreen(
-                                    config, state, logoUrl,
+                                    config, state,
                                     onEmail = model::loginEmail,
                                     onRegister = model::register,
                                     onRequestPasswordReset = model::requestPasswordReset,

@@ -360,7 +360,7 @@ open class MainActivity : ComponentActivity() {
                                     )
                                     tab == 6 -> BypassScreen(state, vm::loadInstalledApps, vm::toggleBypass) { tab = 0 }
                                     (!loggedIn || (keyOnly && confirmAccount)) -> LoginScreen(
-                                        config, state, logoUrl,
+                                        config, state,
                                         onEmail = vm::loginEmail,
                                         onRegister = vm::register,
                                         onRequestPasswordReset = vm::requestPasswordReset,

@@ -1,6 +1,5 @@
 package app.vpn.client.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,16 +38,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.font.FontWeight
@@ -64,34 +59,9 @@ import app.vpn.core.RemoteConfig
 import app.vpn.core.ServerNode
 import app.vpn.core.ServerPing
 import app.vpn.core.parseIsoEpochSeconds
-import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.jetbrains.skia.Image as SkiaImage
-
-@Composable
-fun BrandLogo(url: String, sizeDp: Int) {
-    val modifier = Modifier.size(sizeDp.dp).clip(RoundedCornerShape((sizeDp / 4).dp))
-    val image by produceState<ImageBitmap?>(null, url) {
-        value = if (url.startsWith("https://")) {
-            withContext(Dispatchers.IO) {
-                runCatching { SkiaImage.makeFromEncoded(URI(url).toURL().readBytes()).toComposeImageBitmap() }.getOrNull()
-            }
-        } else {
-            null
-        }
-    }
-    val bitmap = image
-    if (bitmap == null) {
-        Image(appLogoPainter(), contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
-    } else {
-        Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
-    }
-}
-
 @Composable
 private fun Info(title: String, content: @Composable () -> Unit) {
     Card(
