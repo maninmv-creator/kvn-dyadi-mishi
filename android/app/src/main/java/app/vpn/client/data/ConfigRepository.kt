@@ -13,8 +13,8 @@ import okhttp3.Request
 
 /** Загружает опубликованный в редакторе конфиг. При ошибке сети работает последняя сохранённая версия. */
 class ConfigRepository(context: Context, private val http: OkHttpClient, private val store: SecureStore) {
-    private val initial: RemoteConfig = store.get(KEY_BODY)?.let { runCatching { RemoteConfig.parse(it) }.getOrNull() }
-        ?: RemoteConfig.parse(context.assets.open("default-config.json").bufferedReader().use { it.readText() })
+    private val initial: RemoteConfig = store.get(KEY_BODY)?.let { runCatching { RemoteConfig.parseForApp(it) }.getOrNull() }
+        ?: RemoteConfig.parseForApp(context.assets.open("default-config.json").bufferedReader().use { it.readText() })
     private val _current = MutableStateFlow(initial)
     val current: StateFlow<RemoteConfig> = _current
 
@@ -29,7 +29,7 @@ class ConfigRepository(context: Context, private val http: OkHttpClient, private
                     response.code == 304 -> true
                     response.isSuccessful -> {
                         val body = response.body?.string().orEmpty()
-                        val parsed = RemoteConfig.parse(body)
+                        val parsed = RemoteConfig.parseForApp(body)
                         require(parsed.version > 0) { "Конфиг не опубликован" }
                         store.put(KEY_BODY, body)
                         store.put(KEY_ETAG, response.header("ETag"))

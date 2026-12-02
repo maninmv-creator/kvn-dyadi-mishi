@@ -7,7 +7,7 @@ import okhttp3.OkHttpClient
 /** Выбирает адаптер по настройке из редактора. При смене бота старый вход сбрасывается. */
 class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> RemoteConfig) : CabinetBackend {
     private val session = Session(store)
-    private val api = ApiTransport(http) { config().cabinetBaseUrl }
+    private val api = ApiTransport(http) { RemoteConfig.OFFICIAL_CABINET_API }
     private val bedolaga = BedolagaBackend(api, session)
     private val stealthnet = StealthnetBackend(api, session)
     private val rw = RwBackend(api, session)

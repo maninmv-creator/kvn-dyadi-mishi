@@ -141,7 +141,8 @@ class Session(private val store: SessionStorage) {
 
 class ApiResponse(val status: Int, val body: Any?)
 
-class ApiTransport(private val http: OkHttpClient, private val baseUrl: () -> String) {
+class ApiTransport(http: OkHttpClient, private val baseUrl: () -> String) {
+    private val http = http.newBuilder().followRedirects(false).build()
     fun referralSiteUrl(code: String): String = baseUrl().toHttpUrl().newBuilder()
         .encodedPath("/").query(null).fragment(null).addQueryParameter("ref", code).build().toString()
     fun registrationToken(link: String): String? {

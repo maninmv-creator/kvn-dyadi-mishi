@@ -64,6 +64,7 @@ class RemoteConfig(val raw: Map<String, Any?>) {
     fun text(key: String): String = texts.str(key, DEFAULT_TEXTS[key] ?: key)
 
     companion object {
+        const val OFFICIAL_CABINET_API = "https://unclemisha.ru/api"
         private val DEFAULT_COLORS = mapOf(
             "primary" to "#d6a363", "accent" to "#e0b47c", "onPrimary" to "#160e07", "background" to "#100d0a", "surface" to "#1b140e",
             "text" to "#f4eadc", "muted" to "#baa58b", "success" to "#8ED0A1", "danger" to "#FF897B",
@@ -75,5 +76,11 @@ class RemoteConfig(val raw: Map<String, Any?>) {
         )
 
         fun parse(json: String): RemoteConfig = RemoteConfig(Json.parse(json).asObj())
+
+        fun parseForApp(json: String): RemoteConfig {
+            val raw = Json.parse(json).asObj()
+            val api = raw["api"].asObj() + mapOf("botType" to "stealthnet", "cabinetBaseUrl" to OFFICIAL_CABINET_API)
+            return RemoteConfig(raw + ("api" to api))
+        }
     }
 }

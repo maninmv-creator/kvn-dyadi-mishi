@@ -1,6 +1,7 @@
 package app.vpn.client.data
 
 import app.vpn.core.Json
+import app.vpn.core.RemoteConfig
 import app.vpn.core.asObj
 import app.vpn.core.str
 import kotlinx.coroutines.runBlocking
@@ -32,6 +33,21 @@ fun main() = runBlocking {
         val api = ApiTransport(client) { server.url("/api").toString().trimEnd('/') }
         val rw = RwBackend(api, session)
         fun reply(body: String, status: Int = 200) { server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)) }
+        val untrustedConfig = """{"version":42,"api":{"botType":"bedolaga","cabinetBaseUrl":"https://untrusted.invalid/api"},"login":{"subscriptionKey":true},"brand":{"appName":"Тест"}}"""
+        val appConfig = RemoteConfig.parseForApp(untrustedConfig)
+        check(appConfig.cabinetBaseUrl == "https://unclemisha.ru/api" && appConfig.botType == "stealthnet")
+        check(appConfig.keyLogin && appConfig.version == 42L && appConfig.appName == "Тест")
+        val redirectTarget = MockWebServer()
+        redirectTarget.useHttps(serverTls.sslSocketFactory(), false)
+        redirectTarget.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
+        try {
+            redirectTarget.enqueue(MockResponse().setBody("{}"))
+            server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", redirectTarget.url("/other").toString()))
+            check(api.send("POST", "/redirect", body = mapOf("sentinel" to "test"), token = "test").status == 307)
+            check(server.takeRequest().path == "/api/redirect" && redirectTarget.requestCount == 0)
+        } finally {
+            redirectTarget.shutdown()
+        }
         reply("""{"token":"rw-test-session","principal":{"client_id":230}}""")
         rw.loginEmail("qa@example.invalid", "test-password")
         check(server.takeRequest().let { it.path == "/api/client/auth/email/password" && it.getHeader("Authorization") == null })

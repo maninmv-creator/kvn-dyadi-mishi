@@ -152,8 +152,8 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     val store = SecureStore()
 
     private val _config = MutableStateFlow(
-        store.get(KEY_CONFIG)?.let { runCatching { RemoteConfig.parse(it) }.getOrNull() }
-            ?: RemoteConfig.parse(checkNotNull(AppModel::class.java.getResourceAsStream("/default-config.json")).bufferedReader().use { it.readText() }),
+        store.get(KEY_CONFIG)?.let { runCatching { RemoteConfig.parseForApp(it) }.getOrNull() }
+            ?: RemoteConfig.parseForApp(checkNotNull(AppModel::class.java.getResourceAsStream("/default-config.json")).bufferedReader().use { it.readText() }),
     )
     val config: StateFlow<RemoteConfig> = _config
     private val cabinet = Cabinet(http, store) { _config.value }
@@ -286,7 +286,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                     }
                 }.getOrNull()
             }
-            val parsed = fetched?.let { runCatching { RemoteConfig.parse(it) }.getOrNull() }?.takeIf { it.version > 0 }
+            val parsed = fetched?.let { runCatching { RemoteConfig.parseForApp(it) }.getOrNull() }?.takeIf { it.version > 0 }
             if (parsed != null) {
                 _config.value = parsed
                 withContext(Dispatchers.IO) { store.put(KEY_CONFIG, fetched) }
