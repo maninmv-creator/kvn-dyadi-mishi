@@ -103,6 +103,15 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     override suspend fun loginEmail(email: String, password: String) {
         saveAuth(request("POST", "/client/auth/email/password", mapOf("email" to email.trim(), "password" to password), false).body)
     }
+    suspend fun requestPasswordReset(email: String) {
+        request("POST", "/client/auth/email/reset", mapOf("email" to email.trim()), auth = false)
+    }
+
+    suspend fun resetPassword(email: String, code: String, password: String) {
+        if (!Regex("[0-9]{6}").matches(code)) throw ApiException(0, "Введите шестизначный код из письма.")
+        val body = mapOf("email" to email.trim(), "code" to code, "password" to password)
+        saveAuth(request("POST", "/client/auth/email/reset/confirm", body, auth = false).body)
+    }
     override suspend fun register(email: String, password: String): Boolean {
         val o = request("POST", "/client/auth/email/register", mapOf("email" to email.trim(), "password" to password), false).body.asObj()
         if (o.str("signup_token").isNotBlank()) {

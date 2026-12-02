@@ -75,6 +75,9 @@ fun LoginScreen(
     logoUrl: String,
     onEmail: (String, String) -> Unit,
     onRegister: (String, String) -> Unit,
+    onRequestPasswordReset: (String) -> Unit,
+    onResetPassword: (String, String) -> Unit,
+    onClosePasswordReset: () -> Unit,
     onTelegram: () -> Unit,
     onCancelTelegram: () -> Unit,
     onKey: (String) -> Unit,
@@ -91,6 +94,13 @@ fun LoginScreen(
     }
     var selectedName by rememberSaveable { mutableStateOf(tabs.firstOrNull()?.name.orEmpty()) }
     var registering by rememberSaveable { mutableStateOf(false) }
+    var recoveryEmail by rememberSaveable { mutableStateOf<String?>(null) }
+    val recovering = recoveryEmail != null && !state.authCodeRequired
+    val closeRecovery = {
+        recoveryEmail = null
+        onClosePasswordReset()
+    }
+    BackHandler(enabled = recovering) { if (!state.busy) closeRecovery() }
     val selected = tabs.firstOrNull { it.name == selectedName } ?: tabs.firstOrNull()
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
@@ -110,13 +120,21 @@ fun LoginScreen(
             Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(shape).background(colors.surfaceVariant).border(1.dp, colors.outline.copy(alpha = 0.5f), shape).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (tabs.size > 1 && selected != null) LoginTabs(tabs, selected) {
+            if (!recovering && tabs.size > 1 && selected != null) LoginTabs(tabs, selected) {
                 selectedName = it.name
                 registering = false
             }
-            AnimatedContent(selected, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "login-tab") { tab ->
+            if (recovering) {
+                PasswordResetForm(
+                    recoveryEmail.orEmpty(), state, onRequestPasswordReset, onResetPassword,
+                    onClosePasswordReset, closeRecovery,
+                )
+            } else AnimatedContent(selected, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "login-tab") { tab ->
                 when (tab) {
-                    LoginTab.EMAIL -> EmailForm(config, state, registering && config.registrationEnabled, onEmail, onRegister, onVerifyRegistration)
+                    LoginTab.EMAIL -> EmailForm(config, state, registering && config.registrationEnabled, onEmail, onRegister, onVerifyRegistration) { email ->
+                        onClosePasswordReset()
+                        recoveryEmail = email
+                    }
                     LoginTab.TELEGRAM -> TelegramForm(state, onTelegram, onCancelTelegram)
                     LoginTab.KEY -> KeyForm(state, onKey)
                     null -> Text("Вход отключён в настройках приложения.", color = colors.onSurface)
@@ -128,7 +146,7 @@ fun LoginScreen(
                 LoginField(code, { code = it.filter(Char::isDigit).take(6) }, "Код 2FA", TabIcons.Lock, KeyboardType.Number)
                 GradientButton("Подтвердить вход", { onVerifyRegistration(code) }, enabled = !state.busy && code.length == 6)
             }
-            if (onBackToVpn == null && config.registrationEnabled && config.emailLogin) {
+            if (!recovering && onBackToVpn == null && config.registrationEnabled && config.emailLogin) {
                 BrandTextButton(onClick = {
                     selectedName = LoginTab.EMAIL.name
                     registering = !registering
@@ -136,11 +154,11 @@ fun LoginScreen(
                     Text(if (registering) "Уже есть аккаунт? Войти" else "Создать аккаунт")
                 }
             }
-            onBackToVpn?.let { back ->
+            if (!recovering) onBackToVpn?.let { back ->
                 TextButton(onClick = back, enabled = !state.busy) { Text("Вернуться к VPN") }
             }
-            if (onBackToVpn == null && config.keyLogin && onScanQr != null) ImportSubscriptionQr(onScanQr, onKey)
-            if (onBackToVpn == null && config.keyLogin && onReceiveTv != null) {
+            if (!recovering && onBackToVpn == null && config.keyLogin && onScanQr != null) ImportSubscriptionQr(onScanQr, onKey)
+            if (!recovering && onBackToVpn == null && config.keyLogin && onReceiveTv != null) {
                 BrandTextButton(onClick = onReceiveTv) { Text("Получить подписку с телефона") }
             }
         }
@@ -233,6 +251,7 @@ private fun LoginField(
 private fun EmailForm(
     config: RemoteConfig, state: UiState, registering: Boolean, onEmail: (String, String) -> Unit,
     onRegister: (String, String) -> Unit, onVerifyRegistration: (String) -> Unit,
+    onForgotPassword: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var email by rememberSaveable { mutableStateOf("") }
@@ -272,10 +291,55 @@ private fun EmailForm(
                 { onEmail(email.trim(), password) },
                 enabled = !state.busy && email.isNotBlank() && password.isNotEmpty(),
             )
+            if (rw && !state.authCodeRequired) {
+                BrandTextButton(onClick = { onForgotPassword(email.trim()) }, enabled = !state.busy) {
+                    Text("Забыли пароль?")
+                }
+            }
         }
         if (registering && state.verificationSent && !rw) {
             Text(if (emailOnly) "Письмо отправлено. Вставьте ссылку из него выше." else "Мы отправили письмо. Подтвердите email по ссылке из него, затем войдите.", fontSize = 13.sp, color = colors.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun PasswordResetForm(
+    initialEmail: String,
+    state: UiState,
+    onRequestCode: (String) -> Unit,
+    onResetPassword: (String, String) -> Unit,
+    onChangeEmail: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var email by rememberSaveable { mutableStateOf(initialEmail) }
+    val sentEmail = state.passwordResetEmail
+    var code by remember(sentEmail) { mutableStateOf("") }
+    var password by remember(sentEmail) { mutableStateOf("") }
+    val busy = state.busy
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Восстановление пароля", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        if (sentEmail == null) {
+            Text("Пришлём на почту код для смены пароля.")
+            LoginField(email, { email = it }, "Электронная почта", TabIcons.Mail, KeyboardType.Email)
+            GradientButton(
+                if (busy) "Отправляем…" else "Прислать код",
+                { onRequestCode(email.trim()) },
+                enabled = !busy && '@' in email.trim(),
+            )
+        } else {
+            Text("Если адрес $sentEmail зарегистрирован, на него придёт код. Код действует 15 минут.")
+            LoginField(code, { code = it.filter { digit -> digit in '0'..'9' }.take(6) }, "Код из письма", TabIcons.Lock, KeyboardType.Number)
+            LoginField(password, { password = it }, "Новый пароль", TabIcons.Lock, KeyboardType.Password, secret = true)
+            Text("От 10 до 256 символов.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            GradientButton(
+                if (busy) "Меняем…" else "Сменить пароль и войти",
+                { onResetPassword(code, password) },
+                enabled = !busy && code.length == 6 && password.codePointCount(0, password.length) in 10..256,
+            )
+            BrandTextButton(onClick = onChangeEmail, enabled = !busy) { Text("Запросить новый код") }
+        }
+        BrandTextButton(onClick = onBack, enabled = !busy) { Text("Вернуться ко входу") }
     }
 }
 

@@ -85,6 +85,7 @@ data class UiState(
     val openCabinet: Boolean = false,
     val openNewsTab: Boolean = false,
     val verificationSent: Boolean = false,
+    val passwordResetEmail: String? = null,
     val authCodeRequired: Boolean = false,
     val confirmationText: String? = null,
     val emailCodeRequired: Boolean = false,
@@ -437,10 +438,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             options = null, methods = emptyList(), trial = null, referralInfo = null, rouletteInfo = null,
             rouletteResult = null, rouletteEnabled = false, tickets = emptyList(), openTicket = null,
             devices = emptyList(), deviceOffers = emptyList(), devicesLoaded = false,
-            confirmationText = null, emailCodeRequired = false, authCodeRequired = false) }
+            confirmationText = null, emailCodeRequired = false, authCodeRequired = false, passwordResetEmail = null) }
     }
     fun loginEmail(email: String, password: String) = action {
         app.cabinet.loginEmail(email.trim(), password)
+        clearAccountView()
+        refresh()
+    }
+
+    fun requestPasswordReset(email: String) = action {
+        val address = email.trim()
+        app.cabinet.requestPasswordReset(address)
+        _state.update { it.copy(passwordResetEmail = address) }
+    }
+
+    fun closePasswordReset() = _state.update { it.copy(passwordResetEmail = null) }
+
+    fun resetPassword(code: String, password: String) = action {
+        val email = _state.value.passwordResetEmail ?: return@action
+        app.cabinet.resetPassword(email, code, password)
         clearAccountView()
         refresh()
     }

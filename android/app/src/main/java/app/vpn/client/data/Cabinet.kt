@@ -32,6 +32,8 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
         }
 
     override suspend fun loginEmail(email: String, password: String) = active.loginEmail(email, password)
+    suspend fun requestPasswordReset(email: String) = rw.requestPasswordReset(email)
+    suspend fun resetPassword(email: String, code: String, password: String) = rw.resetPassword(email, code, password)
     override suspend fun confirmAction() = active.confirmAction()
     override fun lastRouletteResult() = active.lastRouletteResult()
     override suspend fun confirmEmail(code: String) = active.confirmEmail(code)

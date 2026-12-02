@@ -48,6 +48,39 @@ fun main() = runBlocking {
         } finally {
             redirectTarget.shutdown()
         }
+        val recoveryEmail = "qa@example.invalid"
+        val recoveryPassword = "new-test-password"
+        reply("""{"email":"$recoveryEmail","expires_at":"2030-01-01T00:15:00Z"}""")
+        rw.requestPasswordReset(" $recoveryEmail ")
+        check(server.takeRequest().let {
+            it.path == "/api/client/auth/email/reset" && it.getHeader("Authorization") == null &&
+                Json.parse(it.body.readUtf8()).asObj() == mapOf("email" to recoveryEmail)
+        })
+        check(session.access == null)
+        check(runCatching { rw.resetPassword(recoveryEmail, "1", recoveryPassword) }.exceptionOrNull() is ApiException)
+        reply("""{"error":{"code":"auth.code_invalid","message":"Неверный код"}}""", 400)
+        check(runCatching { rw.resetPassword(recoveryEmail, "654321", recoveryPassword) }.exceptionOrNull() is ApiException)
+        check(server.takeRequest().path == "/api/client/auth/email/reset/confirm" && session.access == null)
+        reply("""{"status":"totp_required","challenge":"recovery-2fa"}""")
+        check(runCatching { rw.resetPassword(recoveryEmail, "123456", recoveryPassword) }.exceptionOrNull() is AuthCodeRequired)
+        check(server.takeRequest().let {
+            it.path == "/api/client/auth/email/reset/confirm" && it.getHeader("Authorization") == null &&
+                Json.parse(it.body.readUtf8()).asObj() == mapOf("email" to recoveryEmail, "code" to "123456", "password" to recoveryPassword)
+        })
+        check(session.access == null)
+        reply("""{"token":"rw-recovered","principal":{"client_id":230}}""")
+        rw.verifyRegistration("112233")
+        check(server.takeRequest().let {
+            it.path == "/api/client/auth/totp" && Json.parse(it.body.readUtf8()).asObj().str("challenge") == "recovery-2fa"
+        })
+        check(session.access == "rw-recovered")
+        session.clear()
+        reply("""{"token":"rw-recovered-without-2fa","principal":{"client_id":230}}""")
+        rw.resetPassword(recoveryEmail, "123456", recoveryPassword)
+        check(server.takeRequest().path == "/api/client/auth/email/reset/confirm" && session.access == "rw-recovered-without-2fa")
+        session.clear()
+        println("RW password reset handles invalid codes, a fresh session and a 2FA challenge")
+
         reply("""{"token":"rw-test-session","principal":{"client_id":230}}""")
         rw.loginEmail("qa@example.invalid", "test-password")
         check(server.takeRequest().let { it.path == "/api/client/auth/email/password" && it.getHeader("Authorization") == null })
