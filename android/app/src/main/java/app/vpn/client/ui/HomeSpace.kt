@@ -406,8 +406,9 @@ fun CyberOrb(
     val power by animateFloatAsState(if (phase == OrbPhase.CONNECTED) 1f else if (phase == OrbPhase.CONNECTING) 0.6f else 0f, tween(700))
     val transition = rememberInfiniteTransition()
     val pulse by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse))
-    val shine by transition.animateFloat(-0.5f, 2.3f, infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart))
+    val orbit by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart))
     val connected = phase == OrbPhase.CONNECTED
+    val dark = LocalDarkAppearance.current
     val dim = remember { ColorMatrix() }
     val logoFilter = remember(power) {
         dim.setToSaturation(0.55f + 0.45f * power)
@@ -434,19 +435,43 @@ fun CyberOrb(
             )
             if (phase == OrbPhase.CONNECTING) ConnectingIgnition(logoSize)
             if (connected) Canvas(Modifier.fillMaxSize()) {
-                val radius = (logoSize * 0.54f).dp.toPx() * (1f + 0.06f * power + 0.02f * pulse * power)
-                val green = Color(0xFF53FF99)
-                drawCircle(green, radius, alpha = 0.18f, style = Stroke(9.dp.toPx()))
-                drawCircle(green, radius, alpha = 0.95f, style = Stroke(1.2.dp.toPx()))
-                repeat(16) { i ->
-                    val a = (shine / 2.8f + i / 16f) * TAU
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val head = center + Offset(cos(a), sin(a)) * radius
-                    val strength = 0.35f + 0.65f * ((sin(a * 7f + pulse * 4f) + 1f) / 2f)
-                    drawCircle(green, 4.dp.toPx(), head, alpha = strength * 0.3f)
-                    drawCircle(Color(0xFFE4FFEE), 1.3.dp.toPx(), head, alpha = strength)
-                    val tip = center + Offset(cos(a + 0.045f), sin(a + 0.045f)) * (radius + 5.dp.toPx())
-                    drawLine(green, head, tip, strokeWidth = 1.dp.toPx(), alpha = strength)
+                val radius = (logoSize / 2f + 8f).dp.toPx()
+                val outerRadius = radius + 8.dp.toPx()
+                val glowRadius = size.minDimension / 2f
+                val ring = if (dark) Color(0xFF53F5B1) else Color(0xFF138257)
+                val light = if (dark) Color(0xFFC9FFE5) else Color(0xFF006845)
+                val halo = (if (dark) 0.30f else 0.20f) + 0.06f * pulse
+                drawCircle(
+                    Brush.radialGradient(
+                        (logoSize.dp.toPx() / 2f - 2.dp.toPx()) / glowRadius to Color.Transparent,
+                        radius / glowRadius to ring.copy(alpha = halo),
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = glowRadius,
+                    ),
+                    radius = glowRadius,
+                )
+                drawCircle(ring, radius, alpha = 0.85f, style = Stroke(2.dp.toPx()))
+                for (tick in 0 until 24) {
+                    val angle = tick * TAU / 24f
+                    val direction = Offset(cos(angle), sin(angle))
+                    val major = tick % 6 == 0
+                    val length = (if (major) 5f else 2f).dp.toPx()
+                    drawLine(ring, center + direction * (outerRadius - length), center + direction * outerRadius,
+                        strokeWidth = 1.dp.toPx(), alpha = if (major) 0.85f else 0.38f, cap = StrokeCap.Round)
+                }
+                for (index in 0..1) {
+                    val head = orbit + index * 180f
+                    val sweep = if (index == 0) 78f else 44f
+                    val bounds = Offset(center.x - radius, center.y - radius)
+                    val diameter = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                    drawArc(ring, head - sweep, sweep, false, bounds, diameter,
+                        alpha = 0.3f, style = Stroke(7.dp.toPx(), cap = StrokeCap.Round))
+                    drawArc(light, head - sweep, sweep, false, bounds, diameter,
+                        style = Stroke(2.8.dp.toPx(), cap = StrokeCap.Round))
+                    val angle = head * TAU / 360f
+                    val spark = center + Offset(cos(angle), sin(angle)) * radius
+                    drawCircle(light, 3.dp.toPx(), spark)
                 }
             }
         }
