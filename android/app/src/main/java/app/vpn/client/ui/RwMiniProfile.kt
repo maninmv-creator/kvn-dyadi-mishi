@@ -171,7 +171,7 @@ internal fun RwMiniProfile(
                                 onClick = onPassword.takeIf { !state.busy && !profile.email.isNullOrBlank() },
                             )
                             if (canUseSite && profile.totpEnabled != null) ProfileRow(
-                                "Вход по коду", TabIcons.Key, if (profile.totpEnabled) "включён" else "выключен",
+                                "Вход по коду", TabIcons.Key, if (profile.totpEnabled == true) "включён" else "выключен",
                                 onClick = { page = "Вход по коду" },
                             )
                             if (langs.size > 1) ProfileRow("Язык", TabIcons.Cabinet, profileLanguage(profile.language), onClick = { page = "Язык" })
