@@ -396,7 +396,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                 )
                                 tab == 4 -> MoreScreen(
                                     config,
-                                    legal = state.legal,
                                     versionLabel = "Версия ${BuildInfo.VERSION_NAME}",
                                     updateBadge = if (state.update != null) "Новая версия" else null,
                                     onOpenUpdates = { tab = 5 },

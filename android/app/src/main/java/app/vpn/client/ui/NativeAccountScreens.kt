@@ -38,14 +38,23 @@ import app.vpn.client.data.RwBackend
 import app.vpn.core.ExtraOption
 import app.vpn.core.AccountProfile
 import app.vpn.core.Subscription
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import app.vpn.core.RouletteResult
+import app.vpn.core.RouletteSector
 
 @Composable
 fun RwActionDialogs(state: UiState, onConfirm: () -> Unit, onCancel: () -> Unit, onEmailConfirm: (String) -> Unit) {
@@ -262,69 +271,138 @@ fun NativeReferralsScreen(
 
 @Composable
 fun NativeRouletteScreen(state: UiState, onLoad: () -> Unit, onSpin: (String?) -> Unit, onBack: () -> Unit) {
-    val wheelCenterColor = MaterialTheme.colorScheme.surfaceVariant
     LaunchedEffect(Unit) { onLoad() }
     val info = state.rouletteInfo
+    val result = state.rouletteResult
     val eligibilityMessage = info?.eligibilityMessage
     var selected by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
-    var targetAngle by remember { mutableStateOf(0f) }
-    var animating by remember { mutableStateOf(false) }
+    var displayedResult by remember { mutableStateOf(result) }
     var seconds by remember(info) { mutableStateOf(info?.secondsLeft ?: 0L) }
-    val angle by animateFloatAsState(targetAngle, tween(2200, easing = FastOutSlowInEasing), finishedListener = { animating = false })
+    val drawing = result?.id != displayedResult?.id
+
     LaunchedEffect(info) {
         if (selected !in info?.subscriptions.orEmpty().map { it.id }) selected = info?.subscriptions?.firstOrNull()?.id
-        while (seconds > 0) { kotlinx.coroutines.delay(1000); seconds-- }
+        while (seconds > 0) {
+            kotlinx.coroutines.delay(1000)
+            seconds--
+        }
         if (info != null && !info.canSpin && info.enabled && info.secondsLeft > 0) onLoad()
     }
-    LaunchedEffect(state.rouletteResult?.id) {
-        val result = state.rouletteResult ?: return@LaunchedEffect
-        val sectors = info?.sectors.orEmpty()
-        val index = sectors.indexOfFirst { it.id == result.sectorId }
-        if (index >= 0 && sectors.isNotEmpty()) {
-            val desired = (360f - (index + 0.5f) * (360f / sectors.size)) % 360f
-            targetAngle += 1800f + (desired - targetAngle % 360f + 360f) % 360f
-            animating = true
-        }
-    }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(if (info?.pendingReward == true) "Получить приз?" else "Вращать рулетку?") }, text = { Text("Попытка бесплатная. Приз и время следующей попытки определяет сервер. Призы подписки будут применены к выбранной подписке.") }, confirmButton = { TextButton(onClick = { confirm = false; onSpin(selected) }, enabled = !state.busy) { Text("Продолжить") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } })
+
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(if (info?.pendingReward == true) "Получить приз?" else "Вращать рулетку?") },
+        text = { Text("Рулетка использует одну доступную попытку. Призы в виде дней применяются к выбранной подписке.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirm = false
+                onSpin(selected)
+            }, enabled = !state.busy) { Text("Продолжить") }
+        },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Отмена") } },
+    )
+
     NativeAccountPage("Рулетка удачи", state.communityLoading, onBack, onLoad) {
         state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (eligibilityMessage != null) {
-            AccountCard("Рулетка недоступна") { Text(eligibilityMessage) }
-        } else if (info == null) Text(if (state.communityLoading) "Загружаем рулетку…" else "Не удалось получить данные. Нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)
-        else {
-            if (info.sectors.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("▼", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
-                    Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
-                        Canvas(Modifier.size(232.dp).rotate(angle)) {
-                            val step = 360f / info.sectors.size
-                            info.sectors.forEachIndexed { i, sector ->
-                                val color = runCatching { Color((0xFF000000 or sector.color.removePrefix("#").toLong(16)).toInt()) }.getOrDefault(Color(0xFFD6A363))
-                                drawArc(color, -90f + i * step, step, true)
-                            }
-                            drawCircle(wheelCenterColor, radius = 44.dp.toPx())
+        if (info == null) {
+            Text(if (state.communityLoading) "Загружаем рулетку…" else "Не удалось получить данные. Нажмите «Обновить данные».")
+        } else {
+            info.availableSpins?.let { spins ->
+                AccountCard("Доступные вращения") { Text(spins.toString(), fontSize = 25.sp, fontWeight = FontWeight.Bold) }
+            }
+            AccountCard("Вращение") {
+                if (info.sectors.isNotEmpty()) RouletteReel(info.sectors, result, displayedResult) { displayedResult = it }
+                else LaunchedEffect(result) { displayedResult = result }
+
+                Text(
+                    if (state.busy || drawing) "Определяем результат…" else displayedResult?.label ?: "Испытайте удачу",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!drawing) displayedResult?.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                if (!info.enabled) Text("Рулетка временно отключена")
+                else if (eligibilityMessage != null) Text(eligibilityMessage)
+                else if (!info.canSpin && seconds > 0) Text("До следующей попытки: ${seconds / 3600} ч ${(seconds % 3600) / 60} мин ${seconds % 60} сек")
+                else if (!info.canSpin) Text("Пока нет доступных вращений")
+                if (info.subscriptions.size > 1) {
+                    Text("К какой подписке применить приз:")
+                    info.subscriptions.forEach { sub ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selected == sub.id, onClick = { selected = sub.id }, enabled = !state.busy && !drawing)
+                            Text(sub.name)
                         }
-                        Text(if (state.busy || animating) "✦" else "VPN", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    }
+                }
+                GradientButton(if (info.pendingReward) "Получить приз" else "Вращать", { confirm = true },
+                    enabled = info.enabled && info.canSpin && !state.busy && !drawing)
+            }
+            if (info.history.isNotEmpty()) AccountCard("История вращений") {
+                info.history.forEach { label -> androidx.compose.foundation.text.selection.SelectionContainer { Text(label) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouletteReel(
+    sectors: List<RouletteSector>,
+    result: RouletteResult?,
+    displayedResult: RouletteResult?,
+    onSettled: (RouletteResult?) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val gap = 8.dp
+    val count = sectors.size
+    val visibleIndex = sectors.indexOfFirst { it.id == displayedResult?.sectorId }.coerceAtLeast(0)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = visibleIndex)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tileWidth = minOf(132.dp, maxWidth)
+        val step = with(LocalDensity.current) { (tileWidth.roundToPx() + gap.roundToPx()).toFloat() }
+        val padding = (maxWidth - tileWidth) / 2
+        LaunchedEffect(result?.id, sectors, step) {
+            if (result?.id == displayedResult?.id) return@LaunchedEffect
+            val winner = sectors.indexOfFirst { it.id == result?.sectorId }
+            if (winner >= 0) {
+                val current = list.firstVisibleItemIndex % count
+                list.scrollToItem(current)
+                val target = (4 + 1) * count + winner
+                list.animateScrollBy((target - current) * step, tween(2400, easing = FastOutSlowInEasing))
+                list.scrollToItem(target)
+            }
+            onSettled(result)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("▼", color = colors.primary, fontSize = 18.sp)
+            LazyRow(
+                state = list,
+                userScrollEnabled = false,
+                contentPadding = PaddingValues(horizontal = padding),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.surfaceVariant),
+            ) {
+                items(7 * count) { index ->
+                    val sector = sectors[index % count]
+                    val accent = runCatching { Color((0xFF000000 or sector.color.removePrefix("#").toLong(16)).toInt()) }
+                        .getOrDefault(colors.primary)
+                    val landed = displayedResult != null && result?.id == displayedResult.id && !list.isScrollInProgress &&
+                        list.firstVisibleItemIndex == index
+                    Box(
+                        Modifier.width(tileWidth).height(90.dp).padding(vertical = 8.dp)
+                            .clip(RoundedCornerShape(12.dp)).background(if (landed) colors.primaryContainer else colors.surface)
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("✦", color = accent)
+                            Text(sector.label, textAlign = TextAlign.Center, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
+                                color = if (landed) colors.onPrimaryContainer else colors.onSurface)
+                        }
                     }
                 }
             }
-            AccountCard("Приз") {
-                Text(if (state.busy || animating) "Определяем результат…" else state.rouletteResult?.label ?: "Испытайте удачу — попытка бесплатная", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                if (!info.enabled) Text("Рулетка временно отключена")
-                else if (!info.canSpin) Text("До следующей попытки: ${seconds / 3600} ч ${(seconds % 3600) / 60} мин ${seconds % 60} сек")
-                if (info.subscriptions.isNotEmpty()) {
-                    Text("К какой подписке применить приз:")
-                    info.subscriptions.forEach { sub -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = selected == sub.id, onClick = { selected = sub.id }, enabled = !state.busy && !animating)
-                        Text(sub.name)
-                    } }
-                }
-                GradientButton(if (info.pendingReward) "Получить приз" else "Вращать бесплатно", { confirm = true }, enabled = info.enabled && info.canSpin && !state.busy && !animating)
-            }
-            AccountCard("Возможные призы") { info.sectors.forEach { Text("• ${it.label}", fontSize = 16.sp, lineHeight = 23.sp) } }
-            if (info.history.isNotEmpty()) AccountCard("Последние выигрыши") { info.history.forEach { label -> androidx.compose.foundation.text.selection.SelectionContainer { Text(label) } } }
+            Text("▲", color = colors.primary, fontSize = 18.sp)
         }
     }
 }

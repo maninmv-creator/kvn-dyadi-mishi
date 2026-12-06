@@ -437,7 +437,6 @@ open class MainActivity : ComponentActivity() {
                                 )
                                     tab == 4 -> MoreScreen(
                                         config,
-                                        legal = state.legal,
                                         versionLabel = "Версия ${BuildConfig.VERSION_NAME}" + (state.coreVersion?.let { " · $it" } ?: ""),
                                         updateBadge = if (state.update != null) "Новая версия" else null,
                                         onOpenUpdates = { tab = 5 },

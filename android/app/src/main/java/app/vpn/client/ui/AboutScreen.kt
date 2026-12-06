@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.vpn.core.LegalDocs
 import app.vpn.core.RemoteConfig
 
 private class MoreItem(val title: String, val icon: ImageVector, val badge: String? = null, val onClick: () -> Unit)
@@ -80,22 +79,10 @@ private fun MoreTile(item: MoreItem, modifier: Modifier) {
     }
 }
 
-/** Экран документа внутри раздела «О проекте». */
-@Composable
-private fun DocumentView(title: String, text: String, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BrandTextButton(onClick = onBack) { Text("← Назад") }
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = MaterialTheme.colorScheme.onBackground)
-        Text(text, color = MaterialTheme.colorScheme.onBackground)
-    }
-}
-
 /** Вкладка «Ещё»: сведения о проекте, пункты по группам и выход из аккаунта. */
 @Composable
 fun MoreScreen(
     config: RemoteConfig,
-    legal: LegalDocs?,
     versionLabel: String,
     updateBadge: String?,
     onOpenUpdates: (() -> Unit)?,
@@ -109,7 +96,6 @@ fun MoreScreen(
     onOpenCabinetBrowser: (() -> Unit)? = null,
     onOpenAndroidTv: (() -> Unit)? = null,
 ) {
-    var document by remember { mutableStateOf<Pair<String, String>?>(null) }
     var askLogout by remember { mutableStateOf(false) }
     var contactsOpen by remember { mutableStateOf(false) }
     if (contactsOpen) {
@@ -133,18 +119,7 @@ fun MoreScreen(
         }
         return
     }
-    val open = document
-    if (open != null) {
-        DocumentView(open.first, open.second) { document = null }
-        return
-    }
     val colors = MaterialTheme.colorScheme
-    val site = config.aboutSiteUrl.ifBlank { legal?.siteUrl.orEmpty() }
-    val contact = config.aboutContactUrl.ifBlank { legal?.supportUrl.orEmpty() }
-    val privacyText = config.privacyText.ifBlank { legal?.privacyText.orEmpty() }
-    val privacyUrl = config.privacyUrl.ifBlank { legal?.privacyUrl.orEmpty() }
-    val offerText = config.offerText.ifBlank { legal?.offerText.orEmpty() }
-    val offerUrl = config.offerUrl.ifBlank { legal?.offerUrl.orEmpty() }
 
     val toggleAppearance = LocalThemeToggle.current
     val appItems = buildList {
@@ -154,18 +129,6 @@ fun MoreScreen(
     }
     val contactItems = buildList {
         add(MoreItem("Контакты", TabIcons.Support) { contactsOpen = true })
-    }
-    val docItems = buildList {
-        if (privacyText.isNotBlank() || privacyUrl.isNotBlank()) {
-            add(MoreItem("Политика конфиденциальности", TabIcons.Lock) {
-                if (privacyText.isNotBlank()) document = "Политика конфиденциальности" to privacyText else onOpenLink(privacyUrl)
-            })
-        }
-        if (offerText.isNotBlank() || offerUrl.isNotBlank()) {
-            add(MoreItem("Публичная оферта", TabIcons.News) {
-                if (offerText.isNotBlank()) document = "Публичная оферта" to offerText else onOpenLink(offerUrl)
-            })
-        }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -203,7 +166,6 @@ fun MoreScreen(
                 }
             }
             MoreGroup("Связь", contactItems)
-            MoreGroup("Документы", docItems)
             if (onLogout != null) {
                 val shape = RoundedCornerShape(12.dp)
                 Row(
