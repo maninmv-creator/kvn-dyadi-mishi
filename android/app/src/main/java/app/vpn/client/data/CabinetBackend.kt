@@ -143,6 +143,19 @@ class ApiResponse(val status: Int, val body: Any?)
 
 class ApiTransport(http: OkHttpClient, private val baseUrl: () -> String) {
     private val http = http.newBuilder().followRedirects(false).build()
+    suspend fun profilePhoto(version: String, token: String): ByteArray? = withContext(Dispatchers.IO) {
+        val url = (baseUrl() + "/client/photo").toHttpUrl().newBuilder()
+            .addQueryParameter("v", version).build()
+        if (!url.isHttps) return@withContext null
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
+        http.newCall(request).execute().use { response ->
+            val body = response.body
+            if (!response.isSuccessful || body == null || body.contentType()?.type != "image") return@use null
+            val limit = 2 * 1024 * 1024L
+            val source = body.source()
+            if (source.request(limit + 1)) null else source.readByteArray()
+        }
+    }
     fun referralSiteUrl(code: String): String = baseUrl().toHttpUrl().newBuilder()
         .encodedPath("/").query(null).fragment(null).addQueryParameter("ref", code).build().toString()
     fun registrationToken(link: String): String? {

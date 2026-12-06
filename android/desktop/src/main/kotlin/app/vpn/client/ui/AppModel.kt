@@ -159,6 +159,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     val config: StateFlow<RemoteConfig> = _config
     private val cabinet = Cabinet(http, store) { _config.value }
     val loggedIn = cabinet.loggedIn
+    val profileApi get() = cabinet.profileApi
     val tunnelController = Tunnel(store)
     private val posts = PostsClient(http, store, BuildInfo.CONFIG_URL)
     @Volatile var newsWindowVisible = true

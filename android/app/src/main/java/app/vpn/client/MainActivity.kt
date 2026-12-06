@@ -422,8 +422,12 @@ open class MainActivity : ComponentActivity() {
       catch (_: ActivityNotFoundException) { Toast.makeText(this@MainActivity, "Нет приложения для отправки", Toast.LENGTH_SHORT).show() }
   }, { tab = 0 })
                                 tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
-                                    state, vm::refreshCabinet, vm::linkTelegram, vm::linkEmail, vm::changePassword,
+                                    state, vm.profileApi, vm::refreshCabinet, vm::linkTelegram, vm::changePassword,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
+                                    onOpenPlans = { cabinetPath = "/cabinet/tariffs"; tab = 1 },
+                                    onOpenFriends = { tab = 10 },
+                                    onOpenSupport = { tab = 7 },
+                                    onOpenLink = ::openExternal,
                                     onLogout = { vm.logout(); tab = 0 }, onBack = { tab = 0 },
                                     onConfirmAccount = if (config.emailLogin || config.telegramLogin) ({ confirmAccount = true }) else null,
                                 )

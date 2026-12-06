@@ -44,3 +44,6 @@ fun appFontFamily(): FontFamily = remember { FontFamily(Font("fonts/onest.ttf"))
 fun connectBearPainter(): Painter = remember {
     BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/connect-bear.png"))).toComposeImageBitmap())
 }
+
+fun decodeProfilePhoto(bytes: ByteArray): ImageBitmap? =
+    runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()

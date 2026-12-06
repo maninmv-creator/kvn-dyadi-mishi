@@ -109,6 +109,34 @@ fun main() = runBlocking {
         check(server.takeRequest().path == "/api/client/me")
         check(server.takeRequest().path == "/api/client/security/logins")
 
+        reply("""{"items":[],"next":"1a6f45bb-ca56-467d-8a7f-74c62623d019","bonuses":[]}""")
+        val payments = rw.paymentHistory(null)
+        check(server.takeRequest().let { it.path == "/api/client/payments?limit=20" && it.getHeader("Authorization") == "Bearer rw-test-session" })
+        reply("""{"items":[],"next":null}""")
+        rw.paymentHistory(payments.str("next"))
+        check(server.takeRequest().path == "/api/client/payments?limit=20&before=1a6f45bb-ca56-467d-8a7f-74c62623d019")
+        reply("""{"available":true,"email":"qa@example.invalid","proof":"totp"}""")
+        val emailSettings = rw.emailSettings()
+        check(server.takeRequest().path == "/api/client/security/email")
+        reply("""{"email":"new@example.invalid"}""")
+        check(rw.changeEmail("new@example.invalid", "123456", emailSettings) == "new@example.invalid")
+        check(server.takeRequest().let {
+            it.path == "/api/client/security/email/start" &&
+                Json.parse(it.body.readUtf8()).asObj() == mapOf("email" to "new@example.invalid", "code" to "123456")
+        })
+        reply("{}")
+        rw.confirmProfileEmail("new@example.invalid", "123456")
+        check(server.takeRequest().path == "/api/client/security/email/confirm")
+        reply("""{"secret":"test-secret","uri":"otpauth://totp/RW"}""")
+        check(rw.setupProfileTotp().str("secret") == "test-secret")
+        check(server.takeRequest().path == "/api/client/security/totp/setup")
+        reply("""{"enabled":true}""")
+        rw.enableProfileTotp("test-secret", "123456")
+        check(server.takeRequest().let {
+            it.path == "/api/client/security/totp/enable" &&
+                Json.parse(it.body.readUtf8()).asObj() == mapOf("secret" to "test-secret", "code" to "123456")
+        })
+
         reply("""{"error":{"code":"auth.expired","message":"expired"}}""", 401)
         check(runCatching { rw.balance() }.exceptionOrNull() is ApiException)
         check(server.takeRequest().path == "/api/client/me")
@@ -121,6 +149,9 @@ fun main() = runBlocking {
         check(rw.connectionUrl(rw.subscriptions().single()) == "https://example.invalid/subscription")
         check(rw.accountProfile() == null)
         check(runCatching { rw.paymentMethods() }.exceptionOrNull() is ApiException)
+        check(runCatching { rw.paymentHistory(null) }.exceptionOrNull() is ApiException)
+        check(runCatching { rw.emailSettings() }.exceptionOrNull() is ApiException)
+        check(runCatching { rw.setupProfileTotp() }.exceptionOrNull() is ApiException)
         check(server.requestCount == beforeKey) // A subscription link never authenticates to account APIs.
 
         val telegramExpiry = java.time.Instant.now().plusSeconds(60)

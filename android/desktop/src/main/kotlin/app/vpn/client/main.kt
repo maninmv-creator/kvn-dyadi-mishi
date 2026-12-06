@@ -381,8 +381,12 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     { tab = 0 },
                                 )
                                 tab == 3 && config.botType == "stealthnet" -> app.vpn.client.ui.NativeProfileScreen(
-                                    state, model::refreshCabinet, model::linkTelegram, model::linkEmail, model::changePassword,
+                                    state, model.profileApi, model::refreshCabinet, model::linkTelegram, model::changePassword,
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
+                                    onOpenPlans = { cabinetPath = "/cabinet/tariffs"; tab = 1 },
+                                    onOpenFriends = { tab = 10 },
+                                    onOpenSupport = { tab = 7 },
+                                    onOpenLink = ::openExternal,
                                     onLogout = { model.logout(); tab = 0 }, onBack = { tab = 0 },
                                     onConfirmAccount = if (config.emailLogin || config.telegramLogin) ({ confirmAccount = true }) else null,
                                 )

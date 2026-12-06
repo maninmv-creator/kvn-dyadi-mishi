@@ -275,7 +275,7 @@ fun TelegramLinkDialog(onLink: () -> Unit, onLater: () -> Unit) {
     )
 }
 
-const val BYPASS_BUTTON_TEXT = "Выбери российские приложения, которые должны работать без VPN"
+const val BYPASS_BUTTON_TEXT = "Выбери Российские приложения, которые должны работать без VPN"
 
 
 @Composable

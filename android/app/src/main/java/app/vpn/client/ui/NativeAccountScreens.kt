@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.vpn.client.data.RwBackend
 import app.vpn.core.ExtraOption
 import app.vpn.core.AccountProfile
 import app.vpn.core.Subscription
@@ -113,92 +114,47 @@ private fun AccountCard(title: String, content: @Composable () -> Unit) {
 @Composable
 fun NativeProfileScreen(
     state: UiState,
+    api: RwBackend,
     onRefresh: () -> Unit,
     onLinkTelegram: () -> Unit,
-    onLinkEmail: (String) -> Unit,
     onPassword: (String, String) -> Unit,
     onOpenBalance: () -> Unit,
+    onOpenPlans: () -> Unit,
+    onOpenFriends: () -> Unit,
+    onOpenSupport: () -> Unit,
+    onOpenLink: (String) -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
     onConfirmAccount: (() -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
-    var editEmail by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
     var editPassword by remember { mutableStateOf(false) }
     var currentPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var repeatedPassword by remember { mutableStateOf("") }
     var askLogout by remember { mutableStateOf(false) }
     val profile = state.profile
-    if (editEmail) AlertDialog(
-        onDismissRequest = { editEmail = false; email = "" },
-        title = { Text("Привязать электронную почту") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Укажите адрес электронной почты. Если потребуется подтверждение, следуйте инструкции из письма. Код подтверждения можно ввести в приложении.")
-            OutlinedTextField(value = email, onValueChange = { email = it.take(254) }, label = { Text("Email") }, singleLine = true)
-        } },
-        confirmButton = { TextButton(onClick = { val value = email.trim(); editEmail = false; email = ""; onLinkEmail(value) }, enabled = !state.busy && Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+").matches(email.trim())) { Text("Отправить письмо") } },
-        dismissButton = { TextButton(onClick = { editEmail = false; email = "" }) { Text("Отмена") } },
-    )
     if (editPassword) AlertDialog(
         onDismissRequest = { editPassword = false; currentPassword = ""; newPassword = ""; repeatedPassword = "" },
         title = { Text(if (profile?.hasPassword == true) "Изменить пароль" else "Установить пароль") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (profile?.hasPassword == true) OutlinedTextField(value = currentPassword, onValueChange = { currentPassword = it.take(128) }, label = { Text("Текущий пароль") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-            OutlinedTextField(value = newPassword, onValueChange = { newPassword = it.take(128) }, label = { Text("Новый пароль, от 8 символов") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-            OutlinedTextField(value = repeatedPassword, onValueChange = { repeatedPassword = it.take(128) }, label = { Text("Повторите новый пароль") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            if (profile?.hasPassword == true) OutlinedTextField(value = currentPassword, onValueChange = { currentPassword = it }, label = { Text("Текущий пароль") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            OutlinedTextField(value = newPassword, onValueChange = { newPassword = it }, label = { Text("Новый пароль, от 10 до 256 символов") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            OutlinedTextField(value = repeatedPassword, onValueChange = { repeatedPassword = it }, label = { Text("Повторите новый пароль") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
         } },
         confirmButton = { TextButton(onClick = {
             val old = currentPassword; val fresh = newPassword
             editPassword = false; currentPassword = ""; newPassword = ""; repeatedPassword = ""
             onPassword(old, fresh)
-        }, enabled = !state.busy && newPassword.length >= 8 && newPassword == repeatedPassword && (profile?.hasPassword != true || currentPassword.isNotEmpty())) { Text("Сохранить пароль") } },
+        }, enabled = !state.busy && newPassword.codePointCount(0, newPassword.length) in 10..256 && newPassword == repeatedPassword && (profile?.hasPassword != true || currentPassword.isNotEmpty())) { Text("Сохранить пароль") } },
         dismissButton = { TextButton(onClick = { editPassword = false; currentPassword = ""; newPassword = ""; repeatedPassword = "" }) { Text("Отмена") } },
     )
     if (askLogout) AlertDialog(onDismissRequest = { askLogout = false }, title = { Text("Выйти из аккаунта?") }, text = { Text("VPN отключится, а сохранённые данные аккаунта будут удалены с этого устройства.") }, confirmButton = { TextButton(onClick = { askLogout = false; onLogout() }) { Text("Выйти") } }, dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } })
-    NativeAccountPage("Профиль", state.profileLoading, onBack, onRefresh) {
-        if (state.subscription?.id == "imported") {
-            AccountCard("Подключение по ключу") {
-                Text("VPN доступен по ключу. Войдите по почте и паролю или через Telegram, чтобы открыть данные аккаунта.")
-                onConfirmAccount?.let { confirm ->
-                    OutlinedButton(onClick = confirm) { Text("Подтвердить вход") }
-                }
-            }
-        } else if (profile == null) {
-            Text(if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль. Проверьте интернет и нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)
-        } else {
-            AccountCard("Электронная почта") {
-                Text(profile.email ?: "Не привязана", fontSize = 17.sp)
-                if (profile.email.isNullOrBlank()) {
-                    OutlinedButton(onClick = { editEmail = true }, enabled = !state.busy) { Text("Привязать email") }
-                    TextButton(onClick = onRefresh, enabled = !state.profileLoading) { Text("Я подтвердил почту") }
-                }
-            }
-            AccountCard("Telegram") {
-                Text(when (profile.telegramLinked) { true -> profile.telegramUsername?.takeIf { it.isNotBlank() }?.let { "@" + it.removePrefix("@") } ?: "Аккаунт привязан"; false -> "Аккаунт не привязан"; null -> "Статус привязки неизвестен" }, fontSize = 17.sp)
-                if (profile.telegramLinked == false) {
-                    Text("Привяжите Telegram для входа через бота и сообщений сервиса. После подтверждения в боте вернитесь и обновите данные.", fontSize = 15.sp, lineHeight = 22.sp)
-                    OutlinedButton(onClick = onLinkTelegram, enabled = !state.busy) { Text("Привязать Telegram") }
-                }
-            }
-            AccountCard("Аккаунт") {
-                Text("ID Remnawave: ${state.remnawaveId ?: "недоступен"}", fontSize = 14.sp)
-                Text("Язык: ${if (profile.language == "ru") "Русский" else profile.language.uppercase()}")
-                Text("Валюта: ${if (profile.currency.equals("rub", true)) "Российский рубль" else profile.currency.uppercase()}")
-                profile.createdAt?.let { Text("Дата регистрации: " + it.substringBefore('T')) }
-                profile.totpEnabled?.let { Text("Двухфакторная защита: " + if (it) "включена" else "выключена") }
-                profile.autoRenewEnabled?.let { Text("Автопродление: " + if (it) "включено" else "выключено") }
-            }
-            AccountCard("Пароль для входа") {
-                Text(if (profile.hasPassword == true) "Пароль установлен" else "Пароль ещё не установлен")
-                if (!profile.email.isNullOrBlank()) OutlinedButton(onClick = { editPassword = true }, enabled = !state.busy && profile.hasPassword != null) { Text(if (profile.hasPassword == true) "Изменить пароль" else "Установить пароль") }
-                else Text("Сначала привяжите электронную почту.", fontSize = 14.sp)
-            }
-        }
-        if (state.subscription?.id != "imported") state.balance?.let { balance -> GradientButton(balance.label, onOpenBalance, label = "Баланс") }
-        OutlinedButton(onClick = { askLogout = true }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта") }
-    }
+    RwMiniProfile(
+        state, api, onRefresh, onBack, onOpenPlans, onOpenBalance, onOpenFriends, onOpenSupport, onOpenLink,
+        onPassword = { editPassword = true }, onTelegram = onLinkTelegram,
+        onLogout = { askLogout = true }, onConfirmAccount = onConfirmAccount,
+    )
 }
 
 @Composable

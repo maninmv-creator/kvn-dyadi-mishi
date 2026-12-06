@@ -11,6 +11,7 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     private val bedolaga = BedolagaBackend(api, session)
     private val stealthnet = StealthnetBackend(api, session)
     private val rw = RwBackend(api, session)
+    val profileApi get() = rw
     private fun usesRw() = config().botType == "rw" ||
         (config().botType == "stealthnet" && runCatching { java.net.URI(config().cabinetBaseUrl).host }.getOrNull() == "unclemisha.ru")
     val loggedIn: StateFlow<Boolean> = session.loggedIn

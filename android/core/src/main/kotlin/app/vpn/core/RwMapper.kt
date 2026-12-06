@@ -13,11 +13,17 @@ object RwMapper {
     fun balance(body: Any?): Balance = body.asObj().let {
         Balance(money(it["balance"]), StealthnetMapper.symbol(it.str("currency", "RUB")))
     }
-    fun profile(body: Any?, linked: Boolean?): AccountProfile {
+    fun profile(body: Any?, linked: Boolean?, telegramAccount: String? = null): AccountProfile {
         val o = body.asObj(); val c = o["client"].asObj()
-        return AccountProfile(id(c["id"]), o.strOrNull("email"), null, linked,
+        return AccountProfile(id(c["id"]), o.strOrNull("email"), telegramAccount, linked,
             o.str("locale", c.str("locale", "ru")), o.str("currency", "RUB"), c.strOrNull("created_at"),
-            o["has_password"] as? Boolean, o["two_factor"] as? Boolean ?: (o["two_factor"].asObj()["enabled"] as? Boolean), null)
+            o["has_password"] as? Boolean, o["two_factor"] as? Boolean ?: (o["two_factor"].asObj()["enabled"] as? Boolean), null,
+            rwDetails = RwProfileDetails(
+                o.strOrNull("photo"), o.bool("email_change"), o.bool("email_unconfirmed"),
+                o["balance_enabled"] != false,
+                o["balance_held"]?.takeIf { it.asObj().long("minor") > 0 }?.let(::money),
+                c.str("status") == "blocked", o.int("support_unread"),
+            ))
     }
     fun subscriptions(body: Any?): List<Subscription> = body.asList().map { raw ->
         val view = raw.asObj(); val s = view["subscription"].asObj(); val m = s["mirror"].asObj()

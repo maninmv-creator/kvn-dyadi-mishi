@@ -130,6 +130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as VpnApp
     val config = app.config.current
     val loggedIn = app.cabinet.loggedIn
+    val profileApi get() = app.cabinet.profileApi
     val tunnel: StateFlow<TunnelState> = Tunnel.state
 
     private val _state = MutableStateFlow(UiState(configReady = true, selectedNodeId = app.store.get(KEY_NODE), selectedSubscriptionId = app.store.get(KEY_SUB)))

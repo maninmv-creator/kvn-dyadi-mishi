@@ -3,6 +3,7 @@ package app.vpn.client.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
@@ -23,3 +24,6 @@ fun appFontFamily(): FontFamily = FontFamily(Font(R.font.onest))
 
 @Composable
 fun connectBearPainter(): Painter = painterResource(R.drawable.connect_bear)
+
+fun decodeProfilePhoto(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? =
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()

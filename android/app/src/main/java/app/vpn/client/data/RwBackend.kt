@@ -73,12 +73,12 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     }
 
 
-    private suspend fun request(method: String, path: String, body: Map<String, Any?>? = null, auth: Boolean = true): ApiResponse {
+    private suspend fun request(method: String, path: String, body: Map<String, Any?>? = null, auth: Boolean = true, query: Map<String, String> = emptyMap()): ApiResponse {
         val token = if (auth) {
             if (session.subscriptionOnly) throw ApiException(403, "Для управления аккаунтом войдите через почту или Telegram.")
             session.access ?: throw ApiException(401, "Войдите через почту или Telegram.")
         } else null
-        val r = api.send(method, path, body, token = token)
+        val r = api.send(method, path, body, query = query, token = token)
         if (auth && session.access != token) throw ApiException(409, "Аккаунт изменился. Обновите данные.")
         if (auth && r.status == 401) {
             session.clear()
@@ -175,7 +175,10 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     override suspend fun accountProfile(): AccountProfile? {
         if (session.subscriptionOnly) return null
         val token = session.access
-        val profile = RwMapper.profile(me(), telegramLinked())
+        val body = me()
+        val telegram = telegramMethod()
+        val account = telegram.strOrNull("account")?.removePrefix("@")?.takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_]{3,31}")) }
+        val profile = RwMapper.profile(body, telegram.isNotEmpty(), account)
         if (token != session.access) throw ApiException(409, "Аккаунт изменился. Обновите профиль.")
         return profile
     }
@@ -228,11 +231,9 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         request("POST", "/client/security/password", mapOf("current" to current.takeIf { it.isNotBlank() }, "password" to fresh))
         return "Пароль сохранён"
     }
-    override suspend fun telegramLinked(): Boolean? {
-        if (session.subscriptionOnly) return null
-        val o = request("GET", "/client/security/logins").body.asObj()
-        return o["methods"].asList().any { it.asObj().str("kind") == "telegram" }
-    }
+    private suspend fun telegramMethod() = request("GET", "/client/security/logins").body.asObj()["methods"]
+        .asList().map { it.asObj() }.firstOrNull { it.str("kind") == "telegram" }.orEmpty()
+    override suspend fun telegramLinked(): Boolean? = if (session.subscriptionOnly) null else telegramMethod().isNotEmpty()
     override suspend fun requestTelegramLink(): String? = request("POST", "/client/security/logins/telegram", emptyMap()).body.asObj().strOrNull("link")
     override suspend fun extraOptions(): ExtraOptionCatalog {
         if (session.subscriptionOnly) return ExtraOptionCatalog(false, emptyList())
@@ -335,8 +336,46 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     override suspend fun ticket(id: String) = RwMapper.thread(request("GET", "/client/support/tickets/${id.toLong()}").body)
     override suspend fun createTicket(title: String, message: String): String = RwMapper.id(request("POST", "/client/support/tickets", mapOf("subject" to title.trim().take(200), "body" to message.take(4000))).body.asObj()["ticket_id"])
     override suspend fun sendTicketMessage(id: String, message: String) { request("POST", "/client/support/tickets/${id.toLong()}", mapOf("body" to message.take(4000))) }
+    suspend fun miniProfileSite(): Map<String, Any?> = request("GET", "/public/site", auth = false).body.asObj()
+
+    suspend fun miniProfilePhoto(version: String): ByteArray? {
+        val token = session.access ?: return null
+        val data = api.profilePhoto(version, token)
+        return data.takeIf { token == session.access }
+    }
+
+    suspend fun paymentHistory(before: String?) = request(
+        "GET", "/client/payments", query = mapOf("limit" to "20") + if (before == null) emptyMap() else mapOf("before" to before),
+    ).body.asObj()
+
+    suspend fun emailSettings() = request("GET", "/client/security/email").body.asObj()
+    suspend fun requestEmailProof() { request("POST", "/client/security/email/proof") }
+    suspend fun changeEmail(address: String, proof: String, settings: Map<String, Any?>): String? {
+        val body = mutableMapOf<String, Any?>("email" to address.trim())
+        when {
+            settings.str("proof") == "password" -> body["password"] = proof
+            settings.str("proof") == "totp" || settings.bool("confirm_current") -> body["code"] = proof
+        }
+        val withoutCode = settings.bool("without_code")
+        val result = request("POST", if (withoutCode) "/client/security/email/link" else "/client/security/email/start", body).body.asObj()
+        return if (withoutCode) null else result.strOrNull("email") ?: address.trim()
+    }
+
+    suspend fun confirmProfileEmail(email: String, code: String) {
+        request("POST", "/client/security/email/confirm", mapOf("email" to email, "code" to code))
+    }
+
+    suspend fun setupProfileTotp() = request("POST", "/client/security/totp/setup").body.asObj()
+    suspend fun enableProfileTotp(secret: String, code: String) {
+        request("POST", "/client/security/totp/enable", mapOf("secret" to secret, "code" to code))
+    }
+    suspend fun disableProfileTotp(code: String) {
+        request("POST", "/client/security/totp/disable", mapOf("code" to code))
+    }
+    suspend fun setProfileLocale(locale: String) { request("PUT", "/client/locale", mapOf("locale" to locale)) }
+
     override suspend fun legalDocs(): LegalDocs {
-        val o = request("GET", "/public/site", auth = false).body.asObj()
+        val o = miniProfileSite()
         val docs = o["documents"].asList().map { it.asObj() }
         return LegalDocs(supportUrl = o.str("support_url"), privacyUrl = docs.firstOrNull { it.str("title").contains("конфиденциальности", true) }?.str("url").orEmpty(),
             offerUrl = docs.firstOrNull { it.str("title").contains("оферт", true) }?.str("url").orEmpty())

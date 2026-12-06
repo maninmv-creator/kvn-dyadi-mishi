@@ -41,9 +41,20 @@ data class AccountProfile(
     val language: String, val currency: String, val createdAt: String?, val hasPassword: Boolean?,
     val totpEnabled: Boolean?, val autoRenewEnabled: Boolean?,
     val remnawaveUuid: String? = null,
+    val rwDetails: RwProfileDetails? = null,
 ) {
     val needsLoginDetails: Boolean get() = email.isNullOrBlank() || hasPassword == false
 }
+
+data class RwProfileDetails(
+    val photoVersion: String?,
+    val emailEditable: Boolean,
+    val emailUnconfirmed: Boolean,
+    val balanceEnabled: Boolean,
+    val balanceHeld: String?,
+    val blocked: Boolean,
+    val supportUnread: Int,
+)
 
 data class ExtraOption(val id: String, val kind: String, val title: String, val description: String, val price: Double, val currency: String, val subscriptionId: String? = null, val exactPrice: Boolean = false) {
     private fun label(amount: Double) = String.format(Locale.forLanguageTag("ru"), "%.2f %s", amount, StealthnetMapper.symbol(currency))
