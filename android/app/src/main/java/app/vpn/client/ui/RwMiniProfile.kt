@@ -87,113 +87,115 @@ internal fun RwMiniProfile(
     val selectedPage = page
     val scroll = rememberScrollState()
     LaunchedEffect(selectedPage) { scroll.scrollTo(0) }
-    Column(Modifier.fillMaxSize().background(colors.background), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(
-            Modifier.widthIn(max = 680.dp).fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (selectedPage != null) {
-                PageHeading(selectedPage)
-                BrandTextButton(onClick = goBack) { Text("← Профиль") }
-                when (selectedPage) {
-                    "История оплат" -> ProfilePayments(api, onPlans, onLink)
-                    "Почта" -> ProfileEmail(api, onRefresh)
-                    "Вход по коду" -> ProfileTotp(api, profile?.totpEnabled == true, onRefresh)
-                    "Язык" -> ProfileLanguage(api, langs, profile?.language, onRefresh, goBack)
-                }
-                return@Column
-            }
-            if (imported || profile == null) {
-                PageHeading("Профиль")
-                if (state.profileLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(if (imported) "Войдите по почте или через Telegram, чтобы открыть данные аккаунта." else
-                    if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль.")
-                if (imported) onConfirmAccount?.let { GradientButton("Подтвердить вход", it) }
-                else BrandTextButton(onClick = onRefresh, enabled = !state.profileLoading) { Text("Обновить данные") }
-            } else {
-                if (block("person")["on"] == false) PageHeading("Профиль")
-                for (kind in profileOrder) when (kind) {
-                    "person" -> if (block(kind)["on"] != false) {
-                        ProfileHero(profile, photo, onBack)
-                        if (quick) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            if (details?.balanceEnabled != false) ProfileQuick("Пополнить", TabIcons.Cabinet, Modifier.weight(1f), onBalance)
-                            if (friends && !friendsCard) ProfileQuick("Друзья", TabIcons.Account, Modifier.weight(1f), onFriends)
-                            if (supportAction != null) ProfileQuick("Поддержка", TabIcons.Support, Modifier.weight(1f), supportAction, (details?.supportUnread ?: 0) > 0)
-                            ProfileQuick("Оплаты", TabIcons.News, Modifier.weight(1f), { page = "История оплат" })
-                        }
+    CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
+        Column(Modifier.fillMaxSize().background(colors.background), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.widthIn(max = 680.dp).fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (selectedPage != null) {
+                    PageHeading(selectedPage)
+                    BrandTextButton(onClick = goBack) { Text("← Профиль") }
+                    when (selectedPage) {
+                        "История оплат" -> ProfilePayments(api, onPlans, onLink)
+                        "Почта" -> ProfileEmail(api, onRefresh)
+                        "Вход по коду" -> ProfileTotp(api, profile?.totpEnabled == true, onRefresh)
+                        "Язык" -> ProfileLanguage(api, langs, profile?.language, onRefresh, goBack)
                     }
-                    "balance" -> {
-                        val sub = state.subscription
-                        val balanceEnabled = details?.balanceEnabled != false
-                        val balance = state.balance
-                        val showSub = block(kind)["on"] != false
-                        val showCash = balance != null && (showSub || details?.balanceHeld != null)
-                        if (showSub || showCash) ProfileList {
-                            if (showSub) {
-                                val remaining = daysLeft(sub?.endDate)
-                                val status = when {
-                                    sub == null -> "Нет подписки"
-                                    details?.blocked == true -> "Заблокирована"
-                                    !sub.isUsable -> "Неактивна"
-                                    remaining == null -> "Активна"
-                                    remaining == 0L -> "До конца дня"
-                                    else -> "Осталось $remaining дн."
+                    return@Column
+                }
+                if (imported || profile == null) {
+                    PageHeading("Профиль")
+                    if (state.profileLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(if (imported) "Войдите по почте или через Telegram, чтобы открыть данные аккаунта." else
+                        if (state.profileLoading) "Загружаем профиль…" else "Не удалось получить профиль.")
+                    if (imported) onConfirmAccount?.let { GradientButton("Подтвердить вход", it) }
+                    else BrandTextButton(onClick = onRefresh, enabled = !state.profileLoading) { Text("Обновить данные") }
+                } else {
+                    if (block("person")["on"] == false) PageHeading("Профиль")
+                    for (kind in profileOrder) when (kind) {
+                        "person" -> if (block(kind)["on"] != false) {
+                            ProfileHero(profile, photo, onBack)
+                            if (quick) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                if (details?.balanceEnabled != false) ProfileQuick("Пополнить", TabIcons.Cabinet, Modifier.weight(1f), onBalance)
+                                if (friends && !friendsCard) ProfileQuick("Друзья", TabIcons.Account, Modifier.weight(1f), onFriends)
+                                if (supportAction != null) ProfileQuick("Поддержка", TabIcons.Support, Modifier.weight(1f), supportAction, (details?.supportUnread ?: 0) > 0)
+                                ProfileQuick("Оплаты", TabIcons.News, Modifier.weight(1f), { page = "История оплат" })
+                            }
+                        }
+                        "balance" -> {
+                            val sub = state.subscription
+                            val balanceEnabled = details?.balanceEnabled != false
+                            val balance = state.balance
+                            val showSub = block(kind)["on"] != false
+                            val showCash = balance != null && (showSub || details?.balanceHeld != null)
+                            if (showSub || showCash) ProfileList {
+                                if (showSub) {
+                                    val remaining = daysLeft(sub?.endDate)
+                                    val status = when {
+                                        sub == null -> "Нет подписки"
+                                        details?.blocked == true -> "Заблокирована"
+                                        !sub.isUsable -> "Неактивна"
+                                        remaining == null -> "Активна"
+                                        remaining == 0L -> "До конца дня"
+                                        else -> "Осталось $remaining дн."
+                                    }
+                                    ProfileRow(if (sub?.isTrial == true) "Пробный период" else "Подписка", TabIcons.Bolt, status, onClick = onPlans.takeUnless { details?.blocked == true })
                                 }
-                                ProfileRow(if (sub?.isTrial == true) "Пробный период" else "Подписка", TabIcons.Bolt, status, onClick = onPlans.takeUnless { details?.blocked == true })
-                            }
-                            if (showCash && balance != null) ProfileRow(
-                                if (balanceEnabled) "Баланс" else "Остаток на балансе", TabIcons.Cabinet, balance.label,
-                                subtitle = details?.balanceHeld?.let { "Удержано: $it" },
-                                onClick = onBalance.takeIf { balanceEnabled },
-                            )
-                        }
-                    }
-                    "friends" -> if (friends && (friendsCard || !quick)) ProfileList {
-                        ProfileRow("Друзья", TabIcons.Account, subtitle = "Пригласить по ссылке или QR-коду", onClick = onFriends)
-                    }
-                    "help" -> if (!quick || (supportTickets && supportUrl != null)) ProfileList {
-                        if (!quick && supportAction != null) ProfileRow("Поддержка", TabIcons.Support, onClick = supportAction)
-                        if (supportTickets && supportUrl != null) ProfileRow("Чат поддержки", TabIcons.Support, onClick = { onLink(supportUrl) })
-                        if (!quick) ProfileRow("История оплат", TabIcons.News, onClick = { page = "История оплат" })
-                    }
-                    "account" -> {
-                        ProfileSectionTitle("Аккаунт")
-                        ProfileList {
-                            val canEditEmail = details?.emailEditable == true || (details == null && profile.email == null)
-                            ProfileRow(
-                                "Почта", TabIcons.Mail,
-                                if (details?.emailUnconfirmed == true) "подтвердите" else profile.email ?: "не указана",
-                                subtitle = if (canEditEmail) null else "Отправка писем недоступна",
-                                onClick = { page = "Почта" }.takeIf { canEditEmail },
-                            )
-                            if (canUseSite && site.str("email_auth", "password") == "password") ProfileRow(
-                                "Пароль для сайта", TabIcons.Lock, if (profile.hasPassword == true) "задан" else "не задан",
-                                onClick = onPassword.takeIf { !state.busy && !profile.email.isNullOrBlank() },
-                            )
-                            if (canUseSite && profile.totpEnabled != null) ProfileRow(
-                                "Вход по коду", TabIcons.Key, if (profile.totpEnabled == true) "включён" else "выключен",
-                                onClick = { page = "Вход по коду" },
-                            )
-                            if (langs.size > 1) ProfileRow("Язык", TabIcons.Cabinet, profileLanguage(profile.language), onClick = { page = "Язык" })
-                            ProfileRow("Telegram", TabIcons.Send, profile.telegramUsername?.let { "@$it" } ?: when (profile.telegramLinked) {
-                                true -> "привязан"; false -> "не привязан"; null -> "—"
-                            }, onClick = onTelegram.takeIf { profile.telegramLinked == false && !state.busy })
-                        }
-                    }
-                    "documents" -> if (documents.isNotEmpty()) {
-                        ProfileSectionTitle("Документы")
-                        ProfileList {
-                            for (doc in documents) {
-                                val title = doc.str("title")
-                                val url = profileLink(doc.str("url"))
-                                if (title.isNotBlank() && url != null) ProfileRow(title, TabIcons.News, onClick = { onLink(url) })
+                                if (showCash && balance != null) ProfileRow(
+                                    if (balanceEnabled) "Баланс" else "Остаток на балансе", TabIcons.Cabinet, balance.label,
+                                    subtitle = details?.balanceHeld?.let { "Удержано: $it" },
+                                    onClick = onBalance.takeIf { balanceEnabled },
+                                )
                             }
                         }
+                        "friends" -> if (friends && (friendsCard || !quick)) ProfileList {
+                            ProfileRow("Друзья", TabIcons.Account, subtitle = "Пригласить по ссылке или QR-коду", onClick = onFriends)
+                        }
+                        "help" -> if (!quick || (supportTickets && supportUrl != null)) ProfileList {
+                            if (!quick && supportAction != null) ProfileRow("Поддержка", TabIcons.Support, onClick = supportAction)
+                            if (supportTickets && supportUrl != null) ProfileRow("Чат поддержки", TabIcons.Support, onClick = { onLink(supportUrl) })
+                            if (!quick) ProfileRow("История оплат", TabIcons.News, onClick = { page = "История оплат" })
+                        }
+                        "account" -> {
+                            ProfileSectionTitle("Аккаунт")
+                            ProfileList {
+                                val canEditEmail = details?.emailEditable == true || (details == null && profile.email == null)
+                                ProfileRow(
+                                    "Почта", TabIcons.Mail,
+                                    if (details?.emailUnconfirmed == true) "подтвердите" else profile.email ?: "не указана",
+                                    subtitle = if (canEditEmail) null else "Отправка писем недоступна",
+                                    onClick = { page = "Почта" }.takeIf { canEditEmail },
+                                )
+                                if (canUseSite && site.str("email_auth", "password") == "password") ProfileRow(
+                                    "Пароль для сайта", TabIcons.Lock, if (profile.hasPassword == true) "задан" else "не задан",
+                                    onClick = onPassword.takeIf { !state.busy && !profile.email.isNullOrBlank() },
+                                )
+                                if (canUseSite && profile.totpEnabled != null) ProfileRow(
+                                    "Вход по коду", TabIcons.Key, if (profile.totpEnabled == true) "включён" else "выключен",
+                                    onClick = { page = "Вход по коду" },
+                                )
+                                if (langs.size > 1) ProfileRow("Язык", TabIcons.Cabinet, profileLanguage(profile.language), onClick = { page = "Язык" })
+                                ProfileRow("Telegram", TabIcons.Send, profile.telegramUsername?.let { "@$it" } ?: when (profile.telegramLinked) {
+                                    true -> "привязан"; false -> "не привязан"; null -> "—"
+                                }, onClick = onTelegram.takeIf { profile.telegramLinked == false && !state.busy })
+                            }
+                        }
+                        "documents" -> if (documents.isNotEmpty()) {
+                            ProfileSectionTitle("Документы")
+                            ProfileList {
+                                for (doc in documents) {
+                                    val title = doc.str("title")
+                                    val url = profileLink(doc.str("url"))
+                                    if (title.isNotBlank() && url != null) ProfileRow(title, TabIcons.News, onClick = { onLink(url) })
+                                }
+                            }
+                        }
                     }
+                    BrandTextButton(onClick = onRefresh, enabled = !state.profileLoading) { Text("Обновить данные") }
                 }
-                BrandTextButton(onClick = onRefresh, enabled = !state.profileLoading) { Text("Обновить данные") }
+                OutlinedButton(onClick = onLogout, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта", color = colors.error) }
             }
-            OutlinedButton(onClick = onLogout, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта", color = colors.error) }
         }
     }
 }
