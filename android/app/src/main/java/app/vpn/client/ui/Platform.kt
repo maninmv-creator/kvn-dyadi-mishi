@@ -18,40 +18,29 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.vpn.client.data.DirectNetwork
-import java.net.Proxy
 import javax.net.ssl.HttpsURLConnection
 
 @Composable
 internal fun networkProbeVisible(): Boolean = LocalLifecycleOwner.current.lifecycle.currentStateFlow
     .collectAsState().value.isAtLeast(Lifecycle.State.STARTED)
 
-@Suppress("DEPRECATION", "UNUSED_PARAMETER")
 @Composable
 internal fun rememberNetworkProbe(tunActive: Boolean): () -> NetworkProbe {
     val context = LocalContext.current.applicationContext
     val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
         ?: return remember { { NetworkProbe(key = null) } }
-    return remember(manager) {
+    return remember(manager, tunActive) {
         {
             val active = manager.activeNetwork
-            val vpnCaps = active?.let(manager::getNetworkCapabilities)
-            val candidates = manager.allNetworks.mapNotNull { network ->
-                manager.getNetworkCapabilities(network)?.takeIf {
-                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-                        !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                }?.let { network to it }
+            val capabilities = active?.let(manager::getNetworkCapabilities)
+            when {
+                tunActive || capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true ->
+                    NetworkProbe(key = null, hint = "Проверка сети оператора доступна при выключенном VPN.")
+                active == null -> NetworkProbe(key = null, offline = true)
+                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) != true ->
+                    NetworkProbe(key = active)
+                else -> NetworkProbe(active, direct = DirectNetwork { it.openConnection() as HttpsURLConnection })
             }
-            val transports = listOf(NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_CELLULAR,
-                NetworkCapabilities.TRANSPORT_ETHERNET, NetworkCapabilities.TRANSPORT_BLUETOOTH)
-            val network = candidates.firstOrNull { it.first == active }?.first ?: candidates.singleOrNull()?.first
-                ?: candidates.singleOrNull { (_, caps) ->
-                    transports.any { caps.hasTransport(it) && vpnCaps?.hasTransport(it) == true }
-                }?.first
-            if (network == null) NetworkProbe(key = active, offline = active == null)
-            else NetworkProbe(network, direct = DirectNetwork {
-                network.openConnection(it, Proxy.NO_PROXY) as HttpsURLConnection
-            })
         }
     }
 }

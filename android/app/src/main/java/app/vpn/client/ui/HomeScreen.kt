@@ -132,7 +132,9 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                HomeHeading(config.appName) { SubscriptionStatus(state, mutedColor) }
+                HomeHeading(config.appName, tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting) {
+                    SubscriptionStatus(state, mutedColor)
+                }
                 RemnaClientId(state, when (tunnel) {
                     is TunnelState.Connected -> (tunnel.activeHost ?: "ожидаем трафик")
                     TunnelState.Connecting -> "подключаемся…"
