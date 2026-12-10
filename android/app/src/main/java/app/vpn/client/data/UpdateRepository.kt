@@ -1,6 +1,10 @@
 package app.vpn.client.data
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import android.os.Build
 import app.vpn.client.BuildConfig
 import app.vpn.core.AppUpdate
 import app.vpn.core.Json
@@ -19,10 +23,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** Keeps verified updates in the private cache until Android's installer reads them. */
-class UpdateRepository(private val context: Context, private val http: OkHttpClient) {
+class UpdateRepository(private val context: Context, http: OkHttpClient) {
     private val origin = URI(BuildConfig.CONFIG_URL)
+    private val updateHttp by lazy { http.newBuilder().followRedirects(false).build() }
     private val transferHttp by lazy {
-        http.newBuilder().callTimeout(0, TimeUnit.SECONDS).followRedirects(false).build()
+        updateHttp.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
     }
     private val transferLock = Mutex()
     private val updateDir get() = File(context.cacheDir, "app-updates")
@@ -38,9 +43,44 @@ class UpdateRepository(private val context: Context, private val http: OkHttpCli
             origin.resolve(update.url).toString()
         } else null
 
+    private suspend fun matchesHash(file: File, update: AppUpdate): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) } == update.sha256
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyPackage(file: File, update: AppUpdate) {
+        val supportsSigningInfo = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val flags = if (supportsSigningInfo) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val manager = context.packageManager
+        val archive = manager.getPackageArchiveInfo(file.absolutePath, flags)
+            ?: throw ApiException(0, "Не удалось прочитать данные APK обновления.")
+        val code = if (supportsSigningInfo) archive.longVersionCode else archive.versionCode.toLong()
+        if (archive.packageName != context.packageName || code != update.versionCode) {
+            throw ApiException(0, "Пакет или номер версии APK не совпадает с обновлением.")
+        }
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        fun signers(info: PackageInfo): Set<Signature> =
+            (if (supportsSigningInfo) info.signingInfo?.apkContentsSigners else info.signatures)
+                ?.toSet().orEmpty()
+        val expectedSigners = signers(installed)
+        if (expectedSigners.isEmpty() || signers(archive) != expectedSigners) {
+            throw ApiException(0, "Сертификат APK не совпадает с подписью установленного приложения.")
+        }
+    }
+
     suspend fun fetch(): AppUpdate? = withContext(Dispatchers.IO) {
         try {
-            http.newCall(Request.Builder().url(origin.resolve("/v1/update").toString()).build()).execute().use { response ->
+            updateHttp.newCall(Request.Builder().url(origin.resolve("/v1/update").toString()).build()).execute().use { response ->
                 when {
                     response.code == 404 -> null
                     !response.isSuccessful -> throw ApiException(response.code, "Сервер обновлений вернул ошибку ${response.code}.")
@@ -60,13 +100,15 @@ class UpdateRepository(private val context: Context, private val http: OkHttpCli
         transferLock.withLock {
             if (update.size <= 0) throw ApiException(0, "Сервер указал неверный размер обновления.")
             val url = downloadUrl(update) ?: throw ApiException(0, "Адрес обновления недействителен.")
-            if (downloadedFile(update) != null) {
-                onProgress(100)
-                return@withLock
-            }
             if (!updateDir.isDirectory && !updateDir.mkdirs()) throw ApiException(0, "Не удалось подготовить папку обновлений.")
-            val partial = File(updateDir, "${update.sha256}.part")
+            val partial = File(updateDir, "${update.sha256}.part.apk")
             try {
+                val cached = downloadedFile(update)
+                if (cached != null && matchesHash(cached, update)) {
+                    verifyPackage(cached, update)
+                    onProgress(100)
+                    return@withLock
+                }
                 transferHttp.newCall(Request.Builder().url(url).build()).execute().use { response ->
                     if (!response.isSuccessful) throw ApiException(response.code, "Сервер обновлений вернул ошибку ${response.code}.")
                     val body = response.body ?: throw IOException("Empty download")
@@ -98,6 +140,7 @@ class UpdateRepository(private val context: Context, private val http: OkHttpCli
                         throw ApiException(0, "Файл обновления повреждён. Скачайте его снова.")
                     }
                 }
+                verifyPackage(partial, update)
                 if (!partial.renameTo(destination(update))) throw IOException("Cannot save update")
                 updateDir.listFiles()?.filter { it.name != destination(update).name }?.forEach { it.delete() }
                 onProgress(100)
