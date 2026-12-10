@@ -161,7 +161,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location $core
           try {
+            $netVersion = go list -m -f '{{.Version}}' golang.org/x/net
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($netVersion -in @('v0.61.0', 'v0.62.0', 'v0.63.0')) {
+              go get golang.org/x/net@v0.64.0
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            $dtlsVersion = go list -m -f '{{.Version}}' github.com/pion/dtls/v3
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($dtlsVersion -eq 'v3.1.5') {
+              go get github.com/pion/dtls/v3@v3.1.14
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
             go build -trimpath -ldflags "-s -w" -o "$env:GITHUB_WORKSPACE/$target/xray.exe" ./main
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $scanner = Join-Path (go env GOPATH) 'bin/govulncheck.exe'
+            & $scanner -mode=binary "$env:GITHUB_WORKSPACE/$target/xray.exe"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally { Pop-Location }
           Copy-Item "$env:RUNNER_TEMP/xray/wintun.dll" $target
