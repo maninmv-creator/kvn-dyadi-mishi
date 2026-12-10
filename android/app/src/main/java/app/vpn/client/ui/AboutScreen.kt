@@ -47,11 +47,9 @@ private class MoreItem(val title: String, val icon: ImageVector, val badge: Stri
 
 /** Группа пунктов в два столбца. Длинное название переносится на вторую строку, поэтому плитки одной высоты. */
 @Composable
-private fun MoreGroup(title: String, items: List<MoreItem>) {
+private fun MoreTiles(items: List<MoreItem>) {
     if (items.isEmpty()) return
-    val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
         for (row in items.chunked(2)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (item in row) MoreTile(item, Modifier.weight(1f))
@@ -122,12 +120,10 @@ fun MoreScreen(
     val colors = MaterialTheme.colorScheme
 
     val toggleAppearance = LocalThemeToggle.current
-    val appItems = buildList {
+    val menuItems = buildList {
         add(MoreItem("Сменить светлую / тёмную тему", TabIcons.More, onClick = toggleAppearance))
         onOpenAndroidTv?.let { add(MoreItem("Android TV", TabIcons.Cabinet, onClick = it)) }
         onOpenCabinetBrowser?.let { add(MoreItem("Личный кабинет", TabIcons.Cabinet, onClick = it)) }
-    }
-    val contactItems = buildList {
         add(MoreItem("Контакты", TabIcons.Support) { contactsOpen = true })
     }
 
@@ -135,7 +131,7 @@ fun MoreScreen(
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             PageHeading("Ещё")
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Image(appLogoPainter(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp).cyberAnchor())
+                Image(connectBearPainter(festive = true), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp).cyberAnchor())
                 Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = colors.onBackground)
                 if (config.aboutDescription.isNotBlank()) Text(config.aboutDescription, fontSize = 14.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
             }
@@ -151,7 +147,7 @@ fun MoreScreen(
                     multiline = true,
                 )
             }
-            MoreGroup("Приложение", appItems)
+            MoreTiles(menuItems)
             trafficSettings?.let { settings ->
                 Text("Режим VPN", fontWeight = FontWeight.SemiBold)
                 settings()
@@ -165,7 +161,6 @@ fun MoreScreen(
                     androidx.compose.material3.Switch(checked = autoStartEnabled, onCheckedChange = onAutoStartChange)
                 }
             }
-            MoreGroup("Связь", contactItems)
             if (onLogout != null) {
                 val shape = RoundedCornerShape(12.dp)
                 Row(

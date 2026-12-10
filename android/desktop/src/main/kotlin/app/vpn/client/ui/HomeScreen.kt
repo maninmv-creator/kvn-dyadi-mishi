@@ -113,10 +113,12 @@ fun HomeScreen(
     val needsPlan = state.needsPlan && state.nodes.isEmpty()
     val showServers = !(needsPlan && state.nodes.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
+      HolidayScreenGarlands(tunnel is TunnelState.Connected, Modifier.matchParentSize())
       val paneWidth = (maxWidth * 0.29f).coerceAtMost(340.dp)
       CompositionLocalProvider(LocalContentColor provides textColor) {
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    HomeHeading(config.appName) {
+                    HomeHeading(config.appName, state.mode == TunnelMode.TUN &&
+                        (tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting)) {
                     val updated = state.subscriptionUpdatedAt
                     if (state.refreshing) {
                         Text("Обновляем…", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor)

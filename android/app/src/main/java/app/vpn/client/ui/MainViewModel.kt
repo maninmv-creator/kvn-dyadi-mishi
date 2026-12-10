@@ -62,6 +62,9 @@ data class UiState(
     val refreshing: Boolean = false,
     val busy: Boolean = false,
     val telegramWaiting: Boolean = false,
+    val socialWaiting: String? = null,
+    val socialCode: String? = null,
+    val socialBrowserUrl: String? = null,
     val deviceLimitSubscription: Subscription? = null,
     val deviceLimitDismissed: Boolean = false,
     val subscriptions: List<Subscription> = emptyList(),
@@ -137,6 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<UiState> = _state
 
     private var telegramJob: Job? = null
+    private var socialJob: Job? = null
     private var lastRefresh = 0L
 
     private var pingBatch: Job? = null
@@ -560,6 +564,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadDevices()
     }
 
+    fun loginSocial(provider: app.vpn.client.data.SocialProvider) {
+        if (socialJob?.isActive == true || telegramJob?.isActive == true) return
+        socialJob = viewModelScope.launch {
+            _state.update { it.copy(socialWaiting = provider.title, socialCode = null, socialBrowserUrl = null) }
+            try {
+                profileApi.authorizeSocial(provider, link = false,
+                    showCode = { code -> _state.update { it.copy(socialCode = code) } },
+                    openLink = { url -> _state.update { it.copy(socialBrowserUrl = url) } })
+                clearAccountView()
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: app.vpn.client.data.AuthCodeRequired) {
+                _state.update { it.copy(authCodeRequired = true) }
+            } catch (e: Exception) {
+                show(errorText(e))
+            } finally {
+                _state.update { it.copy(socialWaiting = null, socialCode = null, socialBrowserUrl = null) }
+            }
+        }
+    }
+
+    fun cancelSocial() {
+        socialJob?.cancel()
+        _state.update { it.copy(socialWaiting = null, socialCode = null, socialBrowserUrl = null) }
+    }
+
     fun loginTelegram(openLink: (String) -> Unit) {
         telegramJob?.cancel()
         telegramJob = viewModelScope.launch {
@@ -614,6 +645,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        cancelSocial()
         communityRequest++
         Tunnel.stop(app)
         WebCabinet.clearData()

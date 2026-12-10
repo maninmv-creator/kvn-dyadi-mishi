@@ -143,6 +143,12 @@ class ApiResponse(val status: Int, val body: Any?)
 
 class ApiTransport(http: OkHttpClient, private val baseUrl: () -> String) {
     private val http = http.newBuilder().followRedirects(false).build()
+    fun socialBrowserUrl(path: String): String? {
+        val allowed = Regex("/api/client/auth/oauth/native/open/[0-9a-f]{64}")
+        val base = runCatching { baseUrl().toHttpUrl() }.getOrNull() ?: return null
+        if (!base.isHttps || !allowed.matches(path)) return null
+        return base.newBuilder().encodedPath(path).query(null).fragment(null).build().toString()
+    }
     suspend fun profilePhoto(version: String, token: String): ByteArray? = withContext(Dispatchers.IO) {
         val url = (baseUrl() + "/client/photo").toHttpUrl().newBuilder()
             .addQueryParameter("v", version).build()

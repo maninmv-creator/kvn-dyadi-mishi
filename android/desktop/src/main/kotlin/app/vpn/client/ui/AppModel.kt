@@ -72,6 +72,9 @@ data class UiState(
     val refreshing: Boolean = false,
     val busy: Boolean = false,
     val telegramWaiting: Boolean = false,
+    val socialWaiting: String? = null,
+    val socialCode: String? = null,
+    val socialBrowserUrl: String? = null,
     val deviceLimitSubscription: Subscription? = null,
     val deviceLimitDismissed: Boolean = false,
     val subscriptions: List<Subscription> = emptyList(),
@@ -185,6 +188,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     @Volatile private var accountGeneration = 0L
     private val accountCacheLock = Any()
     private var telegramJob: Job? = null
+    private var socialJob: Job? = null
     private var startupJob: Job? = null
 
     private var pingBatch: Job? = null
@@ -685,6 +689,33 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         loadDevices()
     }
 
+    fun loginSocial(provider: app.vpn.client.data.SocialProvider) {
+        if (socialJob?.isActive == true || telegramJob?.isActive == true) return
+        socialJob = scope.launch {
+            _state.update { it.copy(socialWaiting = provider.title, socialCode = null, socialBrowserUrl = null) }
+            try {
+                profileApi.authorizeSocial(provider, link = false,
+                    showCode = { code -> _state.update { it.copy(socialCode = code) } },
+                    openLink = { url -> _state.update { it.copy(socialBrowserUrl = url) } })
+                clearAccountView()
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: app.vpn.client.data.AuthCodeRequired) {
+                _state.update { it.copy(authCodeRequired = true) }
+            } catch (e: Exception) {
+                show(errorText(e))
+            } finally {
+                _state.update { it.copy(socialWaiting = null, socialCode = null, socialBrowserUrl = null) }
+            }
+        }
+    }
+
+    fun cancelSocial() {
+        socialJob?.cancel()
+        _state.update { it.copy(socialWaiting = null, socialCode = null, socialBrowserUrl = null) }
+    }
+
     fun loginTelegram(openLink: (String) -> Unit) {
         telegramJob?.cancel()
         telegramJob = scope.launch {
@@ -716,6 +747,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun logout() {
+        cancelSocial()
         communityRequest++
         startupJob?.cancel()
         tunnelController.stop()

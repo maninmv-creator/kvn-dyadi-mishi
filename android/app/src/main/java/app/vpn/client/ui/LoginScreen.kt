@@ -1,5 +1,10 @@
 package app.vpn.client.ui
 
+import app.vpn.client.data.RwBackend
+import app.vpn.client.data.SocialProvider
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.CancellationException
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
@@ -85,6 +90,10 @@ fun LoginScreen(
     onScanQr: ScanQr? = null,
     onReceiveTv: (() -> Unit)? = null,
     onBackToVpn: (() -> Unit)? = null,
+    socialApi: RwBackend? = null,
+    onSocial: (SocialProvider) -> Unit = {},
+    onOpenSocialBrowser: (String) -> Unit = {},
+    onCancelSocial: () -> Unit = {},
 ) {
     BackHandler(enabled = onBackToVpn != null && !state.busy) { onBackToVpn?.invoke() }
     val tabs = buildList {
@@ -104,6 +113,37 @@ fun LoginScreen(
     val selected = tabs.firstOrNull { it.name == selectedName } ?: tabs.firstOrNull()
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
+    val socialProviders by produceState(emptyList<SocialProvider>(), socialApi, config.cabinetBaseUrl) {
+        value = try {
+            socialApi?.socialProviders().orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    state.socialWaiting?.let { provider ->
+        AlertDialog(
+            onDismissRequest = onCancelSocial,
+            title = { Text("Вход через $provider") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.socialCode?.let { code ->
+                        Text(code, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(if (state.socialCode == null) "Готовим вход…" else
+                        "Введите этот код в браузере, выберите аккаунт и вернитесь в приложение.")
+                }
+            },
+            confirmButton = {
+                state.socialBrowserUrl?.let { url ->
+                    TextButton(onClick = { onOpenSocialBrowser(url) }) { Text("Открыть браузер") }
+                }
+            },
+            dismissButton = { TextButton(onClick = onCancelSocial) { Text("Отмена") } },
+        )
+    }
 
     Column(
         Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -147,6 +187,12 @@ fun LoginScreen(
                 Text("Введите код двухфакторной защиты из приложения-аутентификатора.")
                 LoginField(code, { code = it.filter(Char::isDigit).take(6) }, "Код 2FA", TabIcons.Lock, KeyboardType.Number)
                 GradientButton("Подтвердить вход", { onVerifyRegistration(code) }, enabled = !state.busy && code.length == 6)
+            }
+            if (!recovering && !state.authCodeRequired) {
+                socialProviders.forEach { provider ->
+                    GradientButton("Войти через ${provider.title}", { onSocial(provider) },
+                        enabled = !state.busy && !state.telegramWaiting && state.socialWaiting == null)
+                }
             }
             if (!recovering && onBackToVpn == null && config.registrationEnabled && config.emailLogin) {
                 BrandTextButton(onClick = {

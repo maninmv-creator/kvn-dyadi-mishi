@@ -338,7 +338,11 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onVerifyRegistration = model::verifyRegistration,
                                     onTelegram = { model.loginTelegram(::openAppLink) },
                                     onCancelTelegram = model::cancelTelegram,
-                                    onBackToVpn = if (keyOnly) ({ model.cancelTelegram(); confirmAccount = false }) else null,
+                                    socialApi = model.profileApi,
+                                    onSocial = model::loginSocial,
+                                    onOpenSocialBrowser = ::openAppLink,
+                                    onCancelSocial = model::cancelSocial,
+                                    onBackToVpn = if (keyOnly) ({ model.cancelTelegram(); model.cancelSocial(); confirmAccount = false }) else null,
                                     onKey = model::loginKey,
                                     onScanQr = ::scanQrFile,
                                 )

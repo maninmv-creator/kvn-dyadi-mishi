@@ -18,6 +18,31 @@ import javax.imageio.ImageIO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image as SkiaImage
+import app.vpn.client.data.DirectNetwork
+import java.net.NetworkInterface
+import java.net.Proxy
+import javax.net.ssl.HttpsURLConnection
+
+@Composable
+internal fun networkProbeVisible(): Boolean = true
+
+@Composable
+internal fun rememberNetworkProbe(tunActive: Boolean): () -> NetworkProbe = remember(tunActive) {
+    {
+        if (tunActive) NetworkProbe(key = null, hint = "Отключите VPN в режиме «Весь трафик», чтобы проверить сеть оператора.")
+        else {
+            val addresses = runCatching {
+                val adapters = NetworkInterface.getNetworkInterfaces() ?: return@runCatching emptyList<String>()
+                adapters.toList().filter { it.isUp && !it.isLoopback }.flatMap { adapter ->
+                    adapter.interfaceAddresses.map { it.address.hostAddress }
+                }.sorted()
+            }.getOrNull()
+            NetworkProbe(addresses, offline = addresses?.isEmpty() == true, direct = DirectNetwork {
+                it.openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+            })
+        }
+    }
+}
 
 @Composable
 fun appLogoPainter(): Painter = remember {
@@ -41,8 +66,9 @@ fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = Co
 fun appFontFamily(): FontFamily = remember { FontFamily(Font("fonts/onest.ttf")) }
 
 @Composable
-fun connectBearPainter(): Painter = remember {
-    BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/connect-bear.png"))).toComposeImageBitmap())
+fun connectBearPainter(festive: Boolean = false): Painter = remember(festive) {
+    val asset = checkNotNull(AppModel::class.java.getResource(if (festive) "/holiday-bear.png" else "/connect-bear.png"))
+    BitmapPainter(ImageIO.read(asset).toComposeImageBitmap())
 }
 
 fun decodeProfilePhoto(bytes: ByteArray): ImageBitmap? =

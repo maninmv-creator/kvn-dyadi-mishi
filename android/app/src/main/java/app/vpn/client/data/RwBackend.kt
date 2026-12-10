@@ -1,11 +1,19 @@
 package app.vpn.client.data
 
 import app.vpn.core.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+enum class SocialProvider(val wire: String, val title: String) {
+    GOOGLE("google", "Google"), YANDEX("yandex", "Яндекс");
+}
+
+data class SocialLoginMethod(val provider: SocialProvider, val account: String?, val canLink: Boolean)
 
 /** Direct RW client. Never exchanges a subscription URL for an account session. */
 class RwBackend(private val api: ApiTransport, private val session: Session) : CabinetBackend {
@@ -102,6 +110,70 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
     }
     override suspend fun loginEmail(email: String, password: String) {
         saveAuth(request("POST", "/client/auth/email/password", mapOf("email" to email.trim(), "password" to password), false).body)
+    }
+
+    suspend fun socialProviders(): List<SocialProvider> {
+        val ready = api.send("GET", "/client/auth/oauth/native")
+        if (ready.status != 200 || !ready.body.asObj().bool("ready")) return emptyList()
+        val oauth = miniProfileSite()["oauth"].asObj()
+        return SocialProvider.entries.filter { oauth.bool(it.wire) }
+    }
+
+    suspend fun socialMethods(): List<SocialLoginMethod> {
+        val providers = socialProviders()
+        if (providers.isEmpty()) return emptyList()
+        val logins = request("GET", "/client/security/logins").body.asObj()
+        val accounts = logins["methods"].asList().map { it.asObj() }.associate { it.str("kind") to it.str("account") }
+        val canLink = logins["can_link"].asList()
+        return providers.map { SocialLoginMethod(it, accounts[it.wire], it.wire in canLink) }
+    }
+
+    suspend fun authorizeSocial(
+        provider: SocialProvider,
+        link: Boolean,
+        showCode: (String) -> Unit = {},
+        openLink: (String) -> Unit,
+    ) {
+        val originalAccess = session.access
+        val originalSubscription = session.subscriptionUrl
+        val action = if (link) "link" else "start"
+        val start = request("POST", "/client/auth/oauth/native/$action/${provider.wire}", auth = link).body.asObj()
+        val url = api.socialBrowserUrl(start.str("path"))
+            ?: throw ApiException(0, "RW не вернула корректную ссылку входа.")
+        val poll = start.str("poll_token")
+        if (!Regex("[0-9a-f]{64}").matches(poll)) throw ApiException(0, "RW не вернула код ожидания входа.")
+        val code = start.str("verification_code")
+        if (!Regex("[0-9]{8}").matches(code)) throw ApiException(0, "RW не вернула код для браузера.")
+        val expiresAt = parseIsoEpochSeconds(start.str("expires_at"))
+            ?: throw ApiException(0, "RW не вернула срок входа.")
+        val deadline = minOf(expiresAt * 1000, System.currentTimeMillis() + 600_000)
+        try {
+            showCode(code)
+            openLink(url)
+            while (System.currentTimeMillis() < deadline) {
+                currentCoroutineContext().ensureActive()
+                if (session.access != originalAccess || session.subscriptionUrl != originalSubscription)
+                    throw ApiException(409, "Аккаунт изменился. Начните заново.")
+                val result = request("POST", "/client/auth/oauth/native/poll", mapOf("poll_token" to poll), auth = false).body.asObj()
+                currentCoroutineContext().ensureActive()
+                if (session.access != originalAccess || session.subscriptionUrl != originalSubscription)
+                    throw ApiException(409, "Аккаунт изменился. Начните заново.")
+                when (result.str("status")) {
+                    "pending" -> delay(2500)
+                    "linked" -> if (link && result.str("provider") == provider.wire) return else break
+                    "confirmed" -> if (!link) { saveAuth(result["login"]); return } else break
+                    "totp_required" -> if (!link) saveAuth(result) else break
+                    else -> break
+                }
+            }
+            if (System.currentTimeMillis() >= deadline) throw ApiException(410, "Время ожидания истекло. Попробуйте снова.")
+            throw ApiException(0, "RW вернула неизвестный результат входа.")
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                runCatching { request("POST", "/client/auth/oauth/native/cancel", mapOf("poll_token" to poll), auth = false) }
+            }
+            throw e
+        }
     }
     suspend fun requestPasswordReset(email: String) {
         request("POST", "/client/auth/email/reset", mapOf("email" to email.trim()), auth = false)

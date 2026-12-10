@@ -125,6 +125,7 @@ fun HomeScreen(
     BackHandler(enabled = expanded) { expanded = false }
 
     Box(Modifier.fillMaxSize()) {
+        HolidayScreenGarlands(tunnel is TunnelState.Connected, Modifier.matchParentSize())
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),

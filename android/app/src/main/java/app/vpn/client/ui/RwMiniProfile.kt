@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vpn.client.data.ApiException
 import app.vpn.client.data.RwBackend
+import app.vpn.client.data.SocialLoginMethod
+import app.vpn.client.data.SocialProvider
 import app.vpn.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +66,44 @@ internal fun RwMiniProfile(
     val goBack = { if (page == null) onBack() else page = null }
     BackHandler(onBack = goBack)
     val site by produceState<Map<String, Any?>>(emptyMap(), api) { value = profileQuietly { api.miniProfileSite() }.orEmpty() }
+    var linkedProvider by remember(profile?.id) { mutableStateOf<SocialProvider?>(null) }
+    var socialCode by remember(profile?.id) { mutableStateOf<String?>(null) }
+    var socialBrowserUrl by remember(profile?.id) { mutableStateOf<String?>(null) }
+    var socialError by remember(profile?.id) { mutableStateOf<String?>(null) }
+    var socialRefresh by remember(profile?.id) { mutableStateOf(0) }
+    val socialMethods by produceState(emptyList<SocialLoginMethod>(), profile?.id, socialRefresh, api) {
+        value = if (profile == null || imported) emptyList() else profileQuietly { api.socialMethods() }.orEmpty()
+    }
+    LaunchedEffect(linkedProvider, profile?.id) {
+        val provider = linkedProvider ?: return@LaunchedEffect
+        try {
+            api.authorizeSocial(provider, link = true, showCode = { socialCode = it }, openLink = { socialBrowserUrl = it })
+            socialRefresh++
+            onRefresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            socialError = (e as? ApiException)?.message ?: "Не удалось привязать аккаунт."
+        }
+        linkedProvider = null
+    }
+    linkedProvider?.let { provider ->
+        AlertDialog(
+            onDismissRequest = { linkedProvider = null },
+            title = { Text("Привязать ${provider.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    socialCode?.let { Text(it, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                    Text(if (socialCode == null) "Готовим привязку…" else
+                        "Введите этот код в браузере. Для привязки используйте тот же аккаунт кабинета.")
+                }
+            },
+            confirmButton = {
+                socialBrowserUrl?.let { url -> TextButton(onClick = { onLink(url) }) { Text("Открыть браузер") } }
+            },
+            dismissButton = { TextButton(onClick = { linkedProvider = null }) { Text("Отмена") } },
+        )
+    }
     val photo by produceState<ImageBitmap?>(null, profile?.id, details?.photoVersion) {
         value = null
         val version = details?.photoVersion ?: return@produceState
@@ -179,6 +219,18 @@ internal fun RwMiniProfile(
                                 ProfileRow("Telegram", TabIcons.Send, profile.telegramUsername?.let { "@$it" } ?: when (profile.telegramLinked) {
                                     true -> "привязан"; false -> "не привязан"; null -> "—"
                                 }, onClick = onTelegram.takeIf { profile.telegramLinked == false && !state.busy })
+                                socialMethods.forEach { method ->
+                                    val detail = method.account?.ifBlank { "Привязан" }
+                                        ?: if (method.canLink) "Привязать" else "Не привязан"
+                                    ProfileRow(method.provider.title, TabIcons.Key, detail,
+                                        onClick = {
+                                            socialError = null
+                                            socialCode = null
+                                            socialBrowserUrl = null
+                                            linkedProvider = method.provider
+                                        }.takeIf { method.canLink && method.account == null && !state.busy })
+                                }
+                                socialError?.let { Text(it, color = colors.error, modifier = Modifier.padding(12.dp)) }
                             }
                         }
                         "documents" -> if (documents.isNotEmpty()) {

@@ -48,6 +48,45 @@ fun main() = runBlocking {
         } finally {
             redirectTarget.shutdown()
         }
+        val launch = "a".repeat(64)
+        val poll = "b".repeat(64)
+        val browserPath = "/api/client/auth/oauth/native/open/$launch"
+        val socialStart = """{"path":"$browserPath","poll_token":"$poll","verification_code":"31579204","expires_at":"2030-01-01T00:15:00Z"}"""
+        check(api.socialBrowserUrl("https://other.invalid$browserPath") == null)
+        check(api.socialBrowserUrl("$browserPath?credential=test") == null)
+        reply("""{"ready":true}""")
+        reply("""{"oauth":{"google":true,"yandex":true,"apple":true}}""")
+        check(rw.socialProviders() == listOf(SocialProvider.GOOGLE, SocialProvider.YANDEX))
+        check(server.takeRequest().path == "/api/client/auth/oauth/native")
+        check(server.takeRequest().path == "/api/public/site")
+        reply(socialStart)
+        reply("""{"status":"totp_required","challenge":"social-2fa"}""")
+        check(runCatching {
+            rw.authorizeSocial(SocialProvider.GOOGLE, false, showCode = { check(it == "31579204") }) { url ->
+                check(url == server.url(browserPath).toString() && "31579204" !in url)
+            }
+        }.exceptionOrNull() is AuthCodeRequired)
+        check(server.takeRequest().path == "/api/client/auth/oauth/native/start/google")
+        check(server.takeRequest().let {
+            it.path == "/api/client/auth/oauth/native/poll" && it.getHeader("Authorization") == null &&
+                Json.parse(it.body.readUtf8()).asObj().str("poll_token") == poll
+        })
+        check(session.access == null)
+        reply("""{"token":"rw-social","principal":{"client_id":230}}""")
+        rw.verifyRegistration("112233")
+        check(server.takeRequest().path == "/api/client/auth/totp")
+        reply(socialStart)
+        reply("""{"status":"linked","provider":"yandex"}""")
+        rw.authorizeSocial(SocialProvider.YANDEX, true) { check("rw-social" !in it && poll !in it) }
+        check(server.takeRequest().let {
+            it.path == "/api/client/auth/oauth/native/link/yandex" && it.getHeader("Authorization") == "Bearer rw-social"
+        })
+        check(server.takeRequest().path == "/api/client/auth/oauth/native/poll" && session.access == "rw-social")
+        session.clear()
+        check(NetworkRestrictions.classify(8_000, listOf(160_000, 260_000)) == NetworkRestriction.OPEN)
+        check(NetworkRestrictions.classify(256_000, listOf(0, 24_000)) == NetworkRestriction.FILTERED)
+        check(NetworkRestrictions.classify(30_000, listOf(0, 24_000)) == NetworkRestriction.INCONCLUSIVE)
+        check(NetworkRestrictions.classify(256_000, listOf(0, null)) == NetworkRestriction.INCONCLUSIVE)
         val recoveryEmail = "qa@example.invalid"
         val recoveryPassword = "new-test-password"
         reply("""{"email":"$recoveryEmail","expires_at":"2030-01-01T00:15:00Z"}""")

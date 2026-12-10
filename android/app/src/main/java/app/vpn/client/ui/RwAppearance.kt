@@ -58,13 +58,14 @@ fun AppearanceToggle(modifier: Modifier = Modifier) {
 
 /** The theme control shares the existing title/status area, without adding a row. */
 @Composable
-fun HomeHeading(name: String, status: @Composable () -> Unit) {
+fun HomeHeading(name: String, tunActive: Boolean = false, status: @Composable () -> Unit) {
     Box(Modifier.widthIn(max = 700.dp).fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             status()
         }
         Box(Modifier.matchParentSize()) {
+            NetworkRestrictionBadge(tunActive, Modifier.align(Alignment.CenterStart))
             AppearanceToggle(Modifier.align(Alignment.CenterEnd))
         }
     }
