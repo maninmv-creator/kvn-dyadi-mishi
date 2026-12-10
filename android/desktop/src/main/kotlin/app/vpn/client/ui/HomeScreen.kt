@@ -113,6 +113,7 @@ fun HomeScreen(
     val needsPlan = state.needsPlan && state.nodes.isEmpty()
     val showServers = !(needsPlan && state.nodes.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
+      HolidayScreenGarlands(tunnel is TunnelState.Connected, Modifier.matchParentSize())
       val paneWidth = (maxWidth * 0.29f).coerceAtMost(340.dp)
       CompositionLocalProvider(LocalContentColor provides textColor) {
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {

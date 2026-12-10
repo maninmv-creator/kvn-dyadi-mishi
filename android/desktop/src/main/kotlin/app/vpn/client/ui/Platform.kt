@@ -41,8 +41,9 @@ fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = Co
 fun appFontFamily(): FontFamily = remember { FontFamily(Font("fonts/onest.ttf")) }
 
 @Composable
-fun connectBearPainter(): Painter = remember {
-    BitmapPainter(ImageIO.read(checkNotNull(AppModel::class.java.getResource("/connect-bear.png"))).toComposeImageBitmap())
+fun connectBearPainter(festive: Boolean = false): Painter = remember(festive) {
+    val asset = checkNotNull(AppModel::class.java.getResource(if (festive) "/holiday-bear.png" else "/connect-bear.png"))
+    BitmapPainter(ImageIO.read(asset).toComposeImageBitmap())
 }
 
 fun decodeProfilePhoto(bytes: ByteArray): ImageBitmap? =

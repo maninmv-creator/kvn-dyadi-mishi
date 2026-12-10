@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -424,7 +425,7 @@ fun CyberOrb(
             // The bundled bear is always visible, including offline and on first launch.
             // Keep image rendering independent from the decorative glow and blend effects.
             Image(
-                painter = connectBearPainter(),
+                painter = connectBearPainter(festive = true),
                 contentDescription = "Медведь — " + title,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(logoSize.dp).graphicsLayer {
@@ -474,9 +475,112 @@ fun CyberOrb(
                     drawCircle(light, 3.dp.toPx(), spark)
                 }
             }
+            Canvas(Modifier.fillMaxSize()) {
+                drawBearGarland(logoSize.dp.toPx() / 2f, connected, orbit * TAU / 360f, dark)
+            }
         }
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, textAlign = TextAlign.Center, color = titleColor)
         Text(subtitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center, color = subtitleColor)
+    }
+}
+
+private val GarlandColors = listOf(
+    Color(0xFFFF536D), Color(0xFFFFCB55), Color(0xFF55EAC1),
+    Color(0xFF65A7FF), Color(0xFFC687FF), Color(0xFFFF8F59),
+)
+
+private fun DrawScope.drawBearGarland(radius: Float, lit: Boolean, phase: Float, dark: Boolean) {
+    val wireRadius = radius + 12.dp.toPx()
+    val wire = if (dark) Color(0xFF424B47) else Color(0xFF66766C)
+    drawCircle(wire, wireRadius, style = Stroke(1.25.dp.toPx()))
+    for (index in 0 until 24) {
+        val angle = index * TAU / 24f
+        val direction = Offset(cos(angle), sin(angle))
+        val bulb = center + direction * (wireRadius + 2.5.dp.toPx())
+        val color = GarlandColors[index % GarlandColors.size]
+        val shine = if (lit) 0.62f + 0.38f * (0.5f + 0.5f * cos(phase * 2f - angle * 3f)) else 0f
+        drawLine(wire, center + direction * wireRadius, bulb, strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+        if (lit) {
+            val haloRadius = (8f + 3f * shine).dp.toPx()
+            drawCircle(
+                Brush.radialGradient(listOf(color.copy(alpha = shine * 0.65f), Color.Transparent), bulb, haloRadius),
+                haloRadius,
+                bulb,
+            )
+        }
+        drawCircle(if (lit) color.copy(alpha = shine) else wire, 3.2.dp.toPx(), bulb)
+        if (lit) drawCircle(Color.White.copy(alpha = shine * 0.78f), 1.15.dp.toPx(), bulb - direction * 0.8.dp.toPx())
+    }
+}
+
+@Composable
+fun HolidayScreenGarlands(connected: Boolean, modifier: Modifier = Modifier) {
+    val dark = LocalDarkAppearance.current
+    val phase = if (connected) {
+        val transition = rememberInfiniteTransition(label = "holiday garlands")
+        transition.animateFloat(
+            initialValue = 0f, targetValue = TAU,
+            animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+            label = "holiday lights",
+        ).value
+    } else 0f
+    Canvas(modifier) {
+        val margin = 4.dp.toPx()
+        val wave = 7.dp.toPx()
+        val top = 5.dp.toPx()
+        val bottom = (size.height - 8.dp.toPx()).coerceAtLeast(top)
+        val wire = if (dark) Color(0xFF43564E) else Color(0xFF92A398)
+        val horizontalCount = (size.width / 21.dp.toPx()).toInt().coerceIn(10, 58)
+        val verticalCount = (size.height / 26.dp.toPx()).toInt().coerceIn(10, 36)
+        drawHolidayStrand(horizontalCount, phase, connected, wire, dark, 0) { progress ->
+            val sag = sin(progress * TAU)
+            Offset(margin + (size.width - 2f * margin) * progress, top + sag * sag * wave)
+        }
+        for (side in 0..1) {
+            drawHolidayStrand(verticalCount, phase, connected, wire, dark, 2 + side * 3) { progress ->
+                val bend = 0.5f + 0.5f * sin(progress * TAU * 2f + side * 1.4f)
+                val x = margin + bend * wave
+                Offset(if (side == 0) x else size.width - x, top + (bottom - top) * progress)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawHolidayStrand(
+    count: Int,
+    phase: Float,
+    connected: Boolean,
+    wire: Color,
+    dark: Boolean,
+    offset: Int,
+    position: (Float) -> Offset,
+) {
+    val path = Path().apply {
+        val start = position(0f)
+        moveTo(start.x, start.y)
+        for (index in 1..64) {
+            val point = position(index / 64f)
+            lineTo(point.x, point.y)
+        }
+    }
+    drawPath(path, wire, alpha = if (dark) 0.8f else 0.7f, style = Stroke(1.05.dp.toPx()))
+    for (index in 0 until count) {
+        val point = position((index + 0.5f) / count)
+        val color = GarlandColors[(index + offset) % GarlandColors.size]
+        if (connected) {
+            val brightness = 0.63f + 0.37f * cos(phase - (index + offset) * 0.78f)
+            val halo = (7f + 3f * brightness).dp.toPx()
+            drawCircle(
+                Brush.radialGradient(listOf(color.copy(alpha = brightness * if (dark) 0.58f else 0.37f), Color.Transparent), point, halo),
+                halo,
+                point,
+            )
+            drawCircle(color, 2.35.dp.toPx(), point, alpha = 0.55f + brightness * 0.45f)
+            drawCircle(Color.White, 0.68.dp.toPx(), point - Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
+                alpha = brightness)
+        } else {
+            drawCircle(wire, 1.8.dp.toPx(), point, alpha = if (dark) 0.83f else 0.7f)
+        }
     }
 }
 

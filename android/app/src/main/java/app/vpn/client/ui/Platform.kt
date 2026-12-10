@@ -23,7 +23,8 @@ fun RemoteImage(url: String, modifier: Modifier, contentScale: ContentScale = Co
 fun appFontFamily(): FontFamily = FontFamily(Font(R.font.onest))
 
 @Composable
-fun connectBearPainter(): Painter = painterResource(R.drawable.connect_bear)
+fun connectBearPainter(festive: Boolean = false): Painter =
+    painterResource(if (festive) R.drawable.holiday_bear else R.drawable.connect_bear)
 
 fun decodeProfilePhoto(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? =
     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
