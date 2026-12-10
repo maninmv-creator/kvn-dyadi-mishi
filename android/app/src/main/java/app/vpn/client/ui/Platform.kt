@@ -10,6 +10,40 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import app.vpn.client.R
 import coil.compose.AsyncImage
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.vpn.client.data.DirectNetwork
+import javax.net.ssl.HttpsURLConnection
+
+@Composable
+internal fun networkProbeVisible(): Boolean = LocalLifecycleOwner.current.lifecycle.currentStateFlow
+    .collectAsState().value.isAtLeast(Lifecycle.State.STARTED)
+
+@Composable
+internal fun rememberNetworkProbe(tunActive: Boolean): () -> NetworkProbe {
+    val context = LocalContext.current.applicationContext
+    val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
+        ?: return remember { { NetworkProbe(key = null) } }
+    return remember(manager, tunActive) {
+        {
+            val active = manager.activeNetwork
+            val capabilities = active?.let(manager::getNetworkCapabilities)
+            when {
+                tunActive || capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true ->
+                    NetworkProbe(key = null, hint = "Проверка сети оператора доступна при выключенном VPN.")
+                active == null -> NetworkProbe(key = null, offline = true)
+                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) != true ->
+                    NetworkProbe(key = active)
+                else -> NetworkProbe(active, direct = DirectNetwork { it.openConnection() as HttpsURLConnection })
+            }
+        }
+    }
+}
 
 @Composable
 fun appLogoPainter(): Painter = painterResource(R.drawable.app_logo)

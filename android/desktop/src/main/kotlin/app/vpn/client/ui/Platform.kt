@@ -18,6 +18,31 @@ import javax.imageio.ImageIO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image as SkiaImage
+import app.vpn.client.data.DirectNetwork
+import java.net.NetworkInterface
+import java.net.Proxy
+import javax.net.ssl.HttpsURLConnection
+
+@Composable
+internal fun networkProbeVisible(): Boolean = true
+
+@Composable
+internal fun rememberNetworkProbe(tunActive: Boolean): () -> NetworkProbe = remember(tunActive) {
+    {
+        if (tunActive) NetworkProbe(key = null, hint = "Отключите VPN в режиме «Весь трафик», чтобы проверить сеть оператора.")
+        else {
+            val addresses = runCatching {
+                val adapters = NetworkInterface.getNetworkInterfaces() ?: return@runCatching emptyList<String>()
+                adapters.toList().filter { it.isUp && !it.isLoopback }.flatMap { adapter ->
+                    adapter.interfaceAddresses.map { it.address.hostAddress }
+                }.sorted()
+            }.getOrNull()
+            NetworkProbe(addresses, offline = addresses?.isEmpty() == true, direct = DirectNetwork {
+                it.openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+            })
+        }
+    }
+}
 
 @Composable
 fun appLogoPainter(): Painter = remember {
