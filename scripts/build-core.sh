@@ -22,8 +22,11 @@ github.com/gorilla/websocket v1.5.3 v1.5.4-0.20240701034025-d67f41855da4
 github.com/andybalholm/brotli v1.2.3 v1.2.7
 github.com/klauspost/compress v1.20.0 v1.20.2
 github.com/klauspost/compress v1.20.1 v1.20.2
-golang.org/x/net v0.61.0 v0.62.0
+golang.org/x/net v0.61.0 v0.64.0
+golang.org/x/net v0.62.0 v0.64.0
+golang.org/x/net v0.63.0 v0.64.0
 golang.org/x/crypto v0.58.0 v0.58.1-0.20261009181718-2f1f834330b2
+github.com/pion/dtls/v3 v3.1.5 v3.1.14
 SECURITY_PATCHES
 go mod tidy
 [ "$(go list -m -f '{{.Version}}' github.com/xtls/xray-core)" = "$CORE_VERSION_BEFORE" ] || {
