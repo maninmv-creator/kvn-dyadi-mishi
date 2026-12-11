@@ -110,6 +110,7 @@ fun HomeScreen(
     onSupport: (String) -> Unit,
     onOpenSupport: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onNetworkNotice: (String) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
     val success = config.c("success")
@@ -132,7 +133,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                HomeHeading(config.appName, tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting) {
+                HomeHeading(config.appName, notify = onNetworkNotice) {
                     SubscriptionStatus(state, mutedColor)
                 }
                 RemnaClientId(state, when (tunnel) {

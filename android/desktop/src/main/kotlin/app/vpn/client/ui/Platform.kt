@@ -16,6 +16,12 @@ import androidx.compose.ui.text.platform.Font
 import java.net.URI
 import javax.imageio.ImageIO
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image as SkiaImage
 import app.vpn.client.data.DirectNetwork
@@ -25,6 +31,16 @@ import javax.net.ssl.HttpsURLConnection
 
 @Composable
 internal fun networkProbeVisible(): Boolean = true
+
+@Composable
+internal fun rememberNetworkChanges(probe: () -> NetworkProbe): Flow<Unit> = remember(probe) {
+    flow {
+        while (true) {
+            emit(probe().key)
+            delay(3_000)
+        }
+    }.flowOn(Dispatchers.IO).distinctUntilChanged().map { Unit }
+}
 
 @Composable
 internal fun rememberNetworkProbe(tunActive: Boolean): () -> NetworkProbe = remember(tunActive) {

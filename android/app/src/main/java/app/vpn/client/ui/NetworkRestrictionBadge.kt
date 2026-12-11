@@ -1,30 +1,46 @@
 package app.vpn.client.ui
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.vpn.client.data.DirectNetwork
 import app.vpn.client.data.NetworkRestriction
 import app.vpn.client.data.NetworkRestrictions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 
 internal data class NetworkProbe(
@@ -35,34 +51,46 @@ internal data class NetworkProbe(
 )
 
 @Composable
-internal fun NetworkRestrictionBadge(tunActive: Boolean, modifier: Modifier = Modifier) {
+@OptIn(FlowPreview::class)
+internal fun NetworkRestrictionBadge(tunActive: Boolean, notify: (String) -> Unit, modifier: Modifier = Modifier) {
     val networkProbe = rememberNetworkProbe(tunActive)
+    val networkChanges = rememberNetworkChanges(networkProbe)
     val visible = networkProbeVisible()
     var status by remember { mutableStateOf<NetworkRestriction?>(null) }
     var hint by remember { mutableStateOf<String?>(null) }
-    var show by remember { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(networkProbe, refresh, visible) {
+    var checkedNetwork by remember { mutableStateOf<Any?>(null) }
+    var checkedAt by remember { mutableStateOf(0L) }
+    val manual = remember { MutableSharedFlow<Boolean>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+    LaunchedEffect(networkProbe, networkChanges, visible) {
         if (!visible) return@LaunchedEffect
-        var previous: Any? = null
-        var next = 0L
-        while (true) {
+        suspend fun refresh(force: Boolean) {
             val probe = withContext(Dispatchers.IO) { networkProbe() }
-            if (System.nanoTime() >= next || previous != probe.key) {
-                previous = probe.key
-                hint = probe.hint
-                status = null
-                status = when {
-                    probe.offline -> NetworkRestriction.OFFLINE
-                    probe.direct == null -> NetworkRestriction.INCONCLUSIVE
-                    else -> NetworkRestrictions.measure(probe.direct).takeIf {
-                        withContext(Dispatchers.IO) { networkProbe().key == probe.key }
-                    } ?: NetworkRestriction.INCONCLUSIVE
-                }
-                next = System.nanoTime() + if (status == NetworkRestriction.INCONCLUSIVE) 60_000_000_000 else 900_000_000_000
+            hint = probe.hint
+            if (probe.direct == null) {
+                checkedNetwork = null
+                status = if (probe.offline) NetworkRestriction.OFFLINE else NetworkRestriction.INCONCLUSIVE
+                return
             }
-            delay(3_000)
+            val cacheNanos = when (status) {
+                NetworkRestriction.OPEN, NetworkRestriction.FILTERED -> 180_000_000_000L
+                NetworkRestriction.OFFLINE, NetworkRestriction.INCONCLUSIVE -> 60_000_000_000L
+                null -> 0L
+            }
+            if (!force && probe.key == checkedNetwork && System.nanoTime() - checkedAt < cacheNanos) return
+            status = null
+            val result = NetworkRestrictions.measure(probe.direct)
+            checkedAt = System.nanoTime()
+            checkedNetwork = probe.key
+            status = if (withContext(Dispatchers.IO) { networkProbe().key == probe.key }) result else NetworkRestriction.INCONCLUSIVE
         }
+        val timer = flow {
+            emit(false)
+            while (true) {
+                delay(15 * 60_000L)
+                emit(true)
+            }
+        }
+        merge(timer, networkChanges.debounce(1_000L).map { false }, manual).collectLatest { refresh(it) }
     }
 
     val (label, detail) = when (status) {
@@ -78,16 +106,29 @@ internal fun NetworkRestrictionBadge(tunActive: Boolean, modifier: Modifier = Mo
         NetworkRestriction.FILTERED -> if (LocalDarkAppearance.current) Color(0xFFFFCF78) else Color(0xFF805400)
         else -> colors.onSurfaceVariant
     }
-    IconButton(onClick = { show = true; refresh++ }, modifier = modifier.size(40.dp).semantics {
-        contentDescription = "Белые списки. $label"
-    }) {
-        Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    NetworkRestrictionMark(label, tint, modifier) {
+        notify(detail)
+        manual.tryEmit(true)
     }
-    if (show) AlertDialog(
-        onDismissRequest = { show = false },
-        title = { Text("Белые списки") },
-        text = { Text(detail) },
-        confirmButton = { TextButton(onClick = { show = false }) { Text("Закрыть") } },
-        dismissButton = { TextButton(onClick = { refresh++ }, enabled = status != null) { Text("Проверить ещё раз") } },
-    )
+}
+
+@Composable
+internal fun NetworkRestrictionMark(label: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier.offset(y = 10.dp).defaultMinSize(minWidth = 48.dp, minHeight = 42.dp)
+            .clip(shape).background(tint.copy(alpha = 0.1f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Белые списки. $label" }.padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val caption = buildAnnotatedString {
+            if (label == "без БС") {
+                withStyle(SpanStyle(fontSize = 12.sp)) { append("без ") }
+                append("БС")
+            } else append(label)
+        }
+        Text(caption, color = tint, fontSize = if (label == "нет сети") 13.sp else 30.sp,
+            lineHeight = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
 }

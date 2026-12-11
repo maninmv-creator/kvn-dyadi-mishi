@@ -283,7 +283,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
     fun consumePaymentUrl() = _state.update { it.copy(paymentUrl = null) }
-    private fun show(message: String) = _state.update { it.copy(message = message) }
+    internal fun show(message: String) = _state.update { it.copy(message = message) }
 
     fun onReopen() {
         _state.update { it.copy(loginOpening = it.loginOpening + 1) }

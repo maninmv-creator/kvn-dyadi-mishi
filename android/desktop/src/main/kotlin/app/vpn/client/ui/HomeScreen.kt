@@ -104,6 +104,7 @@ fun HomeScreen(
     onOpenUpdates: () -> Unit,
     onOpenSupport: () -> Unit,
     onOpenLink: (String) -> Unit,
+    onNetworkNotice: (String) -> Unit = {},
 ) {
     val danger = config.c("danger")
     val space = false
@@ -118,7 +119,7 @@ fun HomeScreen(
       CompositionLocalProvider(LocalContentColor provides textColor) {
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     HomeHeading(config.appName, state.mode == TunnelMode.TUN &&
-                        (tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting)) {
+                        (tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting), onNetworkNotice) {
                     val updated = state.subscriptionUpdatedAt
                     if (state.refreshing) {
                         Text("Обновляем…", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor)

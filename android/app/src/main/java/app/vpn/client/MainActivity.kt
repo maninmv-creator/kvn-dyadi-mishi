@@ -412,6 +412,7 @@ open class MainActivity : ComponentActivity() {
                                         onSupport = ::openExternal,
                                         onOpenSupport = { tab = 7 },
                                         onOpenUpdates = { tab = 5 },
+                                        onNetworkNotice = vm::show,
                                     )
                                 tab == 9 -> app.vpn.client.ui.NativeRouletteScreen(state, { vm.loadCommunity(true) }, vm::spinRoulette, { tab = 0 })
                                 tab == 10 -> app.vpn.client.ui.NativeReferralsScreen(state, { vm.loadCommunity(false) }, { url ->

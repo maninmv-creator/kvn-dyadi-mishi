@@ -11,35 +11,81 @@ import androidx.compose.ui.text.font.FontFamily
 import app.vpn.client.R
 import coil.compose.AsyncImage
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.vpn.client.data.DirectNetwork
+import java.net.Proxy
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 @Composable
 internal fun networkProbeVisible(): Boolean = LocalLifecycleOwner.current.lifecycle.currentStateFlow
     .collectAsState().value.isAtLeast(Lifecycle.State.STARTED)
 
+@Suppress("DEPRECATION", "UNUSED_PARAMETER")
 @Composable
 internal fun rememberNetworkProbe(tunActive: Boolean): () -> NetworkProbe {
     val context = LocalContext.current.applicationContext
     val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
         ?: return remember { { NetworkProbe(key = null) } }
-    return remember(manager, tunActive) {
+    return remember(manager) {
         {
             val active = manager.activeNetwork
             val capabilities = active?.let(manager::getNetworkCapabilities)
-            when {
-                tunActive || capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true ->
-                    NetworkProbe(key = null, hint = "Проверка сети оператора доступна при выключенном VPN.")
-                active == null -> NetworkProbe(key = null, offline = true)
-                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) != true ->
-                    NetworkProbe(key = active)
-                else -> NetworkProbe(active, direct = DirectNetwork { it.openConnection() as HttpsURLConnection })
+            val direct = if (capabilities?.allowsDirectProbe() == true) active else {
+                val candidates = manager.allNetworks.mapNotNull { network ->
+                    manager.getNetworkCapabilities(network)?.takeIf { it.allowsDirectProbe() }?.let { network to it }
+                }
+                if (candidates.size <= 1) candidates.singleOrNull()?.first else {
+                    candidates.singleOrNull { (_, caps) ->
+                        probeTransports.any { caps.hasTransport(it) && capabilities?.hasTransport(it) == true }
+                    }?.first
+                }
+            }
+            if (direct == null) NetworkProbe(key = active, offline = active == null)
+            else NetworkProbe(direct, direct = DirectNetwork {
+                direct.openConnection(it, Proxy.NO_PROXY) as HttpsURLConnection
+            })
+        }
+    }
+}
+
+private val probeTransports = intArrayOf(NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_CELLULAR,
+    NetworkCapabilities.TRANSPORT_ETHERNET, NetworkCapabilities.TRANSPORT_BLUETOOTH)
+
+private fun NetworkCapabilities.allowsDirectProbe() =
+    hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) && !hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+
+@Suppress("UNUSED_PARAMETER")
+@Composable
+internal fun rememberNetworkChanges(probe: () -> NetworkProbe): Flow<Unit> {
+    val context = LocalContext.current.applicationContext
+    return remember(context) {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@remember emptyFlow()
+        callbackFlow {
+            fun watcher() = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { trySend(Unit) }
+                override fun onLost(network: Network) { trySend(Unit) }
+            }
+            val default = watcher()
+            val direct = watcher()
+            val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+            val hasDefault = runCatching { manager.registerDefaultNetworkCallback(default) }.isSuccess
+            val hasDirect = runCatching { manager.registerNetworkCallback(request, direct) }.isSuccess
+            awaitClose {
+                if (hasDefault) runCatching { manager.unregisterNetworkCallback(default) }
+                if (hasDirect) runCatching { manager.unregisterNetworkCallback(direct) }
             }
         }
     }

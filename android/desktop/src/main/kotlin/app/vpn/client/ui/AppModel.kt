@@ -374,7 +374,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
     fun consumePaymentUrl() = _state.update { it.copy(paymentUrl = null) }
-    private fun show(message: String) = _state.update { it.copy(message = message) }
+    internal fun show(message: String) = _state.update { it.copy(message = message) }
     private fun errorText(e: Exception) = (e as? ApiException)?.message ?: "Что-то пошло не так. Попробуйте ещё раз."
 
     private fun action(block: suspend () -> Unit) {

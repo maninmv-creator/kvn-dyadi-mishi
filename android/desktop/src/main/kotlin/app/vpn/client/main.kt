@@ -372,6 +372,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onOpenBalance = { cabinetPath = "/cabinet/wallet"; tab = 1 },
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openAppLink,
+                                    onNetworkNotice = model::show,
                                 )
                                 tab == 9 -> app.vpn.client.ui.NativeRouletteScreen(state, { model.loadCommunity(true) }, model::spinRoulette, { tab = 0 })
                                 tab == 10 -> app.vpn.client.ui.NativeReferralsScreen(
