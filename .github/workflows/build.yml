@@ -161,6 +161,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location $core
           try {
+            $compressVersion = go list -m -f '{{.Version}}' github.com/klauspost/compress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($compressVersion -in @('v1.20.0', 'v1.20.1')) {
+              go get github.com/klauspost/compress@v1.20.2
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
             $netVersion = go list -m -f '{{.Version}}' golang.org/x/net
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if ($netVersion -in @('v0.61.0', 'v0.62.0', 'v0.63.0')) {
