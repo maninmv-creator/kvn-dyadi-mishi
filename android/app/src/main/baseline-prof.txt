@@ -1,0 +1,10 @@
+HSPLapp/vpn/client/VpnApp;->onCreate()V
+HSPLapp/vpn/client/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLapp/vpn/client/MainActivity;->onResume()V
+SLapp/vpn/client/VpnApp;
+SLapp/vpn/client/MainActivity;
+SLapp/vpn/client/ui/MainViewModel;
+SLapp/vpn/client/ui/HomeScreenKt;
+SLapp/vpn/client/ui/HomeSpaceKt;
+SLapp/vpn/client/ui/LoginScreenKt;
+SLapp/vpn/client/ui/BrandComponentsKt;

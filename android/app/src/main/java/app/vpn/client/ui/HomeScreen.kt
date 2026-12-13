@@ -30,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -161,6 +162,10 @@ fun HomeScreen(
                     ConnectButton(config, tunnel, logoUrl, textColor, mutedColor, needsPlan, hadPlan, onBuy, onConnect, onDisconnect)
                     if (tunnel is TunnelState.Connected) {
                         SpeedPulse(state.speed ?: Speed(0, 0))
+                    } else if (tunnel is TunnelState.Failed && tunnel.blocksTraffic) {
+                        OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
+                            Text("Отключить VPN и разблокировать интернет")
+                        }
                     } else {
                         GradientButton(BYPASS_BUTTON_TEXT, onOpenBypass, multiline = true)
                     }
@@ -326,7 +331,8 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
         }
         tunnel is TunnelState.Failed -> {
             title = tunnel.message
-            subtitle = "Нажмите на медведя, чтобы повторить"
+            subtitle = if (tunnel.blocksTraffic) "Трафик заблокирован. Нажмите на медведя, чтобы повторить."
+                else "Нажмите на медведя, чтобы повторить"
             titleColor = config.c("danger")
         }
         else -> {

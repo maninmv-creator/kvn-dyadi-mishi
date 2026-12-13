@@ -107,7 +107,7 @@ open class MainActivity : ComponentActivity() {
                 getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
                     android.content.ComponentName(this, app.vpn.client.vpn.VpnTileService::class.java),
                     "Дядя Миша VPN",
-                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_notification),
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_vpn_bear),
                     mainExecutor,
                 ) { result ->
                     val message = when (result) {

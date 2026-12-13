@@ -4,12 +4,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -19,13 +22,14 @@ import app.vpn.client.R
 import app.vpn.client.VpnApp
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.Json
+import app.vpn.core.PingConfig
 import app.vpn.core.AppRouting
 import app.vpn.core.XrayConfigBuilder
-import app.vpn.core.asList
 import app.vpn.core.XrayHardening
 import app.vpn.core.ServerNode
 import app.vpn.core.RemoteConfig
 import app.vpn.core.asObj
+import app.vpn.core.asList
 import app.vpn.core.int
 import app.vpn.core.str
 import app.vpn.core.strings
@@ -40,7 +44,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import libv2ray.CoreCallbackHandler
@@ -49,19 +56,21 @@ import libv2ray.Libv2ray
 import org.xrayrust.mobile.XrayCore
 import org.xrayrust.mobile.XrayStartupProbeOptions
 import org.xrayrust.mobile.XrayTunFileDescriptor
+import org.xrayrust.mobile.XrayTunInterface
 import org.xrayrust.mobile.XrayTunRuntimeProfile
 
 sealed interface TunnelState {
     data object Disconnected : TunnelState
     data object Connecting : TunnelState
     data class Connected(val serverName: String, val activeHost: String? = serverName, val engine: String = "Go") : TunnelState
-    data class Failed(val message: String) : TunnelState
+    data class Failed(val message: String, val blocksTraffic: Boolean = false) : TunnelState
 }
 
 object Tunnel {
     private val _state = MutableStateFlow<TunnelState>(TunnelState.Disconnected)
     val state: StateFlow<TunnelState> = _state
     internal fun set(value: TunnelState) { _state.value = value }
+    @Volatile internal var activeMeasure: (suspend (ServerNode, RemoteConfig) -> Long?)? = null
 
     /** Перед вызовом должно быть получено разрешение через VpnService.prepare. */
     fun start(context: Context, node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
@@ -100,12 +109,26 @@ class XrayVpnService : VpnService() {
     private var engineMonitor: Job? = null
     private var controller: CoreController? = null
     private var rust: XrayCore? = null
+    private var rustDns = false
+    private val screenChanges = MutableStateFlow(0)
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            screenChanges.update { it + 1 }
+        }
+    }
     @Volatile private var destroyed = false
 
     private val callback = object : CoreCallbackHandler {
         override fun startup(): Long = 0
         override fun shutdown(): Long = 0
         override fun onEmitStatus(code: Long, message: String?): Long = 0
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+        ContextCompat.registerReceiver(this, screenEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -126,6 +149,7 @@ class XrayVpnService : VpnService() {
 
     override fun onDestroy() {
         destroyed = true
+        unregisterReceiver(screenEvents)
         if (Tunnel.state.value !is TunnelState.Failed) Tunnel.set(TunnelState.Disconnected)
         scope.launch {
             lifecycle.withLock { teardown() }
@@ -137,7 +161,7 @@ class XrayVpnService : VpnService() {
     private fun startTunnel() {
         if (destroyed) return
         try {
-            teardown()
+            stopEngines()
             val raw = (application as VpnApp).store.get(KEY_SESSION) ?: throw IllegalStateException("Сервер не выбран. Откройте приложение.")
             val session = Json.parse(raw).asObj()
             val name = session.str("name")
@@ -151,9 +175,10 @@ class XrayVpnService : VpnService() {
             val mtu = session.int("mtu", 1500)
             val probeUrl = session.str("probeUrl", "https://www.gstatic.com/generate_204")
             val fallbackHost = session.str("hostName", name).takeIf { targets.isEmpty() }
-            val rustConfig = Json.write(config)
+            val adapted = RustProfile(config)
+            val rustConfig = Json.write(adapted.config)
             val goConfig = Json.write(monitoredConfig)
-            val primaryTag = config["outbounds"].asList().firstOrNull().asObj().str("tag")
+            val primaryTag = adapted.primaryTag.orEmpty()
 
             var incompatible = false
             fun createRust(fd: Int?, probe: XrayStartupProbeOptions?): XrayCore? {
@@ -183,10 +208,20 @@ class XrayVpnService : VpnService() {
 
             val rustReady = rustReachable(primaryTag)
             if (destroyed) return
-            val descriptor = buildInterface(session) ?: throw IllegalStateException("Нет разрешения на VPN. Откройте приложение и подключитесь снова.")
-            tun = descriptor
+            fun interfaceFor(useRust: Boolean, replace: Boolean = false): ParcelFileDescriptor {
+                val anchor = useRust && adapted.usesManagedDns
+                val previous = tun
+                if (!replace && previous != null && rustDns == anchor) return previous
+                val next = buildInterface(session, anchor)
+                    ?: throw IllegalStateException("Не удалось открыть интерфейс VPN. Проверьте разрешение и повторите.")
+                tun = next
+                rustDns = anchor
+                runCatching { previous?.close() }
+                return next
+            }
 
-            fun startGo() {
+            fun startGo(replace: Boolean = false) {
+                val descriptor = interfaceFor(useRust = false, replace = replace)
                 Libv2ray.initCoreEnv(assets.absolutePath, "")
                 val core = controller ?: Libv2ray.newCoreController(callback).also { controller = it }
                 core.startLoop(goConfig, descriptor.fd)
@@ -204,11 +239,56 @@ class XrayVpnService : VpnService() {
             fun reportEngine() {
                 if (destroyed) return
                 val engine = if (rust != null) "Rust" else "Go"
+                Tunnel.activeMeasure = if (rust != null) { node, remote ->
+                    val live = lifecycle.withLock {
+                        val current = rust ?: return@withLock null
+                        val selection = Tunnel.state.value as? TunnelState.Connected ?: return@withLock null
+                        val tag = when {
+                            targets.isNotEmpty() && ActiveVpnHost.isAutomatic(node.name) ->
+                                targets.entries.firstOrNull { it.value == selection.activeHost }?.key ?: primaryTag
+                            targets.entries.count { it.value == node.name } == 1 ->
+                                targets.entries.first { it.value == node.name }.key
+                            targets.isEmpty() && node.name == name -> primaryTag
+                            else -> null
+                        } ?: return@withLock null
+                        true to runCatching {
+                            current.probeOutboundUrl(remote.pingUrl, PROBE_TIMEOUT, tag).delayMs
+                        }.getOrNull()
+                    }
+                    if (live != null) live.second else {
+                        val isolated = RustProfile(PingConfig.forDelay(remote.raw, node.outbound, node.profile))
+                        runCatching {
+                            XrayCore.create(
+                                configJson = Json.write(isolated.config),
+                                vpnService = this,
+                                geodataSearchDirectory = assets,
+                            ).use { probe ->
+                                probe.start()
+                                probe.probeOutboundUrl(remote.pingUrl, PROBE_TIMEOUT, isolated.primaryTag).delayMs
+                            }
+                        }.getOrNull()
+                    }
+                } else { node, remote ->
+                    val routed = lifecycle.withLock {
+                        val current = controller?.takeIf { it.isRunning } ?: return@withLock null
+                        val selection = Tunnel.state.value as? TunnelState.Connected ?: return@withLock null
+                        if (node.name != selection.serverName && node.name != selection.activeHost) return@withLock null
+                        Result.success(runCatching { current.measureDelay(remote.pingUrl) }.getOrNull()?.takeIf { it >= 0 })
+                    }
+                    if (routed != null) routed.getOrNull() else runCatching {
+                        Libv2ray.measureOutboundDelay(Json.write(PingConfig.forDelay(remote.raw, node.outbound, node.profile)), remote.pingUrl)
+                    }.getOrNull()?.takeIf { it >= 0 }
+                }
                 Tunnel.set(TunnelState.Connected(name, fallbackHost, engine))
                 startInForeground("$name · Авто ($engine)")
             }
 
-            if (!rustReady || createRust(descriptor.fd, null)?.let(::startRust) != true) startGo()
+            val rustStarted = rustReady && runCatching {
+                createRust(interfaceFor(useRust = true, replace = true).fd, null)?.let(::startRust) == true
+            }.getOrDefault(false)
+            if (!rustStarted) {
+                startGo(replace = !rustReady)
+            }
             reportEngine()
             if (targets.isNotEmpty()) {
                 hostMonitor = scope.launch {
@@ -228,20 +308,31 @@ class XrayVpnService : VpnService() {
                                 }
                                 if (host != null && host != current.activeHost) Tunnel.set(current.copy(activeHost = host))
                             }
-                            delay(if (foreground) 2_000 else 30_000)
+                            awaitScreenChange(if (foreground && power.isInteractive) 2_000 else if (power.isInteractive) 30_000 else 15 * 60_000L)
                         }
                     }
                 }
             }
-            if (!incompatible) engineMonitor = scope.launch {
+            engineMonitor = scope.launch {
                 var failedProbes = 0
                 var retryDelay = RETRY_INTERVAL
                 var nextRustTrial = SystemClock.elapsedRealtime() + retryDelay
                 var lastReceived = 0L
                 var lastInbound = 0L
                 var rustSince = SystemClock.elapsedRealtime()
+                var quiet = false
+                var wasInteractive = power.isInteractive
                 while (isActive) {
-                    delay(if (failedProbes == 1) CONFIRM_INTERVAL else CHECK_INTERVAL)
+                    val interactive = power.isInteractive
+                    val interval = when {
+                        failedProbes == 1 -> CONFIRM_INTERVAL
+                        interactive -> CHECK_INTERVAL
+                        wasInteractive -> 15_000L
+                        quiet -> 15 * 60_000L
+                        else -> 5 * 60_000L
+                    }
+                    wasInteractive = interactive
+                    awaitScreenChange(interval)
                     lifecycle.withLock {
                         if (destroyed || Tunnel.state.value !is TunnelState.Connected) return@withLock
                         try {
@@ -251,6 +342,7 @@ class XrayVpnService : VpnService() {
                                 val fdStopped = stats == null || stats.tunFdReadLoopExits > 0 || stats.tunFdWriteLoopExits > 0
                                 val received = stats?.downlinkBytes ?: 0L
                                 val inbound = stats?.inboundPackets ?: 0L
+                                quiet = received == lastReceived && inbound == lastInbound
                                 // Traffic already proves the data path. Only probe when the interface has outbound traffic but no replies.
                                 val suspicious = !fdStopped && received == lastReceived && (inbound > lastInbound || failedProbes > 0)
                                 lastReceived = received
@@ -273,18 +365,22 @@ class XrayVpnService : VpnService() {
                                     failedProbes = 0
                                     nextRustTrial = now + retryDelay
                                 }
+                            } else if (controller?.isRunning != true) {
+                                failConnection("Ядра VPN остановились.")
                             } else if (!incompatible && SystemClock.elapsedRealtime() >= nextRustTrial) {
                                 val activeHost = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
                                 val activeTag = targets.entries.firstOrNull { it.value == activeHost }?.key ?: primaryTag
-                                val candidate = if (rustReachable(activeTag)) createRust(descriptor.fd, null) else null
-                                if (candidate != null) {
+                                quiet = true
+                                if (rustReachable(activeTag)) {
                                     try {
                                         controller?.stopLoop()
-                                    } catch (e: Exception) {
-                                        candidate.close()
-                                        throw e
+                                    } catch (_: Exception) {
+                                        throw IllegalStateException("Не удалось остановить резервное ядро.")
                                     }
-                                    if (startRust(candidate)) {
+                                    val restarted = runCatching {
+                                        createRust(interfaceFor(useRust = true).fd, null)?.let(::startRust) == true
+                                    }.getOrDefault(false)
+                                    if (restarted) {
                                         lastReceived = 0
                                         lastInbound = 0
                                         rustSince = SystemClock.elapsedRealtime()
@@ -299,26 +395,44 @@ class XrayVpnService : VpnService() {
                                 }
                             }
                         } catch (_: Exception) {
-                            teardown()
-                            finish(TunnelState.Failed("Не удалось восстановить VPN. Подключитесь снова."))
+                            failConnection("Не удалось восстановить VPN.")
                         }
                     }
                 }
             }
         } catch (e: Exception) {
-            teardown()
-            finish(TunnelState.Failed(e.message ?: "Не удалось подключиться."))
+            failConnection(e.message ?: "Не удалось подключиться.")
         }
     }
 
-    private fun teardown() {
+    private suspend fun awaitScreenChange(interval: Long) {
+        val revision = screenChanges.value
+        withTimeoutOrNull(interval) { screenChanges.first { it != revision } }
+    }
+
+    private fun failConnection(message: String) {
+        stopEngines()
+        if (tun != null && !destroyed) {
+            Tunnel.set(TunnelState.Failed(message, blocksTraffic = true))
+            startInForeground("VPN недоступен. Трафик заблокирован.")
+        } else {
+            finish(TunnelState.Failed(message))
+        }
+    }
+
+    private fun stopEngines() {
         hostMonitor?.cancel()
         hostMonitor = null
         engineMonitor?.cancel()
         engineMonitor = null
+        Tunnel.activeMeasure = null
         runCatching { rust?.close() }
         rust = null
         runCatching { controller?.stopLoop() }
+    }
+
+    private fun teardown() {
+        stopEngines()
         runCatching { tun?.close() }
         tun = null
     }
@@ -329,7 +443,7 @@ class XrayVpnService : VpnService() {
         stopSelf()
     }
 
-    private fun buildInterface(session: Map<String, Any?>): ParcelFileDescriptor? {
+    private fun buildInterface(session: Map<String, Any?>, rustDnsAnchor: Boolean): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession(getString(R.string.app_name))
             .setMtu(session.int("mtu", 1500))
@@ -340,7 +454,8 @@ class XrayVpnService : VpnService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
 
         val dns = session.strings("dns").filter { IP_ADDRESS.matches(it) }.ifEmpty { listOf("1.1.1.1") }
-        dns.forEach { builder.addDnsServer(it) }
+        if (rustDnsAnchor) builder.addDnsServer(XrayTunInterface.DNS_ANCHOR)
+        else dns.forEach { builder.addDnsServer(it) }
 
         // Трафик самого приложения идёт мимо туннеля, иначе ядро зациклится на себе.
         val packages = session.strings("appsPackages").filter { it != packageName }
@@ -389,7 +504,7 @@ class XrayVpnService : VpnService() {
     private fun startInForeground(text: String) {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_vpn_bear)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setContentIntent(open)

@@ -51,7 +51,7 @@ class VpnTileService : TileService() {
 
     private fun toggleVpn() {
         if (toggling) return
-        if (Tunnel.state.value is TunnelState.Connected || Tunnel.state.value == TunnelState.Connecting) {
+        if (Tunnel.state.value.isIntercepting()) {
             Tunnel.stop(this)
             return
         }
@@ -82,17 +82,20 @@ class VpnTileService : TileService() {
         val status = when (value) {
             is TunnelState.Connected -> "Подключено"
             TunnelState.Connecting -> "Подключение…"
-            is TunnelState.Failed -> "Ошибка подключения"
+            is TunnelState.Failed -> if (value.blocksTraffic) "Трафик заблокирован" else "Ошибка подключения"
             TunnelState.Disconnected -> "Отключено"
         }
         tile.label = "Дядя Миша VPN"
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_notification)
-        tile.state = if (value is TunnelState.Connected || value == TunnelState.Connecting) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_vpn_bear)
+        tile.state = if (value.isIntercepting()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.contentDescription = "Дядя Миша VPN: $status"
         if (Build.VERSION.SDK_INT >= 29) tile.subtitle = status
         if (Build.VERSION.SDK_INT >= 30) tile.stateDescription = status
         tile.updateTile()
     }
+
+    private fun TunnelState.isIntercepting(): Boolean =
+        this is TunnelState.Connected || this == TunnelState.Connecting || (this is TunnelState.Failed && blocksTraffic)
 
     private fun openSetup() {
         Toast.makeText(this, "Сначала войдите и подключитесь к VPN в приложении. Подтвердите разрешение Android.", Toast.LENGTH_LONG).show()

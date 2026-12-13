@@ -713,7 +713,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun probeServers(nodes: List<ServerNode>, before: UiState = _state.value) {
         if (pingBatch?.isActive == true) return
         pingBatch = viewModelScope.launch {
-            val limit = Semaphore(if (config.value.pingMethod == "get") 4 else 8)
+            val limit = Semaphore(if (config.value.pingMethod == "get") 2 else 8)
             kotlinx.coroutines.coroutineScope {
                 nodes.forEach { node -> launch { limit.withPermit { measure(node) } } }
             }
@@ -756,9 +756,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun ping(node: ServerNode): Long? {
+    private suspend fun ping(node: ServerNode): Long? {
         val cfg = config.value
         if (cfg.pingMethod != "get") return tcpPing(node)
+        Tunnel.activeMeasure?.let { return it(node, cfg) }
         return runCatching {
             Libv2ray.measureOutboundDelay(Json.write(PingConfig.forDelay(cfg.raw, node.outbound, node.profile)), cfg.pingUrl)
         }.getOrNull()?.takeIf { it >= 0 }
