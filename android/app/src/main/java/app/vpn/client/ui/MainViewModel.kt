@@ -1,6 +1,7 @@
 package app.vpn.client.ui
 
 import android.app.Application
+import app.vpn.client.BuildConfig
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.vpn.client.VpnApp
@@ -45,6 +46,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -140,19 +143,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastRefresh = 0L
 
     private var pingBatch: Job? = null
-    private var availabilityRefresh: Job? = null
+    private val homeVisible = MutableStateFlow(false)
+    private var startupRequested = false
+    private var backupOffset = 0
 
     init {
         viewModelScope.launch {
-            while (true) {
-                delay(60_000)
-                val state = _state.value
-                if (loggedIn.value && !state.refreshing && state.deviceLimitSubscription == null) {
-                    val retry = if (tunnel.value is TunnelState.Connected &&
-                        state.selectedNode?.name?.let(ActiveVpnHost::isAutomatic) == true
-                    ) state.nodes.filterNot { ActiveVpnHost.isAutomatic(it.name) }
-                    else ServerPing.unavailable(state.nodes, state.pings)
-                    if (retry.isNotEmpty()) probeServers(retry)
+            combine(homeVisible, app.newsForeground, loggedIn) { home, foreground, logged ->
+                home && foreground && logged
+            }.distinctUntilChanged().collectLatest { visible ->
+                if (!visible) return@collectLatest
+                while (true) {
+                    val state = _state.value
+                    if (!state.refreshing && state.deviceLimitSubscription == null && pingBatch?.isActive != true) {
+                        val selected = state.selectedNode
+                        val connected = tunnel.value as? TunnelState.Connected
+                        if (selected != null && connected != null && ActiveVpnHost.isAutomatic(selected.name)) {
+                            val current = state.nodes.firstOrNull { it.name == connected.activeHost } ?: selected
+                            val before = _state.value
+                            val success = measure(current)
+                            val confirmedFailure = success == false && run {
+                                delay(4_000)
+                                measure(current) == false
+                            }
+                            if (confirmedFailure && _state.value.selectedNode?.id == selected.id) {
+                                probeServers(_state.value.nodes, before)
+                            } else if (success == true && _state.value.selectedNode?.id == selected.id) {
+                                val backups = state.nodes.filter { it.id != current.id && !ActiveVpnHost.isAutomatic(it.name) }
+                                repeat(minOf(2, backups.size)) {
+                                    measure(backups[backupOffset % backups.size])
+                                    backupOffset = (backupOffset + 1) % backups.size
+                                }
+                            }
+                        } else if (selected != null) {
+                            measure(selected)
+                        }
+                    }
+                    delay(90_000)
                 }
             }
         }
@@ -162,22 +189,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val savedBypass = app.store.get(XrayVpnService.KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty()
         _state.update { it.copy(bypassApps = savedBypass) }
-        loadConfig()
-        checkUpdate()
         viewModelScope.launch {
-            // Ядро работает внутри приложения, поэтому весь трафик VPN виден в счётчиках самого приложения.
-            val sampler = SpeedSampler()
             val uid = android.os.Process.myUid()
-            while (true) {
-                delay(1000)
-                val rx = android.net.TrafficStats.getUidRxBytes(uid)
-                val tx = android.net.TrafficStats.getUidTxBytes(uid)
-                if (tunnel.value is TunnelState.Connected && rx >= 0 && tx >= 0) {
-                    val speed = sampler.add(rx, tx, System.currentTimeMillis())
-                    _state.update { it.copy(speed = speed) }
-                } else {
-                    sampler.reset()
-                    if (_state.value.speed != null) _state.update { it.copy(speed = null) }
+            combine(homeVisible, app.newsForeground, tunnel) { home, foreground, connection ->
+                (connection as? TunnelState.Connected)?.engine?.takeIf { home && foreground }
+            }.distinctUntilChanged().collectLatest { engine ->
+                _state.update { it.copy(speed = null) }
+                if (engine == null) return@collectLatest
+                val sampler = SpeedSampler()
+                while (true) {
+                    val rx = android.net.TrafficStats.getUidRxBytes(uid)
+                    val tx = android.net.TrafficStats.getUidTxBytes(uid)
+                    if (rx >= 0 && tx >= 0) {
+                        val speed = sampler.add(rx, tx, android.os.SystemClock.elapsedRealtime())
+                        _state.update { it.copy(speed = speed) }
+                    } else {
+                        sampler.reset()
+                        _state.update { it.copy(speed = null) }
+                    }
+                    delay(1000)
                 }
             }
         }
@@ -196,9 +226,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun setHomeVisible(visible: Boolean) { homeVisible.value = visible }
+
+    fun afterFirstFrame() {
+        if (startupRequested) return
+        startupRequested = true
+        loadConfig()
         viewModelScope.launch {
-            val version = withContext(Dispatchers.IO) { runCatching { Libv2ray.checkVersionX() }.getOrNull() }
-            _state.update { it.copy(coreVersion = version) }
+            val goVersion = withContext(Dispatchers.IO) {
+                runCatching { app.assets.open("core-version.txt").bufferedReader().use { it.readText().trim() } }.getOrNull()
+            }
+            _state.update { it.copy(coreVersion = listOfNotNull("Rust ${BuildConfig.RUST_CORE_VERSION}", goVersion?.let { v -> "Go $v" }).joinToString(" · ")) }
+            delay(2_000)
+            checkUpdate()
         }
     }
 
@@ -234,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             else UpdateDownloadState(null, false, null),
                     )
                 }
-                if (found != null && _state.value.updateDownload.error == null) downloadUpdate()
+                if (found?.mandatory == true && _state.value.updateDownload.error == null) downloadUpdate()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -274,6 +316,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onResume() {
+        if (!startupRequested) return
         if (loggedIn.value) refreshCabinet()
         if (_state.value.configReady && System.currentTimeMillis() - lastRefresh > 30_000) {
             checkUpdate()
@@ -662,46 +705,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pingAll() = probeServers(_state.value.nodes)
 
     fun pingOne(node: ServerNode) {
-        viewModelScope.launch {
-            val before = _state.value
-            measure(node)
-            if (pingBatch?.isActive != true) availabilityChanged(before)
-        }
+        viewModelScope.launch { measure(node) }
     }
 
-    private fun probeServers(nodes: List<ServerNode>) {
+    private fun probeServers(nodes: List<ServerNode>, before: UiState = _state.value) {
         if (pingBatch?.isActive == true) return
         pingBatch = viewModelScope.launch {
-            val before = _state.value
             val limit = Semaphore(if (config.value.pingMethod == "get") 4 else 8)
             kotlinx.coroutines.coroutineScope {
                 nodes.forEach { node -> launch { limit.withPermit { measure(node) } } }
             }
-            availabilityChanged(before)
+            confirmAvailabilityChange(before)
         }
     }
 
-    private fun availabilityChanged(before: UiState) {
+    private suspend fun confirmAvailabilityChange(before: UiState) {
         val after = _state.value
         if (!loggedIn.value || before.selectedSubscriptionId != after.selectedSubscriptionId) return
-        if (ServerPing.unavailable(before.nodes, before.pings).map { it.id }.toSet() ==
-            ServerPing.unavailable(after.nodes, after.pings).map { it.id }.toSet()) return
-
-        val selected = after.selectedNode
-        if (selected != null && ActiveVpnHost.isAutomatic(selected.name) && tunnel.value is TunnelState.Connected &&
-            ServerPing.automaticProfile(selected, after.nodes, before.pings) != ServerPing.automaticProfile(selected, after.nodes, after.pings)
+        val selected = after.selectedNode ?: return
+        val connection = tunnel.value as? TunnelState.Connected ?: return
+        if (!ActiveVpnHost.isAutomatic(selected.name) || connection.serverName != selected.name) return
+        val oldProfile = ServerPing.automaticProfile(selected, after.nodes, before.pings)
+        if (oldProfile == ServerPing.automaticProfile(selected, after.nodes, after.pings)) return
+        val active = after.nodes.firstOrNull { it.name == connection.activeHost } ?: selected
+        if (after.pings[active.id] != null) return
+        delay(4_000)
+        if (measure(active) != false) return
+        val latest = _state.value
+        if (tunnel.value == connection && latest.selectedSubscriptionId == after.selectedSubscriptionId &&
+            latest.selectedNode == selected && ServerPing.automaticProfile(selected, latest.nodes, latest.pings) != oldProfile
         ) connect()
-
-        if (availabilityRefresh?.isActive == true) return
-        availabilityRefresh = viewModelScope.launch {
-            while (_state.value.refreshing) delay(250)
-            if (loggedIn.value && _state.value.selectedSubscriptionId == after.selectedSubscriptionId) refresh()
-        }
     }
 
-    private suspend fun measure(node: ServerNode) {
+    private suspend fun measure(node: ServerNode): Boolean? {
         val initial = _state.value
-        if (node.id in initial.pinging) return
+        if (node.id in initial.pinging) return null
         _state.update { it.copy(pinging = it.pinging + node.id) }
         try {
             val ms = withContext(Dispatchers.IO) { ping(node) }
@@ -710,6 +748,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(pings = it.pings + (node.id to ms))
                 } else it
             }
+            return (ms != null).takeIf { _state.value.selectedSubscriptionId == initial.selectedSubscriptionId && node in _state.value.nodes }
         } finally {
             _state.update { it.copy(pinging = it.pinging - node.id) }
         }

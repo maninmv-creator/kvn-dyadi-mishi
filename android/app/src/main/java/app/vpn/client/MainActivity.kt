@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vpn.client.ui.BrandBackground
 import app.vpn.client.ui.rwAppearance
@@ -253,14 +252,13 @@ open class MainActivity : ComponentActivity() {
             var loginDetailsDismissed by remember(loggedIn, state.profile?.id, state.loginOpening) { mutableStateOf(false) }
 
 
-            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-            LaunchedEffect(tab, loggedIn, lifecycleOwner, state.selectedNode?.id) {
-                if (tab == 0 && loggedIn) lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                    while (true) {
-                        vm.state.value.selectedNode?.let(vm::pingOne)
-                        kotlinx.coroutines.delay(30_000)
-                    }
-                }
+            LaunchedEffect(Unit) {
+                androidx.compose.runtime.withFrameNanos { }
+                vm.afterFirstFrame()
+            }
+            DisposableEffect(tab, loggedIn, splash) {
+                vm.setHomeVisible(tab == 0 && loggedIn && !splash)
+                onDispose { vm.setHomeVisible(false) }
             }
             LaunchedEffect(loggedIn, config.notificationsEnabled) {
                 if (loggedIn && config.notificationsEnabled) requestNotifications()

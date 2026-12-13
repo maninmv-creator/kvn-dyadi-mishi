@@ -316,7 +316,7 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
         }
         tunnel is TunnelState.Connected -> {
             title = config.text("connected")
-            subtitle = "Нажмите на медведя, чтобы отключить"
+            subtitle = "Ядро: Авто (${tunnel.engine}) · Нажмите, чтобы отключить"
             titleColor = config.c("success")
         }
         tunnel == TunnelState.Connecting -> {

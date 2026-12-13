@@ -1,5 +1,12 @@
 package app.vpn.client.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -61,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
@@ -74,6 +82,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +98,27 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.Lifecycle
+
+@Composable
+private fun decorativeMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    var saving by remember(manager) { mutableStateOf(manager.isPowerSaveMode) }
+    DisposableEffect(context, manager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                saving = manager.isPowerSaveMode
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !saving
+}
 import kotlin.random.Random
 
 private val TAU = (2 * PI).toFloat()
@@ -405,9 +435,10 @@ fun CyberOrb(
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 0.94f else 1f)
     val power by animateFloatAsState(if (phase == OrbPhase.CONNECTED) 1f else if (phase == OrbPhase.CONNECTING) 0.6f else 0f, tween(700))
-    val transition = rememberInfiniteTransition()
-    val pulse by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse))
-    val orbit by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart))
+    val animate = decorativeMotionEnabled() && phase != OrbPhase.IDLE
+    val transition = if (animate) rememberInfiniteTransition() else null
+    val pulse = transition?.animateFloat(0f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse))
+    val orbit = transition?.animateFloat(0f, 360f, infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart))
     val connected = phase == OrbPhase.CONNECTED
     val dark = LocalDarkAppearance.current
     val dim = remember { ColorMatrix() }
@@ -429,19 +460,19 @@ fun CyberOrb(
                 contentDescription = "Медведь — " + title,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(logoSize.dp).graphicsLayer {
-                    val scale = press * (1f + 0.025f * pulse * power)
+                    val scale = press * (1f + 0.025f * (pulse?.value ?: 0f) * power)
                     scaleX = scale
                     scaleY = scale
                 },
             )
-            if (phase == OrbPhase.CONNECTING) ConnectingIgnition(logoSize)
+            if (phase == OrbPhase.CONNECTING && animate) ConnectingIgnition(logoSize)
             if (connected) Canvas(Modifier.fillMaxSize()) {
                 val radius = (logoSize / 2f + 8f).dp.toPx()
                 val outerRadius = radius + 8.dp.toPx()
                 val glowRadius = size.minDimension / 2f
                 val ring = if (dark) Color(0xFF53F5B1) else Color(0xFF138257)
                 val light = if (dark) Color(0xFFC9FFE5) else Color(0xFF006845)
-                val halo = (if (dark) 0.30f else 0.20f) + 0.06f * pulse
+                val halo = (if (dark) 0.30f else 0.20f) + 0.06f * (pulse?.value ?: 0f)
                 drawCircle(
                     Brush.radialGradient(
                         (logoSize.dp.toPx() / 2f - 2.dp.toPx()) / glowRadius to Color.Transparent,
@@ -462,7 +493,7 @@ fun CyberOrb(
                         strokeWidth = 1.dp.toPx(), alpha = if (major) 0.85f else 0.38f, cap = StrokeCap.Round)
                 }
                 for (index in 0..1) {
-                    val head = orbit + index * 180f
+                    val head = (orbit?.value ?: 0f) + index * 180f
                     val sweep = if (index == 0) 78f else 44f
                     val bounds = Offset(center.x - radius, center.y - radius)
                     val diameter = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
@@ -476,7 +507,7 @@ fun CyberOrb(
                 }
             }
             Canvas(Modifier.fillMaxSize()) {
-                drawBearGarland(logoSize.dp.toPx() / 2f, connected, orbit * TAU / 360f, dark)
+                drawBearGarland(logoSize.dp.toPx() / 2f, connected, (orbit?.value ?: 0f) * TAU / 360f, dark)
             }
         }
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, textAlign = TextAlign.Center, color = titleColor)
@@ -516,15 +547,16 @@ private fun DrawScope.drawBearGarland(radius: Float, lit: Boolean, phase: Float,
 @Composable
 fun HolidayScreenGarlands(connected: Boolean, modifier: Modifier = Modifier) {
     val dark = LocalDarkAppearance.current
-    val phase = if (connected) {
+    val animate = decorativeMotionEnabled()
+    val phase = if (connected && animate) {
         val transition = rememberInfiniteTransition(label = "holiday garlands")
         transition.animateFloat(
             initialValue = 0f, targetValue = TAU,
             animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
             label = "holiday lights",
-        ).value
-    } else 0f
-    Canvas(modifier) {
+        )
+    } else null
+    Spacer(modifier.drawWithCache {
         val margin = 4.dp.toPx()
         val wave = 7.dp.toPx()
         val top = 5.dp.toPx()
@@ -532,29 +564,28 @@ fun HolidayScreenGarlands(connected: Boolean, modifier: Modifier = Modifier) {
         val wire = if (dark) Color(0xFF43564E) else Color(0xFF92A398)
         val horizontalCount = (size.width / 21.dp.toPx()).toInt().coerceIn(10, 58)
         val verticalCount = (size.height / 26.dp.toPx()).toInt().coerceIn(10, 36)
-        drawHolidayStrand(horizontalCount, phase, connected, wire, dark, 0) { progress ->
+        val horizontal = holidayStrand(horizontalCount, 0) { progress ->
             val sag = sin(progress * TAU)
             Offset(margin + (size.width - 2f * margin) * progress, top + sag * sag * wave)
         }
-        for (side in 0..1) {
-            drawHolidayStrand(verticalCount, phase, connected, wire, dark, 2 + side * 3) { progress ->
+        val vertical = List(2) { side ->
+            holidayStrand(verticalCount, 2 + side * 3) { progress ->
                 val bend = 0.5f + 0.5f * sin(progress * TAU * 2f + side * 1.4f)
                 val x = margin + bend * wave
                 Offset(if (side == 0) x else size.width - x, top + (bottom - top) * progress)
             }
         }
-    }
+        onDrawBehind {
+            val angle = phase?.value ?: 0f
+            drawHolidayStrand(horizontal, angle, connected, wire, dark)
+            vertical.forEach { drawHolidayStrand(it, angle, connected, wire, dark) }
+        }
+    })
 }
 
-private fun DrawScope.drawHolidayStrand(
-    count: Int,
-    phase: Float,
-    connected: Boolean,
-    wire: Color,
-    dark: Boolean,
-    offset: Int,
-    position: (Float) -> Offset,
-) {
+private data class HolidayStrand(val path: Path, val bulbs: List<Offset>, val colorOffset: Int)
+
+private fun holidayStrand(count: Int, offset: Int, position: (Float) -> Offset): HolidayStrand {
     val path = Path().apply {
         val start = position(0f)
         moveTo(start.x, start.y)
@@ -563,9 +594,13 @@ private fun DrawScope.drawHolidayStrand(
             lineTo(point.x, point.y)
         }
     }
-    drawPath(path, wire, alpha = if (dark) 0.8f else 0.7f, style = Stroke(1.05.dp.toPx()))
-    for (index in 0 until count) {
-        val point = position((index + 0.5f) / count)
+    return HolidayStrand(path, List(count) { index -> position((index + 0.5f) / count) }, offset)
+}
+
+private fun DrawScope.drawHolidayStrand(strand: HolidayStrand, phase: Float, connected: Boolean, wire: Color, dark: Boolean) {
+    drawPath(strand.path, wire, alpha = if (dark) 0.8f else 0.7f, style = Stroke(1.05.dp.toPx()))
+    val offset = strand.colorOffset
+    strand.bulbs.forEachIndexed { index, point ->
         val color = GarlandColors[(index + offset) % GarlandColors.size]
         if (connected) {
             val brightness = 0.63f + 0.37f * cos(phase - (index + offset) * 0.78f)

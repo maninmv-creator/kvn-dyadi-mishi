@@ -138,7 +138,7 @@ jobs:
     runs-on: windows-latest
     # Ждём Android: установщик прикрепляется к сборке с тем же номером.
     needs: [checks, android]
-    if: ${{ always() && needs.checks.result == 'success' && needs.android.result == 'success' }}
+    if: ${{ always() && github.ref_name != 'android-rust-experiment' && needs.checks.result == 'success' && needs.android.result == 'success' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

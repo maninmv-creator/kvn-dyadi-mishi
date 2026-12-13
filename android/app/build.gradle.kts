@@ -7,6 +7,8 @@ plugins {
 fun prop(name: String) = providers.gradleProperty(name).get()
 fun escaped(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+val rustCoreVersion = "0.11.0"
+
 android {
     namespace = "app.vpn.client"
     compileSdk = 36
@@ -15,11 +17,13 @@ android {
         applicationId = prop("APP_ID")
         minSdk = 26
         targetSdk = 36
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         versionCode = prop("VERSION_CODE").toInt()
         versionName = prop("VERSION_NAME")
         resValue("string", "app_name", prop("APP_NAME"))
         buildConfigField("String", "CONFIG_URL", escaped(prop("CONFIG_URL")))
         buildConfigField("String", "SUBSCRIPTION_USER_AGENT", escaped(prop("SUBSCRIPTION_USER_AGENT")))
+        buildConfigField("String", "RUST_CORE_VERSION", escaped(rustCoreVersion))
     }
 
     signingConfigs {
@@ -57,6 +61,7 @@ android {
 
 val copyDefaultConfig by tasks.registering(Copy::class) {
     from(rootProject.file("../shared/default-config.json"))
+    from("libs/core-version.txt")
     into(layout.buildDirectory.dir("generated/defaultAssets"))
 }
 tasks.named("preBuild") { dependsOn(copyDefaultConfig) }
@@ -64,6 +69,7 @@ tasks.named("preBuild") { dependsOn(copyDefaultConfig) }
 dependencies {
     implementation(project(":core"))
     implementation(files("libs/libv2ray.aar"))
+    implementation("io.github.aimalygin:xray-rust-mobile:$rustCoreVersion")
 
     implementation(platform("androidx.compose:compose-bom:2025.07.00"))
     implementation("androidx.compose.material3:material3")
