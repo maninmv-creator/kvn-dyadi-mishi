@@ -111,7 +111,7 @@ fun HomeScreen(
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
     val mutedColor = if (space) Color(0xFFBAA58B) else MaterialTheme.colorScheme.onSurfaceVariant
     val hasSubscriptionCard = state.subscription != null && "expiry" in config.homeBlocks
-    val needsPlan = state.needsPlan && state.nodes.isEmpty()
+    val needsPlan = !state.subscriptionOnly && state.needsPlan && state.nodes.isEmpty()
     val showServers = !(needsPlan && state.nodes.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
       HolidayScreenGarlands(tunnel is TunnelState.Connected, Modifier.matchParentSize())
@@ -152,7 +152,7 @@ fun HomeScreen(
                         Text("Доступна версия ${update.versionName}. Нажмите, чтобы обновить.", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(14.dp))
                     }
                 }
-                ExpiryBanner(config, state, onBuy)
+                if (!state.subscriptionOnly) ExpiryBanner(config, state, onBuy)
                 for (block in config.homeBlocks) {
                     when (block) {
                         "status" -> Unit // Статус показан под кнопкой.
@@ -165,7 +165,7 @@ fun HomeScreen(
                             Text(state.selectedNode?.name ?: if (state.refreshing) "Загружаем…" else "Нет доступных серверов", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         "traffic" -> Info("Трафик") {
-                            state.subscription?.takeUnless { it.id == "imported" }?.let { sub ->
+                            state.subscription?.takeUnless { state.subscriptionOnly }?.let { sub ->
                                 if (sub.trafficLimitGb <= 0.0) {
                                     Text("%.1f ГБ, без лимита".format(sub.trafficUsedGb))
                                 } else {
@@ -174,12 +174,18 @@ fun HomeScreen(
                                     LinearProgressIndicator(progress = { (sub.trafficUsedGb / sub.trafficLimitGb).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                                 }
                             } ?: Text(state.meta?.takeIf { it.uploadBytes != null || it.downloadBytes != null }?.let {
-                                "%.1f ГБ использовано".format(((it.uploadBytes ?: 0) + (it.downloadBytes ?: 0)) / 1073741824.0)
+                                val used = ((it.uploadBytes ?: 0) + (it.downloadBytes ?: 0)) / 1073741824.0
+                                val total = it.totalBytes?.div(1073741824.0)
+                                when {
+                                    !state.subscriptionOnly || total == null -> "%.1f ГБ использовано".format(used)
+                                    total <= 0.0 -> "%.1f ГБ, без лимита".format(used)
+                                    else -> "%.1f из %.1f ГБ".format(used, total)
+                                }
                             } ?: "Данные о трафике пока недоступны", fontSize = 12.sp)
                             SelectedServerPing(state)
                         }
                         "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices, onBuy, onOpenOptions)
-                        "buy" -> if (state.subscription?.id != "imported") Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        "buy" -> if (!state.subscriptionOnly) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                             if (!hasSubscriptionCard) {
                                 GradientButton(config.text("buy"), onBuy)
@@ -187,10 +193,10 @@ fun HomeScreen(
                             }
                         }
                         "support" -> {
-                            ManualSetupCard(state.subscription?.subscriptionUrl, onCopyConnection, onShareConnection)
-                            if (state.subscription?.id != "imported") onOpenReferrals?.let { GradientButton("Рефералы", it) }
-                            val url = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() }
-                            if (config.supportTickets) {
+                            ManualSetupCard(state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) || !state.subscriptionOnly }, onCopyConnection, onShareConnection)
+                            if (!state.subscriptionOnly) onOpenReferrals?.let { GradientButton("Рефералы", it) }
+                            val url = state.supportLink(config)
+                            if (config.supportTickets && !state.subscriptionOnly) {
                                 BrandTextButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }
                             } else if (url.isNotEmpty()) {
                                 BrandTextButton(onClick = { onOpenLink(url) }, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }
@@ -277,7 +283,7 @@ private fun ExpiryBanner(config: RemoteConfig, state: UiState, onBuy: () -> Unit
 @Composable
 private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelState, logoUrl: String, textColor: Color, mutedColor: Color, onBuy: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit) {
     val active = tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting
-    val askPlan = state.needsPlan && state.nodes.isEmpty() && !active
+    val askPlan = !state.subscriptionOnly && state.needsPlan && state.nodes.isEmpty() && !active
     val onClick = if (active) onDisconnect else if (askPlan) onBuy else onConnect
     val colors = MaterialTheme.colorScheme
     val title: String
@@ -291,7 +297,7 @@ private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelSt
         }
         tunnel is TunnelState.Connected -> {
             title = config.text("connected")
-            subtitle = "Нажмите на медведя, чтобы отключить"
+            subtitle = ""
             titleColor = config.c("success")
         }
         tunnel == TunnelState.Connecting -> {
@@ -312,7 +318,7 @@ private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelSt
     }
     if (config.connectButton == "pill") {
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = titleColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        Text(subtitle, fontWeight = FontWeight.SemiBold, color = mutedColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        if (subtitle.isNotEmpty()) Text(subtitle, fontWeight = FontWeight.SemiBold, color = mutedColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         if (!askPlan) GradientButton(if (active) config.text("disconnect") else config.text("connect"), onClick)
     } else {
         val phase = when (tunnel) {

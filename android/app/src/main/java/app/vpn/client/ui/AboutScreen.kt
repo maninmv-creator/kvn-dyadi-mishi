@@ -93,6 +93,7 @@ fun MoreScreen(
     onAddQuickTile: (() -> Unit)? = null,
     onOpenCabinetBrowser: (() -> Unit)? = null,
     onOpenAndroidTv: (() -> Unit)? = null,
+    subscriptionOnly: Boolean = false,
 ) {
     var askLogout by remember { mutableStateOf(false) }
     var contactsOpen by remember { mutableStateOf(false) }
@@ -171,7 +172,7 @@ fun MoreScreen(
                 ) {
                     Icon(TabIcons.Logout, contentDescription = null, tint = colors.error, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Выйти из аккаунта", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.error)
+                    Text(if (subscriptionOnly) "Удалить подписку" else "Выйти из аккаунта", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.error)
                 }
             }
             Text(versionLabel, fontSize = 12.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
@@ -181,13 +182,13 @@ fun MoreScreen(
     if (askLogout && onLogout != null) {
         AlertDialog(
             onDismissRequest = { askLogout = false },
-            title = { Text("Выйти из аккаунта?") },
-            text = { Text("VPN отключится. Чтобы снова подключиться, нужно будет войти.") },
+            title = { Text(if (subscriptionOnly) "Удалить подписку с этого устройства?" else "Выйти из аккаунта?") },
+            text = { Text(if (subscriptionOnly) "VPN отключится. Чтобы подключиться снова, понадобится ключ." else "VPN отключится. Чтобы снова подключиться, нужно будет войти.") },
             confirmButton = {
                 TextButton(onClick = {
                     askLogout = false
                     onLogout()
-                }) { Text("Выйти", color = colors.error) }
+                }) { Text(if (subscriptionOnly) "Удалить" else "Выйти", color = colors.error) }
             },
             dismissButton = { TextButton(onClick = { askLogout = false }) { Text("Отмена") } },
         )
@@ -210,12 +211,13 @@ fun BypassIntroDialog(onConfigure: () -> Unit, onLater: () -> Unit) {
 @androidx.compose.runtime.Composable
 fun SelectedServerPing(state: UiState) {
     val node = state.selectedNode
+    val label = if (state.subscriptionOnly) "Пинг с устройства" else "Пинг"
     val text = when {
-        node == null -> "Пинг: выберите сервер"
-        node.id in state.pinging -> "Пинг: проверяем…"
-        !state.pings.containsKey(node.id) -> "Пинг: ожидаем проверку"
-        state.pings[node.id] == null -> "Пинг: нет ответа"
-        else -> "Пинг: ${state.pings[node.id]} мс"
+        node == null -> "$label: выберите сервер"
+        node.id in state.pinging -> "$label: проверяем…"
+        !state.pings.containsKey(node.id) -> "$label: ожидаем проверку"
+        state.pings[node.id] == null -> "$label: нет ответа"
+        else -> "$label: ${state.pings[node.id]} мс"
     }
     androidx.compose.material3.Text(text, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
 }

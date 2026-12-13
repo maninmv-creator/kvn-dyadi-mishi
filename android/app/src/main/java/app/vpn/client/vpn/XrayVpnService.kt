@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import app.vpn.client.MainActivity
 import app.vpn.client.R
 import app.vpn.client.VpnApp
+import app.vpn.client.data.NetworkRestrictions
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.Json
 import app.vpn.core.PingConfig
@@ -44,6 +45,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -66,11 +68,35 @@ sealed interface TunnelState {
     data class Failed(val message: String, val blocksTraffic: Boolean = false) : TunnelState
 }
 
+internal enum class Engine { GO, RUST }
+
+internal data class EngineTrial(val target: Engine, val endsAt: Long? = null) {
+    fun started(now: Long) = copy(endsAt = now + 60_000L)
+    fun expired(now: Long) = endsAt?.let { now >= it } == true
+
+    companion object {
+        fun request(current: Engine, blocked: Boolean): EngineTrial? = when {
+            current == Engine.RUST -> EngineTrial(Engine.GO)
+            blocked -> null
+            else -> EngineTrial(Engine.RUST)
+        }
+    }
+}
+
 object Tunnel {
     private val _state = MutableStateFlow<TunnelState>(TunnelState.Disconnected)
     val state: StateFlow<TunnelState> = _state
     internal fun set(value: TunnelState) { _state.value = value }
-    @Volatile internal var activeMeasure: (suspend (ServerNode, RemoteConfig) -> Long?)? = null
+    internal val engineTrial = MutableStateFlow<EngineTrial?>(null)
+
+    internal fun tryOtherEngine(): Boolean {
+        val current = state.value as? TunnelState.Connected ?: return true
+        val engine = if (current.engine == "Rust") Engine.RUST else Engine.GO
+        val trial = EngineTrial.request(engine, NetworkRestrictions.requiresGo.value) ?: return false
+        engineTrial.compareAndSet(null, trial)
+        return true
+    }
+    @Volatile internal var activeMeasure: (suspend (ServerNode, RemoteConfig, Boolean) -> Long?)? = null
 
     /** Перед вызовом должно быть получено разрешение через VpnService.prepare. */
     fun start(context: Context, node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
@@ -176,13 +202,13 @@ class XrayVpnService : VpnService() {
             val probeUrl = session.str("probeUrl", "https://www.gstatic.com/generate_204")
             val fallbackHost = session.str("hostName", name).takeIf { targets.isEmpty() }
             val adapted = RustProfile(config)
-            val rustConfig = Json.write(adapted.config)
+            val rustConfig = Json.write(RouteProbe.rustObservers(adapted.config, probeUrl))
             val goConfig = Json.write(monitoredConfig)
             val primaryTag = adapted.primaryTag.orEmpty()
 
             var incompatible = false
             fun createRust(fd: Int?, probe: XrayStartupProbeOptions?): XrayCore? {
-                if (destroyed || incompatible) return null
+                if (destroyed || incompatible || NetworkRestrictions.requiresGo.value) return null
                 return runCatching {
                     XrayCore.create(
                         configJson = rustConfig,
@@ -201,12 +227,21 @@ class XrayVpnService : VpnService() {
 
             fun rustReachable(tag: String): Boolean {
                 if (tag.isBlank()) return false
-                val options = XrayStartupProbeOptions(probeUrl, PROBE_TIMEOUT, tag)
-                val probe = createRust(null, options) ?: return false
-                return probe.use { runCatching { it.preflightStartupProbe() }.isSuccess } && !destroyed
+                val primary = RouteProbe.preferredUrl(probeUrl)
+                fun reachable(url: String, timeout: Long): Boolean {
+                    val probe = createRust(null, XrayStartupProbeOptions(url, timeout, tag)) ?: return false
+                    return probe.use { runCatching { it.preflightStartupProbe() }.isSuccess } && !destroyed
+                }
+                return reachable(primary, PROBE_TIMEOUT) || reachable(RouteProbe.fallback(primary), PROBE_TIMEOUT)
             }
 
-            val rustReady = rustReachable(primaryTag)
+            fun measureRust(core: XrayCore, tag: String, url: String, confirmLatency: Boolean = false): Long? =
+                RouteProbe.measure(RouteProbe.preferredUrl(url), confirmLatency) { target, timeout ->
+                    runCatching { core.probeOutboundUrl(target, timeout, tag).delayMs }.getOrNull()
+                }
+
+            val goRequiredAtStart = NetworkRestrictions.requiresGo.value
+            val rustReady = !goRequiredAtStart && rustReachable(primaryTag)
             if (destroyed) return
             fun interfaceFor(useRust: Boolean, replace: Boolean = false): ParcelFileDescriptor {
                 val anchor = useRust && adapted.usesManagedDns
@@ -228,7 +263,7 @@ class XrayVpnService : VpnService() {
             }
 
             fun startRust(candidate: XrayCore): Boolean {
-                if (!destroyed && runCatching { candidate.start() }.isSuccess) {
+                if (!destroyed && !NetworkRestrictions.requiresGo.value && runCatching { candidate.start() }.isSuccess) {
                     rust = candidate
                     return true
                 }
@@ -239,7 +274,7 @@ class XrayVpnService : VpnService() {
             fun reportEngine() {
                 if (destroyed) return
                 val engine = if (rust != null) "Rust" else "Go"
-                Tunnel.activeMeasure = if (rust != null) { node, remote ->
+                Tunnel.activeMeasure = if (rust != null) { node, remote, confirmLatency ->
                     val live = lifecycle.withLock {
                         val current = rust ?: return@withLock null
                         val selection = Tunnel.state.value as? TunnelState.Connected ?: return@withLock null
@@ -251,11 +286,9 @@ class XrayVpnService : VpnService() {
                             targets.isEmpty() && node.name == name -> primaryTag
                             else -> null
                         } ?: return@withLock null
-                        true to runCatching {
-                            current.probeOutboundUrl(remote.pingUrl, PROBE_TIMEOUT, tag).delayMs
-                        }.getOrNull()
+                        current to tag
                     }
-                    if (live != null) live.second else {
+                    if (live != null) measureRust(live.first, live.second, remote.pingUrl, confirmLatency) else {
                         val isolated = RustProfile(PingConfig.forDelay(remote.raw, node.outbound, node.profile))
                         runCatching {
                             XrayCore.create(
@@ -264,20 +297,26 @@ class XrayVpnService : VpnService() {
                                 geodataSearchDirectory = assets,
                             ).use { probe ->
                                 probe.start()
-                                probe.probeOutboundUrl(remote.pingUrl, PROBE_TIMEOUT, isolated.primaryTag).delayMs
+                                isolated.primaryTag?.let { measureRust(probe, it, remote.pingUrl, confirmLatency) }
                             }
                         }.getOrNull()
                     }
-                } else { node, remote ->
+                } else { node, remote, _ ->
                     val routed = lifecycle.withLock {
                         val current = controller?.takeIf { it.isRunning } ?: return@withLock null
                         val selection = Tunnel.state.value as? TunnelState.Connected ?: return@withLock null
-                        if (node.name != selection.serverName && node.name != selection.activeHost) return@withLock null
-                        Result.success(runCatching { current.measureDelay(remote.pingUrl) }.getOrNull()?.takeIf { it >= 0 })
+                        // A routed Go probe may pick a different member of the automatic group.
+                        if (node.name != selection.serverName) return@withLock null
+                        Result.success(RouteProbe.measure(RouteProbe.preferredUrl(remote.pingUrl), false) { url, _ ->
+                            runCatching { current.measureDelay(url) }.getOrNull()?.takeIf { it >= 0 }
+                        })
                     }
-                    if (routed != null) routed.getOrNull() else runCatching {
-                        Libv2ray.measureOutboundDelay(Json.write(PingConfig.forDelay(remote.raw, node.outbound, node.profile)), remote.pingUrl)
-                    }.getOrNull()?.takeIf { it >= 0 }
+                    if (routed != null) routed.getOrNull() else {
+                        val configJson = Json.write(PingConfig.forDelay(remote.raw, node.outbound, node.profile))
+                        RouteProbe.measure(RouteProbe.preferredUrl(remote.pingUrl), false) { url, _ ->
+                            runCatching { Libv2ray.measureOutboundDelay(configJson, url) }.getOrNull()?.takeIf { it >= 0 }
+                        }
+                    }
                 }
                 Tunnel.set(TunnelState.Connected(name, fallbackHost, engine))
                 startInForeground("$name · Авто ($engine)")
@@ -322,6 +361,37 @@ class XrayVpnService : VpnService() {
                 var rustSince = SystemClock.elapsedRealtime()
                 var quiet = false
                 var wasInteractive = power.isInteractive
+                var goRequired = goRequiredAtStart
+                var observedTrial: EngineTrial? = null
+
+                fun switchToGo() {
+                    rust?.close()
+                    rust = null
+                    startGo()
+                    reportEngine()
+                    failedProbes = 0
+                }
+
+                fun tryRust(): Boolean {
+                    if (incompatible || NetworkRestrictions.requiresGo.value) return false
+                    val activeHost = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
+                    val activeTag = targets.entries.firstOrNull { it.value == activeHost }?.key ?: primaryTag
+                    if (!rustReachable(activeTag) || NetworkRestrictions.requiresGo.value) return false
+                    controller?.stopLoop()
+                    val restarted = runCatching {
+                        createRust(interfaceFor(useRust = true).fd, null)?.let(::startRust) == true
+                    }.getOrDefault(false)
+                    if (restarted) {
+                        lastReceived = 0
+                        lastInbound = 0
+                        rustSince = SystemClock.elapsedRealtime()
+                    } else {
+                        startGo()
+                    }
+                    reportEngine()
+                    return restarted
+                }
+
                 while (isActive) {
                     val interactive = power.isInteractive
                     val interval = when {
@@ -332,68 +402,76 @@ class XrayVpnService : VpnService() {
                         else -> 5 * 60_000L
                     }
                     wasInteractive = interactive
-                    awaitScreenChange(interval)
+                    val screen = screenChanges.value
+                    val untilTrialEnds = observedTrial?.endsAt?.let {
+                        (it - SystemClock.elapsedRealtime()).coerceAtLeast(1)
+                    }
+                    withTimeoutOrNull(minOf(interval, untilTrialEnds ?: interval)) {
+                        combine(screenChanges, NetworkRestrictions.requiresGo, Tunnel.engineTrial) { revision, blocked, trial ->
+                            revision != screen || blocked != goRequired || trial != observedTrial ||
+                                (trial != null && trial.endsAt == null)
+                        }.first { it }
+                    }
                     lifecycle.withLock {
                         if (destroyed || Tunnel.state.value !is TunnelState.Connected) return@withLock
                         try {
+                            val blocked = NetworkRestrictions.requiresGo.value
+                            val restrictionsCleared = goRequired && !blocked
+                            goRequired = blocked
+                            val trial = Tunnel.engineTrial.value
+                            val trialEnded = trial?.expired(SystemClock.elapsedRealtime()) == true
+                            val rustBlocked = blocked && trial?.target == Engine.RUST
+                            if (trialEnded || rustBlocked) Tunnel.engineTrial.compareAndSet(trial, null)
+                            if (restrictionsCleared || trialEnded) retryDelay = RETRY_INTERVAL
                             val current = rust
-                            if (current != null) {
-                                val stats = runCatching(current::stats).getOrNull()
-                                val fdStopped = stats == null || stats.tunFdReadLoopExits > 0 || stats.tunFdWriteLoopExits > 0
-                                val received = stats?.downlinkBytes ?: 0L
-                                val inbound = stats?.inboundPackets ?: 0L
-                                quiet = received == lastReceived && inbound == lastInbound
-                                // Traffic already proves the data path. Only probe when the interface has outbound traffic but no replies.
-                                val suspicious = !fdStopped && received == lastReceived && (inbound > lastInbound || failedProbes > 0)
-                                lastReceived = received
-                                lastInbound = inbound
-                                val tag = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
-                                    ?.let { label -> targets.entries.firstOrNull { it.value == label }?.key } ?: primaryTag
-                                val missed = suspicious && runCatching {
-                                    !current.probeOutboundUrl(probeUrl, PROBE_TIMEOUT, tag).isReachable
-                                }.getOrDefault(true)
-                                failedProbes = if (missed) failedProbes + 1 else 0
-                                if (fdStopped || failedProbes >= 2) {
-                                    val now = SystemClock.elapsedRealtime()
-                                    retryDelay = if (now - rustSince < 5 * 60_000L) {
-                                        (retryDelay * 2).coerceAtMost(15 * 60_000L)
-                                    } else RETRY_INTERVAL
-                                    current.close()
-                                    rust = null
-                                    startGo()
-                                    reportEngine()
-                                    failedProbes = 0
-                                    nextRustTrial = now + retryDelay
+                            val pending = trial?.takeIf { it.endsAt == null && !rustBlocked }
+                            when {
+                                pending?.target == Engine.GO -> {
+                                    if (current != null) switchToGo()
+                                    Tunnel.engineTrial.compareAndSet(pending, pending.started(SystemClock.elapsedRealtime()))
                                 }
-                            } else if (controller?.isRunning != true) {
-                                failConnection("Ядра VPN остановились.")
-                            } else if (!incompatible && SystemClock.elapsedRealtime() >= nextRustTrial) {
-                                val activeHost = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
-                                val activeTag = targets.entries.firstOrNull { it.value == activeHost }?.key ?: primaryTag
-                                quiet = true
-                                if (rustReachable(activeTag)) {
-                                    try {
-                                        controller?.stopLoop()
-                                    } catch (_: Exception) {
-                                        throw IllegalStateException("Не удалось остановить резервное ядро.")
-                                    }
-                                    val restarted = runCatching {
-                                        createRust(interfaceFor(useRust = true).fd, null)?.let(::startRust) == true
-                                    }.getOrDefault(false)
-                                    if (restarted) {
-                                        lastReceived = 0
-                                        lastInbound = 0
-                                        rustSince = SystemClock.elapsedRealtime()
-                                    } else {
-                                        startGo()
-                                    }
-                                    reportEngine()
+                                pending?.target == Engine.RUST -> {
+                                    val started = current != null || tryRust()
+                                    Tunnel.engineTrial.compareAndSet(pending,
+                                        if (started) pending.started(SystemClock.elapsedRealtime()) else null)
+                                    if (!started) nextRustTrial = SystemClock.elapsedRealtime() + retryDelay
                                 }
-                                if (rust == null) {
-                                    retryDelay = (retryDelay * 2).coerceAtMost(15 * 60_000L)
-                                    nextRustTrial = SystemClock.elapsedRealtime() + retryDelay
+                                current != null && blocked -> switchToGo()
+                                current != null -> {
+                                    val stats = runCatching(current::stats).getOrNull()
+                                    val fdStopped = stats == null || stats.tunFdReadLoopExits > 0 || stats.tunFdWriteLoopExits > 0
+                                    val received = stats?.downlinkBytes ?: 0L
+                                    val inbound = stats?.inboundPackets ?: 0L
+                                    quiet = received == lastReceived && inbound == lastInbound
+                                    // Traffic already proves the data path. Only probe when the interface has outbound traffic but no replies.
+                                    val suspicious = !fdStopped && received == lastReceived && (inbound > lastInbound || failedProbes > 0)
+                                    lastReceived = received
+                                    lastInbound = inbound
+                                    val tag = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
+                                        ?.let { label -> targets.entries.firstOrNull { it.value == label }?.key } ?: primaryTag
+                                    val missed = suspicious && measureRust(current, tag, probeUrl) == null
+                                    failedProbes = if (missed) failedProbes + 1 else 0
+                                    if (fdStopped || failedProbes >= 2) {
+                                        val now = SystemClock.elapsedRealtime()
+                                        retryDelay = if (now - rustSince < 5 * 60_000L) {
+                                            (retryDelay * 2).coerceAtMost(15 * 60_000L)
+                                        } else RETRY_INTERVAL
+                                        switchToGo()
+                                        if (trial?.target == Engine.RUST) Tunnel.engineTrial.compareAndSet(trial, null)
+                                        nextRustTrial = now + retryDelay
+                                    }
+                                }
+                                controller?.isRunning != true -> failConnection("Ядра VPN остановились.")
+                                !blocked && !incompatible && Tunnel.engineTrial.value?.target != Engine.GO &&
+                                    (restrictionsCleared || trialEnded || SystemClock.elapsedRealtime() >= nextRustTrial) -> {
+                                    quiet = true
+                                    if (!tryRust()) {
+                                        retryDelay = (retryDelay * 2).coerceAtMost(15 * 60_000L)
+                                        nextRustTrial = SystemClock.elapsedRealtime() + retryDelay
+                                    }
                                 }
                             }
+                            observedTrial = Tunnel.engineTrial.value
                         } catch (_: Exception) {
                             failConnection("Не удалось восстановить VPN.")
                         }
@@ -421,6 +499,7 @@ class XrayVpnService : VpnService() {
     }
 
     private fun stopEngines() {
+        Tunnel.engineTrial.value = null
         hostMonitor?.cancel()
         hostMonitor = null
         engineMonitor?.cancel()

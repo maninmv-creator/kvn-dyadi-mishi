@@ -2,6 +2,7 @@ package app.vpn.client.ui
 
 import android.app.Application
 import app.vpn.client.BuildConfig
+import app.vpn.client.vpn.RouteProbe
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.vpn.client.VpnApp
@@ -32,6 +33,8 @@ import app.vpn.core.PaymentMethod
 import app.vpn.core.PurchaseOptions
 import app.vpn.core.ServerNode
 import app.vpn.core.Subscription
+import app.vpn.core.SubscriptionImport
+import app.vpn.core.SubscriptionKey
 import app.vpn.core.SupportTicket
 import app.vpn.core.SupportTicketDetail
 import app.vpn.core.Tariff
@@ -56,6 +59,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 data class UiState(
+    val subscriptionOnly: Boolean = false,
     val configReady: Boolean = false,
     val configFailed: Boolean = false,
     val rouletteEnabled: Boolean = false,
@@ -137,13 +141,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val profileApi get() = app.cabinet.profileApi
     val tunnel: StateFlow<TunnelState> = Tunnel.state
 
-    private val _state = MutableStateFlow(UiState(configReady = true, selectedNodeId = app.store.get(KEY_NODE), selectedSubscriptionId = app.store.get(KEY_SUB)))
+    private val _state = MutableStateFlow(UiState(subscriptionOnly = app.cabinet.subscriptionOnly, configReady = true, selectedNodeId = app.store.get(KEY_NODE), selectedSubscriptionId = app.store.get(KEY_SUB)))
     val state: StateFlow<UiState> = _state
 
     private var telegramJob: Job? = null
     private var lastRefresh = 0L
 
     private var pingBatch: Job? = null
+    private val lastMissedPing = mutableMapOf<String, Pair<String?, ServerNode>>()
     private val homeVisible = MutableStateFlow(false)
     private val firstFrame = MutableStateFlow(false)
     private var backupOffset = 0
@@ -187,7 +192,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
         app.subscriptions.cached()?.takeIf { loggedIn.value }?.let { c ->
-            _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped, fromCache = true) }
+            _state.update { it.copy(nodes = c.parsed.nodes, skippedNodes = c.parsed.skipped, meta = c.meta, fromCache = true) }
         }
         val savedBypass = app.store.get(XrayVpnService.KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty()
         _state.update { it.copy(bypassApps = savedBypass) }
@@ -220,7 +225,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 while (app.newsForeground.value) {
                     val posts = app.posts.fetch()
                     if (posts != null && app.newsForeground.value) {
-                        val unseen = app.posts.takeUnseen(posts)
+                        val unseen = app.posts.takeUnseen(posts).filterNot { it.news && app.cabinet.subscriptionOnly }
                         val news = if (loggedIn.value) unseen.filter { it.news } else emptyList()
                         if (news.isNotEmpty()) _state.update { it.copy(newsAlerts = it.newsAlerts + news.map { post -> post.toNews() }) }
                         (unseen - news.toSet()).forEach { AdminPostNotifications.show(app, it) }
@@ -371,15 +376,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadNodes(sub: Subscription) {
-        val url = sub.subscriptionUrl?.takeIf { it.isNotBlank() } ?: app.cabinet.connectionUrl(sub)
+        val source = sub.subscriptionUrl?.takeIf { it.isNotBlank() } ?: app.cabinet.connectionUrl(sub)
             ?: throw ApiException(0, "Сервис не вернул ссылку. Проверьте статус подписки в личном кабинете.")
         if (!loggedIn.value || _state.value.selectedSubscriptionId != sub.id) return
+        val url = if (_state.value.subscriptionOnly) when (val input = SubscriptionKey.importSource(source)) {
+            is SubscriptionImport.Local -> {
+                _state.update { state ->
+                    state.copy(nodes = input.nodes.nodes, skippedNodes = input.nodes.skipped, meta = null,
+                        fromCache = false, subscriptionUpdatedAt = System.currentTimeMillis())
+                }
+                return
+            }
+            is SubscriptionImport.Remote -> input.url
+            null -> throw ApiException(0, "Не удалось открыть ключ подписки.")
+        } else source
         if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
         try {
             applyLoaded(app.subscriptions.load(url, config.value.subscriptionUserAgent))
             _state.update { state ->
                 if (state.subscription != sub) state else state.copy(
-                    subscriptions = state.subscriptions.map { if (it.id == sub.id) it.copy(subscriptionUrl = url) else it },
+                    subscriptions = state.subscriptions.map { if (it.id == sub.id && !state.subscriptionOnly) it.copy(subscriptionUrl = url) else it },
                     deviceLimitSubscription = state.deviceLimitSubscription?.takeUnless { it.id == sub.id },
                 )
             }
@@ -395,7 +411,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val before = _state.value.selectedNode
         _state.update {
             it.copy(
-                nodes = loaded.parsed.nodes, skippedNodes = loaded.parsed.skipped, meta = loaded.meta.takeUnless { _ -> loaded.fromCache } ?: it.meta,
+                nodes = loaded.parsed.nodes, skippedNodes = loaded.parsed.skipped, meta = loaded.meta,
                 fromCache = loaded.fromCache, subscriptionUpdatedAt = if (loaded.fromCache) it.subscriptionUpdatedAt else System.currentTimeMillis(),
             )
         }
@@ -411,14 +427,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun useCachedNodes() {
         val cached = app.subscriptions.cached() ?: return
-        _state.update { it.copy(nodes = cached.parsed.nodes, skippedNodes = cached.parsed.skipped, fromCache = true) }
+        _state.update { it.copy(nodes = cached.parsed.nodes, skippedNodes = cached.parsed.skipped, meta = cached.meta, fromCache = true) }
     }
 
     /** Каждый раздел кабинета загружается отдельно: ошибка в одном не должна прятать остальные. */
     fun refreshCabinet() { viewModelScope.launch { loadCabinet() } }
 
     private suspend fun loadCabinet() {
-        if (_state.value.cabinetLoading || !loggedIn.value) return
+        if (_state.value.cabinetLoading || !loggedIn.value || app.cabinet.subscriptionOnly) return
         _state.update { it.copy(cabinetLoading = true, profileLoading = true) }
         try {
             kotlinx.coroutines.coroutineScope {
@@ -473,17 +489,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun clearAccountView() {
         communityRequest++
+        lastMissedPing.clear()
         Tunnel.stop(app)
         app.subscriptions.clear()
         app.expiry.clear()
         app.store.put(KEY_NODE, null)
         app.store.put(KEY_SUB, null)
-        _state.update { it.copy(profile = null, balance = null, telegramLinked = null, extraOptions = null,
+        _state.update { it.copy(subscriptionOnly = app.cabinet.subscriptionOnly, profile = null, balance = null, telegramLinked = null, extraOptions = null,
             subscriptions = emptyList(), selectedSubscriptionId = null, subscriptionsLoaded = false, nodes = emptyList(),
             selectedNodeId = null, meta = null, pings = emptyMap(), subscriptionUpdatedAt = null,
             options = null, methods = emptyList(), trial = null, referralInfo = null, rouletteInfo = null,
             rouletteResult = null, rouletteEnabled = false, tickets = emptyList(), openTicket = null,
             devices = emptyList(), deviceOffers = emptyList(), devicesLoaded = false,
+            deviceLimitSubscription = null, deviceLimitDismissed = false,
             confirmationText = null, emailCodeRequired = false, authCodeRequired = false, passwordResetEmail = null) }
     }
     fun loginEmail(email: String, password: String) = action {
@@ -704,18 +722,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnect() = Tunnel.stop(app)
 
     /** Проверяет все серверы, не больше восьми одновременно. */
-    fun pingAll() = probeServers(_state.value.nodes)
+    fun pingAll() = probeServers(_state.value.nodes, confirmLatency = true)
 
     fun pingOne(node: ServerNode) {
-        viewModelScope.launch { measure(node) }
+        viewModelScope.launch { measure(node, confirmLatency = true) }
     }
 
-    private fun probeServers(nodes: List<ServerNode>, before: UiState = _state.value) {
+    private fun probeServers(nodes: List<ServerNode>, before: UiState = _state.value, confirmLatency: Boolean = false) {
         if (pingBatch?.isActive == true) return
         pingBatch = viewModelScope.launch {
             val limit = Semaphore(if (config.value.pingMethod == "get") 2 else 8)
             kotlinx.coroutines.coroutineScope {
-                nodes.forEach { node -> launch { limit.withPermit { measure(node) } } }
+                nodes.forEach { node -> launch { limit.withPermit { measure(node, confirmLatency) } } }
             }
             confirmAvailabilityChange(before)
         }
@@ -739,30 +757,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ) connect()
     }
 
-    private suspend fun measure(node: ServerNode): Boolean? {
+    private suspend fun measure(node: ServerNode, confirmLatency: Boolean = false): Boolean? {
         val initial = _state.value
         if (node.id in initial.pinging) return null
         _state.update { it.copy(pinging = it.pinging + node.id) }
         try {
-            val ms = withContext(Dispatchers.IO) { ping(node) }
-            _state.update {
-                if (it.selectedSubscriptionId == initial.selectedSubscriptionId && node in it.nodes) {
-                    it.copy(pings = it.pings + (node.id to ms))
-                } else it
+            val ms = withContext(Dispatchers.IO) { ping(node, confirmLatency) }
+            val latest = _state.value
+            if (latest.selectedSubscriptionId != initial.selectedSubscriptionId || node !in latest.nodes) return null
+            val key = initial.selectedSubscriptionId to node
+            val confirmedMiss = ms == null && lastMissedPing[node.id] == key
+            if (ms == null) lastMissedPing[node.id] = key else lastMissedPing.remove(node.id)
+            if (ms != null || confirmedMiss) {
+                _state.update { it.copy(pings = it.pings + (node.id to ms)) }
             }
-            return (ms != null).takeIf { _state.value.selectedSubscriptionId == initial.selectedSubscriptionId && node in _state.value.nodes }
+            return ms != null
         } finally {
             _state.update { it.copy(pinging = it.pinging - node.id) }
         }
     }
 
-    private suspend fun ping(node: ServerNode): Long? {
+    private suspend fun ping(node: ServerNode, confirmLatency: Boolean): Long? {
         val cfg = config.value
         if (cfg.pingMethod != "get") return tcpPing(node)
-        Tunnel.activeMeasure?.let { return it(node, cfg) }
-        return runCatching {
-            Libv2ray.measureOutboundDelay(Json.write(PingConfig.forDelay(cfg.raw, node.outbound, node.profile)), cfg.pingUrl)
-        }.getOrNull()?.takeIf { it >= 0 }
+        Tunnel.activeMeasure?.let { return it(node, cfg, confirmLatency) }
+        val configJson = Json.write(PingConfig.forDelay(cfg.raw, node.outbound, node.profile))
+        return RouteProbe.measure(RouteProbe.preferredUrl(cfg.pingUrl), false) { url, _ ->
+            runCatching { Libv2ray.measureOutboundDelay(configJson, url) }.getOrNull()?.takeIf { it >= 0 }
+        }
     }
 
     /** Время установки TCP-соединения с сервером. Лучшая из двух попыток, DNS в замер не входит. */

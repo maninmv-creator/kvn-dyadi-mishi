@@ -401,6 +401,7 @@ fun CyberOrb(
     onClick: () -> Unit,
     orbSize: Int = 216,
     logoSize: Int = 172,
+    onSubtitleClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -482,7 +483,7 @@ fun CyberOrb(
             }
         }
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, textAlign = TextAlign.Center, color = titleColor)
-        Text(subtitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center, color = subtitleColor)
+        if (subtitle.isNotEmpty()) Text(subtitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center, color = subtitleColor, modifier = Modifier.subtitleAction(onSubtitleClick))
     }
 }
 
@@ -490,6 +491,9 @@ private val GarlandColors = listOf(
     Color(0xFFFF536D), Color(0xFFFFCB55), Color(0xFF55EAC1),
     Color(0xFF65A7FF), Color(0xFFC687FF), Color(0xFFFF8F59),
 )
+
+internal fun Modifier.subtitleAction(action: (() -> Unit)?): Modifier =
+    if (action == null) this else clickable(role = Role.Button, onClickLabel = "Переключить ядро на минуту", onClick = action)
 
 private fun DrawScope.drawBearGarland(radius: Float, lit: Boolean, phase: Float, dark: Boolean) {
     val wireRadius = radius + 12.dp.toPx()

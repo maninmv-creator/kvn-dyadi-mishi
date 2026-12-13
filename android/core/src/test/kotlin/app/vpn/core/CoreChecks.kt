@@ -134,6 +134,23 @@ fun main(args: Array<String>) {
     eq("заголовок title", meta.title, "Мой VPN")
     eq("заголовок interval", meta.updateIntervalHours, 12)
 
+    val remnaHeaders = mapOf(
+        "subscription-userinfo" to "download=20; expire=1700000000",
+        "x-remnawave-user-id" to "230",
+        "set-cookie" to "unused",
+    )
+    val encodedMeta = SubscriptionParser.encodeMetaHeaders(remnaHeaders)
+    val cachedMeta = SubscriptionParser.decodeMetaHeaders(encodedMeta)
+    eq("Remnawave ID после восстановления кэша", cachedMeta.remnawaveUserId, "230")
+    check("служебные заголовки не сохраняются", "set-cookie" !in encodedMeta)
+    eq("остаток срока округляется до дня", cachedMeta.remainingDays(1699999999), 1L)
+    eq("истёкшая подписка", cachedMeta.remainingDays(1700000000), 0L)
+    eq("подписка без срока", SubscriptionParser.parseMeta(mapOf("subscription-userinfo" to "expire=0")).remainingDays(1699999999), null)
+    eq("старый кэш без заголовков", SubscriptionParser.decodeMetaHeaders(null).remnawaveUserId, null)
+    eq("ID не подменяется UUID или шаблоном", listOf("abcd-1234", "{{ID}}", "-1", "0").map {
+        SubscriptionParser.parseMeta(mapOf("x-remnawave-user-id" to it)).remnawaveUserId
+    }, listOf(null, null, null, null))
+
     val rc = RemoteConfig.parse(File(fixtures.parentFile, "default-config.json").readText())
     eq("конфиг редактора", rc.appName to rc.color("primary"), "КВН от дяди Миши" to "#d6a363")
     eq("пустой конфиг даёт значения по умолчанию", RemoteConfig.parse("{}").text("connect"), "Подключить")
@@ -285,6 +302,20 @@ fun main(args: Array<String>) {
     eq("в замере нет правил приложения", delayCfg.containsKey("routing"), false)
     eq("ключ-ссылка", SubscriptionKey.normalize("  https://sub.example/api/sub/abc123 "), "https://sub.example/api/sub/abc123")
     eq("ключ-код", SubscriptionKey.normalize("abc123XYZ"), "https://subscription.invalid/sub/abc123XYZ")
+    val provider = SubscriptionImport.Remote("https://provider.example/token")
+    eq("ключ стороннего провайдера", SubscriptionKey.importSource("https://provider.example/token"), provider)
+    eq("короткий код КВН", SubscriptionKey.importSource("abc123XYZ"), SubscriptionImport.Remote("https://sub.unclemisha.ru/abc123XYZ"))
+    eq("импорт Happ", SubscriptionKey.importSource("happ://add/https%3A%2F%2Fprovider.example%2Ftoken"), provider)
+    eq("импорт INCY", SubscriptionKey.importSource("incy://import?url=https%3a%2f%2fprovider.example%2ftoken"), provider)
+    eq("импорт RVC", SubscriptionKey.importSource("rvc://import/https://provider.example/token"), provider)
+    eq("импорт link-encoder INCY", SubscriptionKey.importSource("incy://crypt1/AAECAwQFBgcICQoLNyIQL3rDwRZqnyoD8pGKSLbI59cBaSHPCy2dY9jEUmhw7udJUE1Z2ym2vWGKW_tAnIvvztfQMWg"), provider)
+    eq("неверный crypt1", SubscriptionKey.importSource("incy://crypt1/bad"), null)
+    eq("закрытый импорт Happ", SubscriptionKey.importSource("happ://crypt5/ciphertext"), null)
+    eq("импорт sub://", SubscriptionKey.importSource("sub://" + b64("https://provider.example/token")), provider)
+    eq("импорт одного сервера", (SubscriptionKey.importSource(reality) as? SubscriptionImport.Local)?.nodes?.nodes?.size, 1)
+    eq("импорт списка Base64", (SubscriptionKey.importSource(b64("$reality\n$reality")) as? SubscriptionImport.Local)?.nodes?.nodes?.size, 2)
+    eq("импорт Xray JSON", (SubscriptionKey.importSource(profile) as? SubscriptionImport.Local)?.nodes?.nodes?.size, 2)
+    eq("незащищённая подписка и чужой протокол", listOf("http://provider.example/token", "https://user@provider.example/token", "happ://connect", "file:///tmp/config").map(SubscriptionKey::importSource), List(4) { null })
     eq("не ключ", SubscriptionKey.normalize("vless://uuid@host:443") to SubscriptionKey.normalize("мой ключ"), null to null)
     eq("вход по ключу у STEALTHNET", RemoteConfig.parse("""{"version":1,"api":{"botType":"stealthnet"}}""").keyLogin, true)
     eq("вход по ключу выключен", RemoteConfig.parse("""{"version":1,"api":{"botType":"stealthnet"},"login":{"subscriptionKey":false}}""").keyLogin, false)

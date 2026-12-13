@@ -81,7 +81,9 @@ internal fun NetworkRestrictionBadge(tunActive: Boolean, notify: (String) -> Uni
             val result = NetworkRestrictions.measure(probe.direct)
             checkedAt = System.nanoTime()
             checkedNetwork = probe.key
-            status = if (withContext(Dispatchers.IO) { networkProbe().key == probe.key }) result else NetworkRestriction.INCONCLUSIVE
+            val confirmed = if (withContext(Dispatchers.IO) { networkProbe().key == probe.key }) result else NetworkRestriction.INCONCLUSIVE
+            NetworkRestrictions.recordResult(confirmed)
+            status = confirmed
         }
         val timer = flow {
             emit(false)

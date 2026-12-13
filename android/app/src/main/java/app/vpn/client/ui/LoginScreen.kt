@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,9 +87,9 @@ fun LoginScreen(
 ) {
     BackHandler(enabled = onBackToVpn != null && !state.busy) { onBackToVpn?.invoke() }
     val tabs = buildList {
+        if (config.keyLogin && onBackToVpn == null) add(LoginTab.KEY)
         if (config.emailLogin) add(LoginTab.EMAIL)
         if (config.telegramLogin) add(LoginTab.TELEGRAM)
-        if (config.keyLogin && onBackToVpn == null) add(LoginTab.KEY)
     }
     var selectedName by rememberSaveable { mutableStateOf(tabs.firstOrNull()?.name.orEmpty()) }
     var registering by rememberSaveable { mutableStateOf(false) }
@@ -165,17 +164,6 @@ fun LoginScreen(
             }
         }
     }
-}
-
-@Composable
-fun ConnectedAccountPrompt(onConfirm: () -> Unit, onLater: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onLater,
-        title = { Text("Подтвердите вход в аккаунт") },
-        text = { Text("VPN уже подключён. Войдите по почте и паролю или через Telegram, чтобы открыть данные и управление подпиской.") },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Подтвердить вход") } },
-        dismissButton = { TextButton(onClick = onLater) { Text("Позже") } },
-    )
 }
 
 /** Вкладки входа: светящаяся подложка плавно переезжает к выбранной. */
@@ -365,11 +353,12 @@ private fun KeyForm(state: UiState, onKey: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     var key by remember { mutableStateOf("") }
-    val invalid = key.isNotBlank() && SubscriptionKey.normalize(key) == null
+    val invalid = androidx.compose.runtime.remember(key) { key.isNotBlank() && SubscriptionKey.importSource(key) == null }
+    val happEncrypted = key.trim().startsWith("happ://crypt", ignoreCase = true)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Вставьте ссылку на подписку.", fontSize = 14.sp, color = colors.onSurfaceVariant)
+        Text("Вставьте ссылку на подписку или ключ VPN-сервера.", fontSize = 14.sp, color = colors.onSurfaceVariant)
         LoginField(key, { key = it }, "Ключ подписки", TabIcons.Key, KeyboardType.Uri)
-        if (invalid) Text("Нужна ссылка вида https://…/sub/…", fontSize = 13.sp, color = colors.error)
+        if (invalid) Text(if (happEncrypted) "Попросите у провайдера обычную HTTPS-ссылку для импорта в КВН." else "Поддерживаются HTTPS-подписки и ключи VLESS, VMess, Trojan и Shadowsocks.", fontSize = 13.sp, color = colors.error)
         BrandTextButton(onClick = { clipboard.getText()?.text?.let { key = it.trim() } }, modifier = Modifier.fillMaxWidth()) {
             Text("Вставить из буфера обмена")
         }

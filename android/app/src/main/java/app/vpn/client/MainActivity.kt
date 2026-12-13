@@ -47,7 +47,7 @@ import app.vpn.client.ui.BrandBackground
 import app.vpn.client.ui.rwAppearance
 import app.vpn.client.ui.BrandTheme
 import app.vpn.client.ui.BypassScreen
-import app.vpn.client.ui.IosTabBar
+import app.vpn.client.ui.ClientTabBar
 import app.vpn.client.ui.WebCabinet
 import app.vpn.client.vpn.TunnelState
 import app.vpn.client.ui.WebCabinetError
@@ -57,8 +57,6 @@ import app.vpn.client.ui.CyberBackdrop
 import app.vpn.client.ui.CyberTheme
 import app.vpn.client.ui.CyberToastHost
 import app.vpn.client.ui.SplashOverlay
-import app.vpn.client.ui.TabIcons
-import app.vpn.client.ui.TabItem
 import app.vpn.client.ui.CabinetScreen
 import app.vpn.client.ui.HomeScreen
 import app.vpn.client.ui.LoginScreen
@@ -237,15 +235,7 @@ open class MainActivity : ComponentActivity() {
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var splash by rememberSaveable { mutableStateOf(!loggedIn || state.nodes.isEmpty()) }
             var showBypassIntro by remember { mutableStateOf(!television && (application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
-            val keyOnly = state.subscription?.id == "imported"
-            var confirmAccount by remember { mutableStateOf(false) }
-            var accountPromptDismissed by remember { mutableStateOf(false) }
-            LaunchedEffect(keyOnly) {
-                if (!keyOnly) {
-                    confirmAccount = false
-                    accountPromptDismissed = false
-                }
-            }
+            val keyOnly = state.subscriptionOnly
             var dismissedUpdate by rememberSaveable { mutableStateOf(-1L) }
             var cabinetPath by rememberSaveable { mutableStateOf(CABINET_HOME) }
             var telegramReminderDismissed by remember(loggedIn, state.profile?.id, state.loginOpening) { mutableStateOf(false) }
@@ -273,16 +263,16 @@ open class MainActivity : ComponentActivity() {
             LaunchedEffect(state.openNewsTab) {
                 if (state.openNewsTab) {
                     vm.consumeOpenNews()
-                    tab = 2
+                    if (!keyOnly) tab = 2
                 }
             }
             LaunchedEffect(state.openCabinet) {
                 if (state.openCabinet) {
                     vm.consumeOpenCabinet()
-                    tab = 1
+                    if (!keyOnly) tab = 1
                 }
             }
-        app.vpn.client.ui.RwActionDialogs(state, vm::confirmRwAction, vm::cancelRwConfirmation, vm::confirmRwEmail)
+        if (!keyOnly) app.vpn.client.ui.RwActionDialogs(state, vm::confirmRwAction, vm::cancelRwConfirmation, vm::confirmRwEmail)
             LaunchedEffect(state.message) {
                 state.message?.let {
                     snackbar.showSnackbar(it)
@@ -292,7 +282,7 @@ open class MainActivity : ComponentActivity() {
             LaunchedEffect(state.openNativePage) {
     state.openNativePage?.let { path ->
         vm.consumeNativePage()
-        when {
+        if (!keyOnly) when {
             path.contains("roulette") -> tab = 9
             path.contains("referral") -> tab = 10
             path.contains("profile") -> tab = 3
@@ -305,18 +295,11 @@ open class MainActivity : ComponentActivity() {
             LaunchedEffect(state.paymentUrl) {
                 state.paymentUrl?.let {
                     vm.consumePaymentUrl()
-                    openExternal(it)
+                    if (!keyOnly) openExternal(it)
                 }
             }
 
             BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; (application as VpnApp).store.put("appearance_dark_v3", darkAppearance.toString()) }) {
-                if (keyOnly && tunnel is TunnelState.Connected && !accountPromptDismissed && !confirmAccount &&
-                    !splash && !showBypassIntro && state.update?.mandatory != true && (config.emailLogin || config.telegramLogin)) {
-                    app.vpn.client.ui.ConnectedAccountPrompt(
-                        onConfirm = { accountPromptDismissed = true; confirmAccount = true },
-                        onLater = { accountPromptDismissed = true },
-                    )
-                }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
                         state.configFailed -> Column(
@@ -337,17 +320,8 @@ open class MainActivity : ComponentActivity() {
                             containerColor = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onBackground,
                             bottomBar = {
-                                if (loggedIn && !confirmAccount) {
-                                    IosTabBar(
-                                        items = buildList {
-                                            add(TabItem("Главная", TabIcons.Home))
-                                            add(TabItem("Новости", TabIcons.News))
-                                            add(TabItem("Профиль", TabIcons.Account))
-                                            add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
-                                        },
-                                        selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7, 11 -> 3; else -> 0 },
-                                        onSelect = { index -> tab = listOf(0, 2, 3, 4)[index] },
-                                    )
+                                if (loggedIn) {
+                                    ClientTabBar(keyOnly, tab, state.update != null) { tab = it }
                                 }
                             },
                         ) { padding ->
@@ -358,7 +332,7 @@ open class MainActivity : ComponentActivity() {
                                         onBack = { tab = if (loggedIn) 4 else 0 },
                                     )
                                     tab == 6 -> BypassScreen(state, vm::loadInstalledApps, vm::toggleBypass) { tab = 0 }
-                                    (!loggedIn || (keyOnly && confirmAccount)) -> LoginScreen(
+                                    !loggedIn -> LoginScreen(
                                         config, state,
                                         onEmail = vm::loginEmail,
                                         onRegister = vm::register,
@@ -368,15 +342,14 @@ open class MainActivity : ComponentActivity() {
                                         onVerifyRegistration = vm::verifyRegistration,
                                         onTelegram = { vm.loginTelegram(::openExternal) },
                                         onCancelTelegram = vm::cancelTelegram,
-                                        onBackToVpn = if (keyOnly) ({ vm.cancelTelegram(); confirmAccount = false }) else null,
                                         onKey = vm::loginKey,
                                         onScanQr = if (television) null else ::scanQr,
                                         onReceiveTv = if (television) ({ tab = 11 }) else null,
                                     )
                                     tab == 11 -> app.vpn.client.ui.TvTransferScreen(
-                                        state.subscription?.subscriptionUrl, config.appName, ::scanQr, vm::loginKey, { tab = 4 },
+                                        state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }, config.appName, ::scanQr, vm::loginKey, { tab = 4 },
                                     )
-                                    tab == 0 -> HomeScreen(
+                                    (tab == 0 || (keyOnly && tab !in listOf(4, 5, 6, 11))) -> HomeScreen(
                                         config, state, tunnel, logoUrl,
                                         onConnect = ::requestConnect,
                                         onDisconnect = vm::disconnect,
@@ -429,7 +402,6 @@ open class MainActivity : ComponentActivity() {
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openExternal,
                                     onLogout = { vm.logout(); tab = 0 }, onBack = { tab = 0 },
-                                    onConfirmAccount = if (config.emailLogin || config.telegramLogin) ({ confirmAccount = true }) else null,
                                 )
                                 tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
                                     state, vm::refreshCabinet, vm::selectSubscription, vm::buyExtraOption,
@@ -441,7 +413,8 @@ open class MainActivity : ComponentActivity() {
                                         updateBadge = if (state.update != null) "Новая версия" else null,
                                         onOpenUpdates = { tab = 5 },
                                         onOpenAndroidTv = { tab = 11 },
-                                        onOpenCabinetBrowser = ::openCabinetInBrowser,
+                                        subscriptionOnly = keyOnly,
+                                        onOpenCabinetBrowser = if (keyOnly) null else ::openCabinetInBrowser,
                                         onOpenLink = ::openExternal,
                                         onLogout = {
                                             vm.logout()
@@ -516,7 +489,7 @@ open class MainActivity : ComponentActivity() {
             )
                 if (loggedIn && !splash && !state.deviceLimitDismissed && state.deviceLimitSubscription?.id != null &&
                     state.deviceLimitSubscription?.id == state.selectedSubscriptionId) {
-                    app.vpn.client.ui.DeviceLimitDialog(state.busy, vm::dismissDeviceLimit, vm::clearDevices)
+                    app.vpn.client.ui.DeviceLimitDialog(state.busy, vm::dismissDeviceLimit, if (keyOnly) null else vm::clearDevices)
                 }
                 val readyUpdate = state.update?.takeIf { state.updateDownload.ready }
                 LaunchedEffect(readyUpdate?.versionCode, splash, lifecycleOwner, showBypassIntro, showLoginDetails, showTelegramReminder) {
@@ -534,7 +507,7 @@ open class MainActivity : ComponentActivity() {
                 onLater = { (application as VpnApp).store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
                 if (loggedIn && !splash && !showBypassIntro && !showLoginDetails && !showTelegramReminder && state.update?.mandatory != true) {
-                    state.newsAlerts.firstOrNull()?.let { news ->
+                    state.newsAlerts.firstOrNull()?.takeUnless { keyOnly }?.let { news ->
                         app.vpn.client.ui.NewsAlertDialog(news, vm::dismissNewsAlert) {
                             vm.dismissNewsAlert()
                             vm.openNews(news)

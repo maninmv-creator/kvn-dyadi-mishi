@@ -25,7 +25,14 @@ data class SubscriptionMeta(
     val updateIntervalHours: Int?,
     val supportUrl: String?,
     val announce: String?,
-)
+    val remnawaveUserId: String? = null,
+) {
+    fun remainingDays(nowEpochSeconds: Long): Long? {
+        val expires = expireEpochSeconds?.takeIf { it > 0 } ?: return null
+        val remaining = expires - nowEpochSeconds
+        return if (remaining <= 0) 0 else (remaining - 1) / 86_400 + 1
+    }
+}
 
 /** Разбирает ответ подписки: JSON-профили Xray, base64-список ссылок или обычный список ссылок. */
 object SubscriptionParser {
@@ -290,7 +297,19 @@ object SubscriptionParser {
             updateIntervalHours = headers["profile-update-interval"]?.trim()?.toIntOrNull(),
             supportUrl = headers["support-url"],
             announce = headers["announce"]?.let(::decodeHeaderText),
+            remnawaveUserId = headers["x-remnawave-user-id"]?.trim()
+                ?.takeIf { id -> id.all { it in '0'..'9' } }
+                ?.toLongOrNull()?.takeIf { it > 0 }?.toString(),
         )
+    }
+
+    fun encodeMetaHeaders(headers: Map<String, String>): String = Json.write(headers.filterKeys {
+        it in setOf("subscription-userinfo", "profile-title", "profile-update-interval", "support-url", "announce", "x-remnawave-user-id")
+    })
+
+    fun decodeMetaHeaders(raw: String?): SubscriptionMeta {
+        val headers = raw?.let { runCatching { Json.parse(it).asObj() }.getOrNull() }.orEmpty()
+        return parseMeta(headers.mapNotNull { (name, value) -> (value as? String)?.let { name to it } }.toMap())
     }
 
     private fun decodeHeaderText(v: String): String =

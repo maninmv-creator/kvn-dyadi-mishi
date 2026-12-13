@@ -16,12 +16,14 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
         (config().botType == "stealthnet" && runCatching { java.net.URI(config().cabinetBaseUrl).host }.getOrNull() == "unclemisha.ru")
     val loggedIn: StateFlow<Boolean> = session.loggedIn
 
+    val subscriptionOnly: Boolean get() = session.subscriptionOnly
+
     fun logout() = session.clear()
 
     fun syncBackend() {
         val type = if (usesRw()) "rw" else config().botType
         if (session.botType != type) {
-            if (session.botType != null) session.clear()
+            if (session.botType != null && !subscriptionOnly) session.clear()
             session.botType = type
         }
     }
@@ -40,12 +42,15 @@ class Cabinet(http: OkHttpClient, store: SecureStore, private val config: () -> 
     override suspend fun confirmEmail(code: String) = active.confirmEmail(code)
     override suspend fun register(email: String, password: String) = active.register(email, password)
     override suspend fun verifyRegistration(link: String) = active.verifyRegistration(link)
-    override suspend fun loginKey(key: String) = active.loginKey(key)
+    override suspend fun loginKey(key: String) {
+        syncBackend()
+        rw.loginKey(key)
+    }
     override suspend fun news() = active.news()
     override suspend fun newsBody(slug: String) = active.newsBody(slug)
     override suspend fun requestTelegramLogin() = active.requestTelegramLogin()
     override suspend fun awaitTelegramLogin(login: TelegramLogin) = active.awaitTelegramLogin(login)
-    override suspend fun subscriptions() = active.subscriptions()
+    override suspend fun subscriptions() = if (subscriptionOnly) rw.subscriptions() else active.subscriptions()
     override suspend fun connectionUrl(subscription: app.vpn.core.Subscription) = active.connectionUrl(subscription)
     override suspend fun accountProfile() = active.accountProfile()
     override suspend fun extraOptions() = active.extraOptions()

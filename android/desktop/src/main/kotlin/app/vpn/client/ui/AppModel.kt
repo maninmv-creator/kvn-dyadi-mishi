@@ -37,6 +37,8 @@ import app.vpn.core.RemoteConfig
 import app.vpn.core.ServerNode
 import app.vpn.core.Subscription
 import app.vpn.core.SubscriptionMeta
+import app.vpn.core.SubscriptionImport
+import app.vpn.core.SubscriptionKey
 import app.vpn.core.SubscriptionParser
 import app.vpn.core.SupportTicket
 import app.vpn.core.SupportTicketDetail
@@ -67,6 +69,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 data class UiState(
+    val subscriptionOnly: Boolean = false,
     val configReady: Boolean = false,
     val configFailed: Boolean = false,
     val refreshing: Boolean = false,
@@ -150,6 +153,7 @@ fun daysLeft(iso: String?): Long? {
 class AppModel(private val notify: (String, String) -> Unit, private val openLink: (String) -> Unit, private val autoConnectOnStartup: Boolean = false) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build()
+    private val subscriptionHttp by lazy { http.newBuilder().followSslRedirects(false).build() }
     val store = SecureStore()
 
     private val _config = MutableStateFlow(
@@ -173,6 +177,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     private val _state = MutableStateFlow(
         UiState(
+            subscriptionOnly = cabinet.subscriptionOnly,
             configReady = true, // Bundled configuration can render login while the network refreshes.
             selectedNodeId = store.get(KEY_NODE),
             selectedSubscriptionId = store.get(KEY_SUB),
@@ -209,9 +214,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             store.put("traffic_mode_v2", "true")
         }
         // Сохранённые серверы видны сразу, пока подписка обновляется по сети.
-        if (loggedIn.value) store.get(KEY_SUB_CACHE)?.let { SubscriptionParser.parse(it) }?.let { c ->
-            _state.update { it.copy(nodes = c.nodes, skippedNodes = c.skipped, fromCache = true) }
-        }
+        if (loggedIn.value) useCache()
         scope.launch {
             withContext(Dispatchers.IO) { app.vpn.client.data.DesktopStartup.configure(_state.value.autoStartEnabled) }
         }
@@ -256,7 +259,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         scope.launch {
             while (true) {
                 posts.fetch()?.let { list ->
-                    val unseen = posts.takeUnseen(list)
+                    val unseen = posts.takeUnseen(list).filterNot { it.news && cabinet.subscriptionOnly }
                     val news = if (newsWindowVisible && loggedIn.value) unseen.filter { it.news } else emptyList()
                     if (news.isNotEmpty()) _state.update { it.copy(newsAlerts = it.newsAlerts + news.map { post -> post.toNews() }) }
                     (unseen - news.toSet()).forEach { notify(it.title, it.text) }
@@ -441,7 +444,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     fun refreshCabinet() { scope.launch { loadCabinet() } }
 
     private suspend fun loadCabinet() {
-        if (_state.value.cabinetLoading || !loggedIn.value) return
+        if (_state.value.cabinetLoading || !loggedIn.value || cabinet.subscriptionOnly) return
         _state.update { it.copy(cabinetLoading = true, profileLoading = true) }
         try {
             kotlinx.coroutines.coroutineScope {
@@ -471,22 +474,34 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         null
     }
 
-    private fun useCache() {
-        val parsed = store.get(KEY_SUB_CACHE)?.let { SubscriptionParser.parse(it) }?.takeIf { it.nodes.isNotEmpty() } ?: return
-        _state.update { it.copy(nodes = parsed.nodes, skippedNodes = parsed.skipped, fromCache = true) }
+    private fun useCache() = synchronized(accountCacheLock) {
+        val parsed = store.get(KEY_SUB_CACHE)?.let { SubscriptionParser.parse(it) }?.takeIf { it.nodes.isNotEmpty() } ?: return@synchronized
+        val meta = SubscriptionParser.decodeMetaHeaders(store.get(KEY_SUB_META))
+        _state.update { it.copy(nodes = parsed.nodes, skippedNodes = parsed.skipped, meta = meta, fromCache = true) }
     }
 
     private suspend fun loadNodes(sub: Subscription) {
-        val url = sub.subscriptionUrl?.takeIf { it.isNotBlank() } ?: cabinet.connectionUrl(sub)
+        val source = sub.subscriptionUrl?.takeIf { it.isNotBlank() } ?: cabinet.connectionUrl(sub)
             ?: throw ApiException(0, "Сервис не вернул ссылку. Проверьте статус подписки в личном кабинете.")
         if (!loggedIn.value || _state.value.selectedSubscriptionId != sub.id) return
+        val url = if (_state.value.subscriptionOnly) when (val input = SubscriptionKey.importSource(source)) {
+            is SubscriptionImport.Local -> {
+                _state.update { state ->
+                    state.copy(nodes = input.nodes.nodes, skippedNodes = input.nodes.skipped, meta = null,
+                        fromCache = false, subscriptionUpdatedAt = System.currentTimeMillis())
+                }
+                return
+            }
+            is SubscriptionImport.Remote -> input.url
+            null -> throw ApiException(0, "Не удалось открыть ключ подписки.")
+        } else source
         if (url.startsWith("happ://")) throw ApiException(0, "Панель шифрует ссылки для Happ. Отключите это шифрование, чтобы приложение получило серверы.")
         if (!url.startsWith("https://")) throw ApiException(0, "Адрес подписки должен начинаться с https://")
         try {
             fetchSubscription(url)
             _state.update { state ->
                 if (state.subscription != sub) state else state.copy(
-                    subscriptions = state.subscriptions.map { if (it.id == sub.id) it.copy(subscriptionUrl = url) else it },
+                    subscriptions = state.subscriptions.map { if (it.id == sub.id && !state.subscriptionOnly) it.copy(subscriptionUrl = url) else it },
                     deviceLimitSubscription = state.deviceLimitSubscription?.takeUnless { it.id == sub.id },
                 )
             }
@@ -509,18 +524,19 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                     .header("x-ver-os", System.getProperty("os.version").orEmpty().filter { it.code in 32..126 })
                     .header("x-device-model", "PC")
                     .build()
-                http.newCall(request).execute().use { r ->
+                subscriptionHttp.newCall(request).execute().use { r ->
                     if (r.header("x-hwid-max-devices-reached").equals("true", ignoreCase = true)) throw DeviceLimitReached()
                     if (!r.isSuccessful) throw ApiException(r.code, if (r.code == 403 || r.code == 404) "Подписка не найдена или превышен лимит устройств." else "Сервер подписки вернул ошибку ${r.code}.")
                     val body = r.body?.string().orEmpty()
                     val parsed = SubscriptionParser.parse(body)
                     if (parsed.nodes.isEmpty()) throw ApiException(0, "В подписке нет поддерживаемых серверов.")
+                    val headers = r.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
                     synchronized(accountCacheLock) {
                         if (expectedGeneration != accountGeneration) throw CancellationException("Account changed")
                         store.put(KEY_SUB_CACHE, body)
+                        store.put(KEY_SUB_META, SubscriptionParser.encodeMetaHeaders(headers))
                         store.put(KEY_SUB_URL, url)
                     }
-                    val headers = r.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
                     parsed to SubscriptionParser.parseMeta(headers)
                 }
             } catch (e: java.io.IOException) {
@@ -559,14 +575,15 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         tunnelController.stop()
         synchronized(accountCacheLock) {
             accountGeneration++
-            for (key in listOf(KEY_SUB_CACHE, KEY_SUB_URL, KEY_NODE, KEY_SUB, KEY_SENT)) store.put(key, null)
+            for (key in listOf(KEY_SUB_CACHE, KEY_SUB_META, KEY_SUB_URL, KEY_NODE, KEY_SUB, KEY_SENT)) store.put(key, null)
         }
-        _state.update { it.copy(profile = null, balance = null, telegramLinked = null, extraOptions = null,
+        _state.update { it.copy(subscriptionOnly = cabinet.subscriptionOnly, profile = null, balance = null, telegramLinked = null, extraOptions = null,
             subscriptions = emptyList(), selectedSubscriptionId = null, subscriptionsLoaded = false, nodes = emptyList(),
             selectedNodeId = null, meta = null, pings = emptyMap(), subscriptionUpdatedAt = null,
             options = null, methods = emptyList(), trial = null, referralInfo = null, rouletteInfo = null,
             rouletteResult = null, rouletteEnabled = false, tickets = emptyList(), openTicket = null,
             devices = emptyList(), deviceOffers = emptyList(), devicesLoaded = false,
+            deviceLimitSubscription = null, deviceLimitDismissed = false,
             confirmationText = null, emailCodeRequired = false, authCodeRequired = false, passwordResetEmail = null) }
     }
     fun loginEmail(email: String, password: String) = action {
@@ -722,7 +739,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         cabinet.logout()
         cabinetToken = null
         cabinetWindow.clearData()
-        for (key in listOf(KEY_SUB_CACHE, KEY_SUB_URL, KEY_NODE, KEY_SUB, KEY_SENT)) store.put(key, null)
+        for (key in listOf(KEY_SUB_CACHE, KEY_SUB_META, KEY_SUB_URL, KEY_NODE, KEY_SUB, KEY_SENT)) store.put(key, null)
         _state.value = UiState(configReady = true, mode = _state.value.mode, autoStartEnabled = _state.value.autoStartEnabled, bypassApps = _state.value.bypassApps)
     }
 
@@ -996,6 +1013,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         const val POST_POLL_MIN_MS = 25_000L
         const val KEY_NODE = "selected_node"
         const val KEY_SUB = "selected_subscription"
+        const val KEY_SUB_META = "subscription_meta_headers"
         const val KEY_SUB_CACHE = "subscription_cache"
         const val KEY_SUB_URL = "subscription_url"
         const val KEY_MODE = "tunnel_mode"

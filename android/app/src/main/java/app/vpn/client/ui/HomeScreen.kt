@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.vpn.client.vpn.Tunnel
 import app.vpn.client.vpn.TunnelState
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.RemoteConfig
@@ -121,7 +123,7 @@ fun HomeScreen(
     val textColor = if (space) Color.White else MaterialTheme.colorScheme.onBackground
     val mutedColor = if (space) Color(0xFFBAA58B) else MaterialTheme.colorScheme.onSurfaceVariant
     val hasSubscriptionCard = state.subscription != null && "expiry" in config.homeBlocks
-    val needsPlan = state.needsPlan && state.nodes.isEmpty()
+    val needsPlan = !state.subscriptionOnly && state.needsPlan && state.nodes.isEmpty()
     val hadPlan = state.hadPlan
     val hasServers = "server" in config.homeBlocks && !(needsPlan && state.nodes.isEmpty())
     BackHandler(enabled = expanded) { expanded = false }
@@ -155,11 +157,11 @@ fun HomeScreen(
                     Text("Доступна версия ${update.versionName}. Нажмите, чтобы обновить.", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(14.dp))
                 }
             }
-            ExpiryBanner(config, state, onBuy)
+            if (!state.subscriptionOnly) ExpiryBanner(config, state, onBuy)
 
             for (block in config.homeBlocks) when (block) {
                 "connect" -> {
-                    ConnectButton(config, tunnel, logoUrl, textColor, mutedColor, needsPlan, hadPlan, onBuy, onConnect, onDisconnect)
+                    ConnectButton(config, tunnel, logoUrl, textColor, mutedColor, needsPlan, hadPlan, onBuy, onConnect, onDisconnect, onNetworkNotice)
                     if (tunnel is TunnelState.Connected) {
                         SpeedPulse(state.speed ?: Speed(0, 0))
                     } else if (tunnel is TunnelState.Failed && tunnel.blocksTraffic) {
@@ -173,7 +175,7 @@ fun HomeScreen(
                 }
                 "traffic" -> Unit // Трафик и пинг показаны под ID без отдельной карточки.
                 "expiry" -> HomeAccountSummary(state, onClearDevices, onOpenBalance, onLoadDevices, onDeleteDevice, onBuyDevices, onBuy, onOpenOptions)
-                "buy" -> if (state.subscription?.id != "imported") Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                "buy" -> if (!state.subscriptionOnly) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     onOpenRoulette?.let { GradientButton("Рулетка удачи", it, highlight = true) }
                     if (!hasSubscriptionCard) {
                         GradientButton(config.text("buy"), onBuy)
@@ -181,10 +183,10 @@ fun HomeScreen(
                     }
                 }
                 "support" -> {
-                    ManualSetupCard(state.subscription?.subscriptionUrl, onCopyConnection, onShareConnection)
-                    if (state.subscription?.id != "imported") onOpenReferrals?.let { GradientButton("Рефералы", it) }
-                    val url = config.supportUrl.ifEmpty { state.meta?.supportUrl.orEmpty() }
-                    if (config.supportTickets) {
+                    ManualSetupCard(state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) || !state.subscriptionOnly }, onCopyConnection, onShareConnection)
+                    if (!state.subscriptionOnly) onOpenReferrals?.let { GradientButton("Рефералы", it) }
+                    val url = state.supportLink(config)
+                    if (config.supportTickets && !state.subscriptionOnly) {
                         BrandTextButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }
                     } else if (url.isNotEmpty()) {
                         BrandTextButton(onClick = { onSupport(url) }, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }
@@ -280,7 +282,7 @@ private fun ExpiryBanner(config: RemoteConfig, state: UiState, onBuy: () -> Unit
 
 @Composable
 private fun CompactTrafficAndPing(state: UiState, color: Color) {
-    val sub = state.subscription?.takeUnless { it.id == "imported" }
+    val sub = state.subscription?.takeUnless { state.subscriptionOnly }
     val meta = state.meta
     val used = sub?.trafficUsedGb ?: meta?.takeIf { it.uploadBytes != null || it.downloadBytes != null }?.let { ((it.uploadBytes ?: 0) + (it.downloadBytes ?: 0)) / GIB }
     val total = sub?.trafficLimitGb ?: meta?.totalBytes?.let { it / GIB }
@@ -299,12 +301,13 @@ private fun CompactTrafficAndPing(state: UiState, color: Color) {
         state.pings[node.id] == null -> "нет ответа"
         else -> "${state.pings[node.id]} мс"
     }
-    Text("Трафик: $traffic    Пинг: $ping", fontSize = 12.sp, lineHeight = 18.sp,
+    val pingLabel = if (state.subscriptionOnly) "Пинг с устройства" else "Пинг"
+    Text("Трафик: $traffic    $pingLabel: $ping", fontSize = 12.sp, lineHeight = 18.sp,
         color = color, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
-private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: String, textColor: Color, mutedColor: Color, needsPlan: Boolean, hadPlan: Boolean, onBuy: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: String, textColor: Color, mutedColor: Color, needsPlan: Boolean, hadPlan: Boolean, onBuy: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, notify: (String) -> Unit) {
     val active = tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting
     val askPlan = needsPlan && !active
     // Без подписки разрешение на VPN не запрашиваем: подключаться пока нечему.
@@ -313,6 +316,10 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
     val title: String
     val subtitle: String
     val titleColor: androidx.compose.ui.graphics.Color
+    val trial by Tunnel.engineTrial.collectAsState()
+    val onEngineClick: (() -> Unit)? = if (tunnel is TunnelState.Connected && trial == null) ({
+        if (!Tunnel.tryOtherEngine()) notify("При БС работает только Go.")
+    }) else null
     when {
         askPlan -> {
             title = if (hadPlan) "Подписка закончилась" else "Нет активной подписки"
@@ -321,7 +328,11 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
         }
         tunnel is TunnelState.Connected -> {
             title = config.text("connected")
-            subtitle = "Ядро: Авто (${tunnel.engine}) · Нажмите, чтобы отключить"
+            subtitle = when {
+                trial == null -> "Ядро: Авто (${tunnel.engine})"
+                trial?.endsAt == null -> "Ядро: ${tunnel.engine} · Переключаем…"
+                else -> "Ядро: ${tunnel.engine} · Проба на 1 мин"
+            }
             titleColor = config.c("success")
         }
         tunnel == TunnelState.Connecting -> {
@@ -343,7 +354,7 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
     }
     if (config.connectButton == "pill") {
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = titleColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        Text(subtitle, fontWeight = FontWeight.SemiBold, color = mutedColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text(subtitle, fontWeight = FontWeight.SemiBold, color = mutedColor, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().subtitleAction(onEngineClick))
         if (!askPlan) GradientButton(if (active) config.text("disconnect") else config.text("connect"), onClick)
     } else {
         val phase = when (tunnel) {
@@ -351,6 +362,6 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
             TunnelState.Connecting -> OrbPhase.CONNECTING
             else -> OrbPhase.IDLE
         }
-        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick)
+        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick, onSubtitleClick = onEngineClick)
     }
 }

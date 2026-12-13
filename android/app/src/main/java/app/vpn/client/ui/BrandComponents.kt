@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
@@ -125,6 +126,22 @@ data class TabItem(val title: String, val icon: ImageVector, val badge: Boolean 
 
 /** Нижнее меню: плавающая панель из значков, активная вкладка выделена светящимся кругом. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun ClientTabBar(subscriptionOnly: Boolean, tab: Int, updateAvailable: Boolean, onSelect: (Int) -> Unit) {
+    val items = buildList {
+        add(0 to TabItem("Главная", TabIcons.Home))
+        if (!subscriptionOnly) {
+            add(2 to TabItem("Новости", TabIcons.News))
+            add(3 to TabItem("Профиль", TabIcons.Account))
+        }
+        add(4 to TabItem("Ещё", TabIcons.More, badge = updateAvailable))
+    }
+    val section = if (tab in listOf(5, 6, 7, 11)) 4 else tab
+    IosTabBar(items.map { it.second }, items.indexOfFirst { it.first == section }.coerceAtLeast(0)) {
+        onSelect(items[it].first)
+    }
+}
+
 @Composable
 fun IosTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -312,8 +329,18 @@ fun BrandTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled:
 
 @Composable
 fun HomeAccountSummary(state: UiState, onClearDevices: () -> Unit, onBalance: () -> Unit, onLoadDevices: () -> Unit, onDeleteDevice: (app.vpn.core.DeviceInfo) -> Unit, onBuyDevices: (app.vpn.core.DeviceOffer) -> Unit, onRenew: () -> Unit, onExtras: (() -> Unit)?) {
+    if (state.subscriptionOnly) {
+        val remaining = state.meta?.remainingDays(System.currentTimeMillis() / 1000)
+        val label = if (state.meta?.expireEpochSeconds == 0L) "Без срока" else remaining?.toString() ?: "—"
+        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Осталось дней", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            }
+        }
+        return
+    }
     val sub = state.subscription
-    if (sub?.id == "imported") return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (sub != null) {
             SubscriptionSummaryCard(sub, onRenew, onExtras)
@@ -386,8 +413,15 @@ private fun SubscriptionSummaryCard(sub: app.vpn.core.Subscription, onRenew: () 
     }
 }
 
+internal fun UiState.supportLink(config: app.vpn.core.RemoteConfig): String {
+    if (!subscriptionOnly) return config.supportUrl.ifEmpty { meta?.supportUrl.orEmpty() }
+    return sequenceOf(meta?.supportUrl, config.supportUrl)
+        .filterNotNull().firstOrNull { it.startsWith("https://", ignoreCase = true) }
+        ?: "https://t.me/Uncle_Misha_M_bot"
+}
+
 internal val UiState.remnawaveId: String?
-    get() = subscription?.remnawaveId ?: profile?.remnawaveUuid
+    get() = if (subscriptionOnly) meta?.remnawaveUserId else subscription?.remnawaveId ?: profile?.remnawaveUuid
 
 @Composable
 fun RemnaClientId(state: UiState, host: String) {
@@ -418,12 +452,12 @@ fun RemnaClientId(state: UiState, host: String) {
 }
 
 @Composable
-fun DeviceLimitDialog(busy: Boolean, onDismiss: () -> Unit, onClear: () -> Unit) {
+fun DeviceLimitDialog(busy: Boolean, onDismiss: () -> Unit, onClear: (() -> Unit)?) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Нет свободных мест для нового устройства") },
-        text = { Text("Все места в этой подписке заняты. Можно очистить список устройств и загрузить подписку на этом устройстве.") },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onClear, enabled = !busy) { Text("Очистить устройства") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss, enabled = !busy) { Text("Отмена") } },
+        text = { Text(if (onClear == null) "Все места в этой подписке заняты. Освободите место в личном кабинете или обратитесь в поддержку." else "Все места в этой подписке заняты. Можно очистить список устройств и загрузить подписку на этом устройстве.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onClear ?: onDismiss, enabled = !busy) { Text(if (onClear == null) "ОК" else "Очистить устройства") } },
+        dismissButton = { if (onClear != null) androidx.compose.material3.TextButton(onClick = onDismiss, enabled = !busy) { Text("Отмена") } },
     )
 }

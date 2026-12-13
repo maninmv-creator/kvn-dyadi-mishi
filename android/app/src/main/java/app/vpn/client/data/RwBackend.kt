@@ -132,10 +132,16 @@ class RwBackend(private val api: ApiTransport, private val session: Session) : C
         signupEmail = null; signupToken = null
     }
     override suspend fun loginKey(key: String) {
-        val url = SubscriptionKey.normalize(key)?.takeIf { it.startsWith("https://") }
-            ?: throw ApiException(0, "Вставьте HTTPS-ссылку подписки.")
+        if (SubscriptionKey.importSource(key) == null) {
+            val message = if (key.trim().startsWith("happ://crypt", ignoreCase = true)) {
+                "Эта ссылка открывается в Happ. Попросите у провайдера обычную HTTPS-ссылку на подписку."
+            } else {
+                "Вставьте HTTPS-ссылку подписки или ключ поддерживаемого VPN-сервера."
+            }
+            throw ApiException(0, message)
+        }
         pendingAction = null; pendingEmail = null; promoCode = null; spinRequestId = null; lastSpinResult = null
-        session.signInSubscription(url)
+        session.signInSubscription(key.trim())
     }
     override suspend fun requestTelegramLogin(): TelegramLogin {
         val o = request("POST", "/client/auth/telegram", emptyMap(), false).body.asObj()

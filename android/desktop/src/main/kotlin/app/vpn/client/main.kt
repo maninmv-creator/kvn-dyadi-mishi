@@ -45,11 +45,9 @@ import app.vpn.client.ui.BrandBackground
 import app.vpn.client.ui.rwAppearance
 import app.vpn.client.ui.BrandTheme
 import app.vpn.client.ui.BypassScreen
-import app.vpn.client.ui.IosTabBar
+import app.vpn.client.ui.ClientTabBar
 import app.vpn.client.ui.NewsScreen
 import app.vpn.client.ui.SplashOverlay
-import app.vpn.client.ui.TabIcons
-import app.vpn.client.ui.TabItem
 import app.vpn.client.ui.CabinetScreen
 import app.vpn.client.ui.HomeScreen
 import app.vpn.client.ui.LoginScreen
@@ -220,22 +218,14 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         var tab by remember { mutableIntStateOf(0) }
         var splash by remember { mutableStateOf(true) }
         var showBypassIntro by remember { mutableStateOf(model.store.get("bypass_intro_seen_v1") != "true") }
-        val keyOnly = state.subscription?.id == "imported"
-        var confirmAccount by remember { mutableStateOf(false) }
-        var accountPromptDismissed by remember { mutableStateOf(false) }
-        LaunchedEffect(keyOnly) {
-            if (!keyOnly) {
-                confirmAccount = false
-                accountPromptDismissed = false
-            }
-        }
+        val keyOnly = state.subscriptionOnly
         var dismissedUpdate by remember { mutableStateOf(-1L) }
         var cabinetPath by remember { mutableStateOf("/cabinet/dashboard") }
         val logoUrl = model.logoUrl
         fun openAppLink(url: String) {
             val uri = runCatching { java.net.URI(url) }.getOrNull()
             val host = runCatching { java.net.URI(config.cabinetBaseUrl).host }.getOrNull()
-            if (uri != null && host != null && uri.host == host && (uri.path.orEmpty().startsWith("/cabinet") || uri.path.orEmpty() in listOf("", "/"))) model.requestNativePage(uri.path.orEmpty())
+            if (!keyOnly && uri != null && host != null && uri.host == host && (uri.path.orEmpty().startsWith("/cabinet") || uri.path.orEmpty() in listOf("", "/"))) model.requestNativePage(uri.path.orEmpty())
             else openExternal(url)
         }
         var loginDetailsDismissed by remember(loggedIn, state.profile?.id) { mutableStateOf(false) }
@@ -259,7 +249,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         LaunchedEffect(state.openNativePage) {
     state.openNativePage?.let { path ->
         model.consumeNativePage()
-        when {
+        if (!keyOnly) when {
             path.contains("roulette") -> tab = 9
             path.contains("referral") -> tab = 10
             path.contains("profile") -> tab = 3
@@ -269,7 +259,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         }
     }
 }
-        app.vpn.client.ui.RwActionDialogs(state, model::confirmRwAction, model::cancelRwConfirmation, model::confirmRwEmail)
+        if (!keyOnly) app.vpn.client.ui.RwActionDialogs(state, model::confirmRwAction, model::cancelRwConfirmation, model::confirmRwEmail)
         LaunchedEffect(state.message) {
             state.message?.let {
                 snackbar.showSnackbar(it)
@@ -279,18 +269,11 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         LaunchedEffect(state.paymentUrl) {
             state.paymentUrl?.let {
                 model.consumePaymentUrl()
-                openExternal(it)
+                if (!keyOnly) openExternal(it)
             }
         }
 
         BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; model.store.put("appearance_dark_v3", darkAppearance.toString()) }) {
-            if (keyOnly && tunnel is TunnelState.Connected && !accountPromptDismissed && !confirmAccount &&
-                !splash && !showBypassIntro && state.update?.mandatory != true && (config.emailLogin || config.telegramLogin)) {
-                app.vpn.client.ui.ConnectedAccountPrompt(
-                    onConfirm = { accountPromptDismissed = true; confirmAccount = true },
-                    onLater = { accountPromptDismissed = true },
-                )
-            }
             Box(Modifier.fillMaxSize()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when {
@@ -311,24 +294,15 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                         containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onBackground,
                         bottomBar = {
-                            if (loggedIn && !confirmAccount) {
-                                IosTabBar(
-                                    items = buildList {
-                                        add(TabItem("Главная", TabIcons.Home))
-                                        add(TabItem("Новости", TabIcons.News))
-                                        add(TabItem("Профиль", TabIcons.Account))
-                                        add(TabItem("Ещё", TabIcons.More, badge = state.update != null))
-                                    },
-                                    selected = when (tab) { 2 -> 1; 3 -> 2; 4, 5, 6, 7, 11 -> 3; else -> 0 },
-                                    onSelect = { index -> tab = listOf(0, 2, 3, 4)[index] },
-                                )
+                            if (loggedIn) {
+                                ClientTabBar(keyOnly, tab, state.update != null) { tab = it }
                             }
                         },
                     ) { padding ->
                         Box(Modifier.padding(padding)) {
                             when {
                                 tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 0 }
-                                (!loggedIn || (keyOnly && confirmAccount)) -> LoginScreen(
+                                !loggedIn -> LoginScreen(
                                     config, state,
                                     onEmail = model::loginEmail,
                                     onRegister = model::register,
@@ -338,14 +312,13 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onVerifyRegistration = model::verifyRegistration,
                                     onTelegram = { model.loginTelegram(::openAppLink) },
                                     onCancelTelegram = model::cancelTelegram,
-                                    onBackToVpn = if (keyOnly) ({ model.cancelTelegram(); confirmAccount = false }) else null,
                                     onKey = model::loginKey,
                                     onScanQr = ::scanQrFile,
                                 )
                                 tab == 11 -> app.vpn.client.ui.TvTransferScreen(
-                                    state.subscription?.subscriptionUrl, config.appName, ::scanQrFile, model::loginKey, { tab = 4 },
+                                    state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }, config.appName, ::scanQrFile, model::loginKey, { tab = 4 },
                                 )
-                                tab == 0 -> HomeScreen(
+                                (tab == 0 || (keyOnly && tab !in listOf(4, 5, 6, 11))) -> HomeScreen(
                                     config, state, tunnel, logoUrl,
                                     onConnect = model::connect,
                                     onDisconnect = model::disconnect,
@@ -356,7 +329,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onPingOne = model::pingOne,
                                     onBuy = {
                                         cabinetPath = "/cabinet/tariffs"
-                                        tab = 1
+                                        if (!keyOnly) tab = 1
                                     },
                                     onOpenUpdates = { tab = 5 },
                                     onTrial = model::activateTrial,
@@ -389,7 +362,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openExternal,
                                     onLogout = { model.logout(); tab = 0 }, onBack = { tab = 0 },
-                                    onConfirmAccount = if (config.emailLogin || config.telegramLogin) ({ confirmAccount = true }) else null,
                                 )
                                 tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
                                     state, model::refreshCabinet, model::selectSubscription, model::buyExtraOption,
@@ -401,10 +373,11 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     updateBadge = if (state.update != null) "Новая версия" else null,
                                     onOpenUpdates = { tab = 5 },
                                     onOpenAndroidTv = { tab = 11 },
-                                    onOpenCabinetBrowser = {
+                                    subscriptionOnly = keyOnly,
+                                    onOpenCabinetBrowser = if (keyOnly) null else ({
                                         val base = runCatching { java.net.URI(config.cabinetBaseUrl) }.getOrNull()
                                         if (base?.scheme == "https" && base.host != null) openExternal(java.net.URI("https", base.authority, if (base.host == "unclemisha.ru") "/cabinet" else "/cabinet/dashboard", null, null).toASCIIString())
-                                    },
+                                    }),
                                     onOpenLink = ::openAppLink,
                                     onLogout = {
                                         model.logout()
@@ -479,7 +452,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             )
                 if (visible && loggedIn && !splash && !state.deviceLimitDismissed && state.deviceLimitSubscription?.id != null &&
                     state.deviceLimitSubscription?.id == state.selectedSubscriptionId) {
-                    app.vpn.client.ui.DeviceLimitDialog(state.busy, model::dismissDeviceLimit, model::clearDevices)
+                    app.vpn.client.ui.DeviceLimitDialog(state.busy, model::dismissDeviceLimit, if (keyOnly) null else model::clearDevices)
                 }
             val readyUpdate = state.update?.takeIf { !it.mandatory && it.versionCode != dismissedUpdate && state.updateFile?.exists() == true && state.updateProgress == null }
             if (visible && !splash && !showBypassIntro && !showLoginDetails && readyUpdate != null) androidx.compose.material3.AlertDialog(
@@ -494,11 +467,11 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 onLater = { model.store.put("bypass_intro_seen_v1", "true"); showBypassIntro = false },
             )
             if (visible && loggedIn && !splash && !showBypassIntro && !showLoginDetails && readyUpdate == null && state.update?.mandatory != true) {
-                state.newsAlerts.firstOrNull()?.let { news ->
+                state.newsAlerts.firstOrNull()?.takeUnless { keyOnly }?.let { news ->
                     app.vpn.client.ui.NewsAlertDialog(news, model::dismissNewsAlert) {
                         model.dismissNewsAlert()
                         model.openNews(news)
-                        tab = 2
+                        if (!keyOnly) tab = 2
                     }
                 }
             }

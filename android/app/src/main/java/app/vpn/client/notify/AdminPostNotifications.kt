@@ -62,7 +62,7 @@ class AdminPostsWorker(context: Context, params: WorkerParameters) : CoroutineWo
         if (app.newsForeground.value) return Result.success()
         val posts = app.posts.fetch() ?: return Result.success()
         if (app.newsForeground.value) return Result.success()
-        app.posts.takeUnseen(posts).forEach { AdminPostNotifications.show(app, it) }
+        app.posts.takeUnseen(posts).filterNot { it.news && app.cabinet.subscriptionOnly }.forEach { AdminPostNotifications.show(app, it) }
         return Result.success()
     }
 }

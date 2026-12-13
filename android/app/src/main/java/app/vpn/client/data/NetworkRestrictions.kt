@@ -23,6 +23,17 @@ fun interface DirectNetwork {
 }
 
 object NetworkRestrictions {
+    private val _requiresGo = kotlinx.coroutines.flow.MutableStateFlow(false)
+    internal val requiresGo: kotlinx.coroutines.flow.StateFlow<Boolean> = _requiresGo
+
+    internal fun recordResult(result: NetworkRestriction) {
+        when (result) {
+            NetworkRestriction.FILTERED -> _requiresGo.value = true
+            NetworkRestriction.OPEN -> _requiresGo.value = false
+            NetworkRestriction.OFFLINE, NetworkRestriction.INCONCLUSIVE -> Unit
+        }
+    }
+
     private data class Probe(val url: String, val media: String, val domestic: Boolean, val delayMs: Long = 0)
     private val probeDispatcher = Dispatchers.IO.limitedParallelism(4)
 
