@@ -143,8 +143,6 @@ class XrayVpnService : VpnService() {
             val name = session.str("name")
             startInForeground(name)
             val assets = prepareAssets()
-            val descriptor = buildInterface(session) ?: throw IllegalStateException("Нет разрешения на VPN. Откройте приложение и подключитесь снова.")
-            tun = descriptor
             val config = session["xray"].asObj()
             val targets = session["hostTargets"].asObj().mapNotNull { (tag, label) ->
                 (label as? String)?.let { tag to it }
@@ -158,26 +156,35 @@ class XrayVpnService : VpnService() {
             val primaryTag = config["outbounds"].asList().firstOrNull().asObj().str("tag")
 
             var incompatible = false
-            fun prepareRust(): XrayCore? {
-                if (destroyed || incompatible || primaryTag.isBlank()) return null
-                val candidate = runCatching {
+            fun createRust(fd: Int?, probe: XrayStartupProbeOptions?): XrayCore? {
+                if (destroyed || incompatible) return null
+                return runCatching {
                     XrayCore.create(
                         configJson = rustConfig,
                         vpnService = this,
-                        tunFileDescriptor = XrayTunFileDescriptor(descriptor.fd),
+                        tunFileDescriptor = fd?.let { XrayTunFileDescriptor(it) },
                         tunRuntimeProfile = XrayTunRuntimeProfile.Mobile,
-                        startupProbe = XrayStartupProbeOptions(probeUrl, PROBE_TIMEOUT, primaryTag),
+                        startupProbe = probe,
                         geodataSearchDirectory = assets,
                         tunMtu = mtu,
                     )
                 }.getOrElse {
                     incompatible = true
-                    return null
+                    null
                 }
-                if (!destroyed && runCatching { candidate.preflightStartupProbe() }.isSuccess && !destroyed) return candidate
-                candidate.close()
-                return null
             }
+
+            fun rustReachable(tag: String): Boolean {
+                if (tag.isBlank()) return false
+                val options = XrayStartupProbeOptions(probeUrl, PROBE_TIMEOUT, tag)
+                val probe = createRust(null, options) ?: return false
+                return probe.use { runCatching { it.preflightStartupProbe() }.isSuccess } && !destroyed
+            }
+
+            val rustReady = rustReachable(primaryTag)
+            if (destroyed) return
+            val descriptor = buildInterface(session) ?: throw IllegalStateException("Нет разрешения на VPN. Откройте приложение и подключитесь снова.")
+            tun = descriptor
 
             fun startGo() {
                 Libv2ray.initCoreEnv(assets.absolutePath, "")
@@ -201,7 +208,7 @@ class XrayVpnService : VpnService() {
                 startInForeground("$name · Авто ($engine)")
             }
 
-            if (prepareRust()?.let(::startRust) != true) startGo()
+            if (!rustReady || createRust(descriptor.fd, null)?.let(::startRust) != true) startGo()
             reportEngine()
             if (targets.isNotEmpty()) {
                 hostMonitor = scope.launch {
@@ -231,7 +238,7 @@ class XrayVpnService : VpnService() {
                 var retryDelay = RETRY_INTERVAL
                 var nextRustTrial = SystemClock.elapsedRealtime() + retryDelay
                 var lastReceived = 0L
-                var lastSent = 0L
+                var lastInbound = 0L
                 var rustSince = SystemClock.elapsedRealtime()
                 while (isActive) {
                     delay(if (failedProbes == 1) CONFIRM_INTERVAL else CHECK_INTERVAL)
@@ -243,11 +250,11 @@ class XrayVpnService : VpnService() {
                                 val stats = runCatching(current::stats).getOrNull()
                                 val fdStopped = stats == null || stats.tunFdReadLoopExits > 0 || stats.tunFdWriteLoopExits > 0
                                 val received = stats?.downlinkBytes ?: 0L
-                                val sent = stats?.uplinkBytes ?: 0L
+                                val inbound = stats?.inboundPackets ?: 0L
                                 // Traffic already proves the data path. Only probe when the interface has outbound traffic but no replies.
-                                val suspicious = !fdStopped && received == lastReceived && (sent > lastSent || failedProbes > 0)
+                                val suspicious = !fdStopped && received == lastReceived && (inbound > lastInbound || failedProbes > 0)
                                 lastReceived = received
-                                lastSent = sent
+                                lastInbound = inbound
                                 val tag = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
                                     ?.let { label -> targets.entries.firstOrNull { it.value == label }?.key } ?: primaryTag
                                 val missed = suspicious && runCatching {
@@ -267,7 +274,10 @@ class XrayVpnService : VpnService() {
                                     nextRustTrial = now + retryDelay
                                 }
                             } else if (!incompatible && SystemClock.elapsedRealtime() >= nextRustTrial) {
-                                prepareRust()?.let { candidate ->
+                                val activeHost = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
+                                val activeTag = targets.entries.firstOrNull { it.value == activeHost }?.key ?: primaryTag
+                                val candidate = if (rustReachable(activeTag)) createRust(descriptor.fd, null) else null
+                                if (candidate != null) {
                                     try {
                                         controller?.stopLoop()
                                     } catch (e: Exception) {
@@ -276,7 +286,7 @@ class XrayVpnService : VpnService() {
                                     }
                                     if (startRust(candidate)) {
                                         lastReceived = 0
-                                        lastSent = 0
+                                        lastInbound = 0
                                         rustSince = SystemClock.elapsedRealtime()
                                     } else {
                                         startGo()

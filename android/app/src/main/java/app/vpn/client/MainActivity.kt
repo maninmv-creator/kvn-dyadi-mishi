@@ -235,7 +235,7 @@ open class MainActivity : ComponentActivity() {
             val snackbar = remember { SnackbarHostState() }
             val logoUrl = (application as VpnApp).config.resolveMediaUrl(config.logoUrl)
             var tab by rememberSaveable { mutableIntStateOf(0) }
-            var splash by rememberSaveable { mutableStateOf(true) }
+            var splash by rememberSaveable { mutableStateOf(!loggedIn || state.nodes.isEmpty()) }
             var showBypassIntro by remember { mutableStateOf(!television && (application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
             val keyOnly = state.subscription?.id == "imported"
             var confirmAccount by remember { mutableStateOf(false) }

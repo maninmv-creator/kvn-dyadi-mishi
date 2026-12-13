@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -144,15 +145,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pingBatch: Job? = null
     private val homeVisible = MutableStateFlow(false)
-    private var startupRequested = false
+    private val firstFrame = MutableStateFlow(false)
     private var backupOffset = 0
 
     init {
         viewModelScope.launch {
-            combine(homeVisible, app.newsForeground, loggedIn) { home, foreground, logged ->
-                home && foreground && logged
-            }.distinctUntilChanged().collectLatest { visible ->
-                if (!visible) return@collectLatest
+            val selectedNodeId = _state.map { it.selectedNode?.id }.distinctUntilChanged()
+            combine(homeVisible, app.newsForeground, loggedIn, selectedNodeId) { home, foreground, logged, nodeId ->
+                nodeId.takeIf { home && foreground && logged }
+            }.distinctUntilChanged().collectLatest { nodeId ->
+                if (nodeId == null) return@collectLatest
                 while (true) {
                     val state = _state.value
                     if (!state.refreshing && state.deviceLimitSubscription == null && pingBatch?.isActive != true) {
@@ -212,7 +214,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            app.newsForeground.collectLatest { foreground ->
+            combine(app.newsForeground, firstFrame) { foreground, drawn -> foreground && drawn }
+                .distinctUntilChanged().collectLatest { foreground ->
                 if (!foreground) return@collectLatest
                 while (app.newsForeground.value) {
                     val posts = app.posts.fetch()
@@ -231,8 +234,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setHomeVisible(visible: Boolean) { homeVisible.value = visible }
 
     fun afterFirstFrame() {
-        if (startupRequested) return
-        startupRequested = true
+        if (!firstFrame.compareAndSet(expect = false, update = true)) return
         loadConfig()
         viewModelScope.launch {
             val goVersion = withContext(Dispatchers.IO) {
@@ -316,7 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onResume() {
-        if (!startupRequested) return
+        if (!firstFrame.value) return
         if (loggedIn.value) refreshCabinet()
         if (_state.value.configReady && System.currentTimeMillis() - lastRefresh > 30_000) {
             checkUpdate()
