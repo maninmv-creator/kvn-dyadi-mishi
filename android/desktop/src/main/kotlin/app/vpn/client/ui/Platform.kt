@@ -33,6 +33,9 @@ import javax.net.ssl.HttpsURLConnection
 internal fun networkProbeVisible(): Boolean = true
 
 @Composable
+internal fun decorativeMotionEnabled(): Boolean = true
+
+@Composable
 internal fun rememberNetworkChanges(probe: () -> NetworkProbe): Flow<Unit> = remember(probe) {
     flow {
         while (true) {

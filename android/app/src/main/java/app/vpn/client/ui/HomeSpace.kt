@@ -1,12 +1,5 @@
 package app.vpn.client.ui
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.PowerManager
-import androidx.core.content.ContextCompat
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -82,7 +75,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -99,27 +91,6 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
-import androidx.lifecycle.Lifecycle
-
-@Composable
-private fun decorativeMotionEnabled(): Boolean {
-    val context = LocalContext.current
-    val manager = remember(context) { context.getSystemService(PowerManager::class.java) }
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    var saving by remember(manager) { mutableStateOf(manager.isPowerSaveMode) }
-    DisposableEffect(context, manager) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                saving = manager.isPowerSaveMode
-            }
-        }
-        ContextCompat.registerReceiver(context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
-    return lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !saving
-}
 
 private val TAU = (2 * PI).toFloat()
 

@@ -1,6 +1,10 @@
 package app.vpn.client.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.asImageBitmap
@@ -10,6 +14,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import app.vpn.client.R
 import coil.compose.AsyncImage
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -19,6 +28,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.core.content.ContextCompat
 import app.vpn.client.data.DirectNetwork
 import java.net.Proxy
 import javax.net.ssl.HttpsURLConnection
@@ -30,6 +41,24 @@ import kotlinx.coroutines.flow.emptyFlow
 @Composable
 internal fun networkProbeVisible(): Boolean = LocalLifecycleOwner.current.lifecycle.currentStateFlow
     .collectAsState().value.isAtLeast(Lifecycle.State.STARTED)
+
+@Composable
+internal fun decorativeMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    var saving by remember(manager) { mutableStateOf(manager.isPowerSaveMode) }
+    DisposableEffect(context, manager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                saving = manager.isPowerSaveMode
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !saving
+}
 
 @Suppress("DEPRECATION", "UNUSED_PARAMETER")
 @Composable
