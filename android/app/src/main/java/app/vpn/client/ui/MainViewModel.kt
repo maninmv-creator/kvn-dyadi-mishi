@@ -276,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             else UpdateDownloadState(null, false, null),
                     )
                 }
-                if (found?.mandatory == true && _state.value.updateDownload.error == null) downloadUpdate()
+                if (found != null && _state.value.updateDownload.error == null) downloadUpdate()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

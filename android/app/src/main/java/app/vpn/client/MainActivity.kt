@@ -252,6 +252,7 @@ open class MainActivity : ComponentActivity() {
             var loginDetailsDismissed by remember(loggedIn, state.profile?.id, state.loginOpening) { mutableStateOf(false) }
 
 
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             LaunchedEffect(Unit) {
                 androidx.compose.runtime.withFrameNanos { }
                 vm.afterFirstFrame()

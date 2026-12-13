@@ -11,6 +11,10 @@ on:
         description: Адрес опубликованного конфига (https://…/v1/config)
         required: false
 
+concurrency:
+  group: ${{ github.ref_name == 'android-rust-322-test' && 'android-rust-322-test' || github.run_id }}
+  cancel-in-progress: ${{ github.ref_name == 'android-rust-322-test' }}
+
 jobs:
   checks:
     runs-on: ubuntu-latest

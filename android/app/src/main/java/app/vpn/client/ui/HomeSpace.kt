@@ -98,6 +98,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.random.Random
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.Lifecycle
@@ -119,7 +120,6 @@ private fun decorativeMotionEnabled(): Boolean {
     }
     return lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !saving
 }
-import kotlin.random.Random
 
 private val TAU = (2 * PI).toFloat()
 
