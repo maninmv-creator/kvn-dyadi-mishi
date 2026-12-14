@@ -132,7 +132,7 @@ internal fun NetworkRestrictionMark(label: String, tint: Color, modifier: Modifi
         }
         Text(caption, color = tint, fontSize = when (label) {
                 "нет сети" -> 13.sp
-                "БС" -> 20.sp
+                "БС", "БС ?", "БС…" -> 20.sp
                 else -> 30.sp
             },
             lineHeight = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
