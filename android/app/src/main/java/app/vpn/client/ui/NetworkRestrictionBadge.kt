@@ -127,10 +127,14 @@ internal fun NetworkRestrictionMark(label: String, tint: Color, modifier: Modifi
         val caption = buildAnnotatedString {
             if (label == "без БС") {
                 withStyle(SpanStyle(fontSize = 12.sp)) { append("без ") }
-                append("БС")
+                withStyle(SpanStyle(fontSize = 20.sp)) { append("БС") }
             } else append(label)
         }
-        Text(caption, color = tint, fontSize = if (label == "нет сети") 13.sp else 30.sp,
+        Text(caption, color = tint, fontSize = when (label) {
+                "нет сети" -> 13.sp
+                "БС" -> 20.sp
+                else -> 30.sp
+            },
             lineHeight = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
