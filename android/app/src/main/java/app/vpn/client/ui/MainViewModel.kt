@@ -721,19 +721,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnect() = Tunnel.stop(app)
 
-    /** Проверяет все серверы, не больше восьми одновременно. */
-    fun pingAll() = probeServers(_state.value.nodes, confirmLatency = true)
+    /** Лимит параллельных проверок зависит от ядра и режима проверки. */
+    fun pingAll() = probeServers(_state.value.nodes, foreground = true)
 
     fun pingOne(node: ServerNode) {
-        viewModelScope.launch { measure(node, confirmLatency = true) }
+        viewModelScope.launch { measure(node) }
     }
 
-    private fun probeServers(nodes: List<ServerNode>, before: UiState = _state.value, confirmLatency: Boolean = false) {
+    private fun probeServers(nodes: List<ServerNode>, before: UiState = _state.value, foreground: Boolean = false) {
         if (pingBatch?.isActive == true) return
         pingBatch = viewModelScope.launch {
-            val limit = Semaphore(if (config.value.pingMethod == "get") 2 else 8)
+            val rust = (tunnel.value as? TunnelState.Connected)?.engine == "Rust"
+            val proxy = nodes.any(::usesProxyPing)
+            val limit = Semaphore(when {
+                !proxy -> 8
+                rust && foreground -> 5
+                rust -> 3
+                foreground -> 3
+                else -> 2
+            })
             kotlinx.coroutines.coroutineScope {
-                nodes.forEach { node -> launch { limit.withPermit { measure(node, confirmLatency) } } }
+                nodes.forEach { node -> launch { limit.withPermit { measure(node) } } }
             }
             confirmAvailabilityChange(before)
         }
@@ -757,18 +765,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ) connect()
     }
 
-    private suspend fun measure(node: ServerNode, confirmLatency: Boolean = false): Boolean? {
+    private suspend fun measure(node: ServerNode): Boolean? {
         val initial = _state.value
         if (node.id in initial.pinging) return null
         _state.update { it.copy(pinging = it.pinging + node.id) }
         try {
-            val ms = withContext(Dispatchers.IO) { ping(node, confirmLatency) }
+            val ms = withContext(Dispatchers.IO) { ping(node) }
             val latest = _state.value
             if (latest.selectedSubscriptionId != initial.selectedSubscriptionId || node !in latest.nodes) return null
             val key = initial.selectedSubscriptionId to node
             val confirmedMiss = ms == null && lastMissedPing[node.id] == key
             if (ms == null) lastMissedPing[node.id] = key else lastMissedPing.remove(node.id)
-            if (ms != null || confirmedMiss) {
+            if (ms != null || confirmedMiss || node.id !in latest.pings) {
                 _state.update { it.copy(pings = it.pings + (node.id to ms)) }
             }
             return ms != null
@@ -777,10 +785,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun ping(node: ServerNode, confirmLatency: Boolean): Long? {
+    private fun usesProxyPing(node: ServerNode): Boolean =
+        config.value.pingMethod == "get" || node.profile != null || node.protocol.equals("hysteria", ignoreCase = true)
+
+    private suspend fun ping(node: ServerNode): Long? {
         val cfg = config.value
-        if (cfg.pingMethod != "get") return tcpPing(node)
-        Tunnel.activeMeasure?.let { return it(node, cfg, confirmLatency) }
+        if (!usesProxyPing(node)) return tcpPing(node)
+        Tunnel.activeMeasure?.let { return it(node, cfg) }
         val configJson = Json.write(PingConfig.forDelay(cfg.raw, node.outbound, node.profile))
         return RouteProbe.measure(RouteProbe.preferredUrl(cfg.pingUrl), false) { url, _ ->
             runCatching { Libv2ray.measureOutboundDelay(configJson, url) }.getOrNull()?.takeIf { it >= 0 }

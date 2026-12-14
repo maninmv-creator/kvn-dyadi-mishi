@@ -96,7 +96,7 @@ object Tunnel {
         engineTrial.compareAndSet(null, trial)
         return true
     }
-    @Volatile internal var activeMeasure: (suspend (ServerNode, RemoteConfig, Boolean) -> Long?)? = null
+    @Volatile internal var activeMeasure: (suspend (ServerNode, RemoteConfig) -> Long?)? = null
 
     /** Перед вызовом должно быть получено разрешение через VpnService.prepare. */
     fun start(context: Context, node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
@@ -204,6 +204,7 @@ class XrayVpnService : VpnService() {
             val adapted = RustProfile(config)
             val rustConfig = Json.write(RouteProbe.rustObservers(adapted.config, probeUrl))
             val goConfig = Json.write(monitoredConfig)
+            val goEnvironment = lazy { Libv2ray.initCoreEnv(assets.absolutePath, "") }
             val primaryTag = adapted.primaryTag.orEmpty()
 
             var incompatible = false
@@ -257,9 +258,13 @@ class XrayVpnService : VpnService() {
 
             fun startGo(replace: Boolean = false) {
                 val descriptor = interfaceFor(useRust = false, replace = replace)
-                Libv2ray.initCoreEnv(assets.absolutePath, "")
+                goEnvironment.value
                 val core = controller ?: Libv2ray.newCoreController(callback).also { controller = it }
-                core.startLoop(goConfig, descriptor.fd)
+                try {
+                    core.startLoop(goConfig, descriptor.fd)
+                } catch (_: Exception) {
+                    throw IllegalStateException("Не удалось запустить ядро Go для выбранного сервера.")
+                }
             }
 
             fun startRust(candidate: XrayCore): Boolean {
@@ -274,34 +279,41 @@ class XrayVpnService : VpnService() {
             fun reportEngine() {
                 if (destroyed) return
                 val engine = if (rust != null) "Rust" else "Go"
-                Tunnel.activeMeasure = if (rust != null) { node, remote, confirmLatency ->
-                    val live = lifecycle.withLock {
-                        val current = rust ?: return@withLock null
-                        val selection = Tunnel.state.value as? TunnelState.Connected ?: return@withLock null
-                        val tag = when {
-                            targets.isNotEmpty() && ActiveVpnHost.isAutomatic(node.name) ->
-                                targets.entries.firstOrNull { it.value == selection.activeHost }?.key ?: primaryTag
-                            targets.entries.count { it.value == node.name } == 1 ->
-                                targets.entries.first { it.value == node.name }.key
-                            targets.isEmpty() && node.name == name -> primaryTag
-                            else -> null
-                        } ?: return@withLock null
-                        current to tag
+                fun measureWithGo(config: Map<String, Any?>, url: String): Long? {
+                    if (runCatching { goEnvironment.value }.isFailure) return null
+                    val json = Json.write(config)
+                    return RouteProbe.measure(RouteProbe.preferredUrl(url), false) { target, _ ->
+                        runCatching { Libv2ray.measureOutboundDelay(json, target) }.getOrNull()?.takeIf { it >= 0 }
                     }
-                    if (live != null) measureRust(live.first, live.second, remote.pingUrl, confirmLatency) else {
-                        val isolated = RustProfile(PingConfig.forDelay(remote.raw, node.outbound, node.profile))
+                }
+                Tunnel.activeMeasure = if (rust != null) { node, remote ->
+                    val delayConfig = PingConfig.forDelay(remote.raw, node.outbound, node.profile)
+                    val selected = Tunnel.state.value as? TunnelState.Connected
+                    val profile = if (targets.isNotEmpty() && node.name == name && ActiveVpnHost.isAutomatic(node.name)) {
+                        adapted
+                    } else RustProfile(delayConfig)
+                    val tag = if (profile === adapted) {
+                        targets.entries.firstOrNull { it.value == selected?.activeHost }?.key ?: primaryTag
+                    } else profile.primaryTag
+                    val measurement = tag?.let { route ->
                         runCatching {
-                            XrayCore.create(
-                                configJson = Json.write(isolated.config),
-                                vpnService = this,
-                                geodataSearchDirectory = assets,
-                            ).use { probe ->
-                                probe.start()
-                                isolated.primaryTag?.let { measureRust(probe, it, remote.pingUrl, confirmLatency) }
+                            RustDelayProbe.measure(profile.config - setOf("observatory", "burstObservatory"), route, remote.pingUrl) { json ->
+                                if (NetworkRestrictions.requiresGo.value || destroyed) return@measure null
+                                XrayCore.create(configJson = json, vpnService = this, geodataSearchDirectory = assets)
+                                    .let { probe ->
+                                        try {
+                                            probe.start()
+                                            probe
+                                        } catch (e: Exception) {
+                                            runCatching { probe.close() }
+                                            throw e
+                                        }
+                                    }
                             }
                         }.getOrNull()
                     }
-                } else { node, remote, _ ->
+                    if (measurement == null) measureWithGo(delayConfig, remote.pingUrl) else measurement.delayMs
+                } else { node, remote ->
                     val routed = lifecycle.withLock {
                         val current = controller?.takeIf { it.isRunning } ?: return@withLock null
                         val selection = Tunnel.state.value as? TunnelState.Connected ?: return@withLock null
@@ -311,12 +323,8 @@ class XrayVpnService : VpnService() {
                             runCatching { current.measureDelay(url) }.getOrNull()?.takeIf { it >= 0 }
                         })
                     }
-                    if (routed != null) routed.getOrNull() else {
-                        val configJson = Json.write(PingConfig.forDelay(remote.raw, node.outbound, node.profile))
-                        RouteProbe.measure(RouteProbe.preferredUrl(remote.pingUrl), false) { url, _ ->
-                            runCatching { Libv2ray.measureOutboundDelay(configJson, url) }.getOrNull()?.takeIf { it >= 0 }
-                        }
-                    }
+                    if (routed != null) routed.getOrNull()
+                    else measureWithGo(PingConfig.forDelay(remote.raw, node.outbound, node.profile), remote.pingUrl)
                 }
                 Tunnel.set(TunnelState.Connected(name, fallbackHost, engine))
                 startInForeground("$name · Авто ($engine)")

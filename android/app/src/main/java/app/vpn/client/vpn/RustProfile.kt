@@ -21,16 +21,32 @@ internal class RustProfile(config: Map<String, Any?>) {
         }
         usesManagedDns = dns["servers"].asList().isNotEmpty() || dns["fakeIp"].asObj()["enabled"] == true
         val outbounds = config["outbounds"].asList().map { entry ->
-            val outbound = entry.asObj()
-            val settings = outbound["settings"].asObj()
-            val strategy = settings["domainStrategy"]
-            if (outbound.str("protocol") != "freedom" || strategy == null) return@map entry
-            val stream = outbound["streamSettings"].asObj()
-            val socket = stream["sockopt"].asObj()
-            outbound + mapOf(
-                "settings" to (settings - "domainStrategy"),
-                "streamSettings" to (stream + ("sockopt" to (mapOf("domainStrategy" to strategy) + socket))),
-            )
+            val outbound = entry.asObj().toMutableMap()
+            val protocol = outbound.str("protocol").lowercase()
+            if (outbound["sendThrough"] == null) outbound.remove("sendThrough")
+            val stream = outbound["streamSettings"].asObj().toMutableMap()
+            val socket = stream["sockopt"].asObj().toMutableMap()
+            if (protocol in NonTransportProtocols) {
+                outbound.remove("proxySettings")
+                if (socket.remove("dialerProxy") != null) {
+                    if (socket.isEmpty()) stream.remove("sockopt") else stream["sockopt"] = socket
+                    if (stream.isEmpty()) outbound.remove("streamSettings") else outbound["streamSettings"] = stream
+                }
+            }
+            if (protocol == "freedom") {
+                val settings = outbound["settings"].asObj()
+                val strategy = settings["domainStrategy"] ?: settings["targetStrategy"]
+                if (strategy != null) {
+                    socket.putIfAbsent("domainStrategy", strategy)
+                    stream["sockopt"] = socket
+                    outbound["settings"] = settings - setOf("domainStrategy", "targetStrategy")
+                    outbound["streamSettings"] = stream
+                }
+            }
+            if (outbound["streamSettings"] is Map<*, *>) {
+                outbound["streamSettings"] = adaptTransport(outbound["streamSettings"].asObj())
+            }
+            outbound
         }
         primaryTag = outbounds.asSequence().map { it.asObj() }.firstOrNull {
             it.str("protocol").lowercase() !in ServiceProtocols && it.str("tag").isNotBlank()
@@ -41,14 +57,55 @@ internal class RustProfile(config: Map<String, Any?>) {
             if (inbound.str("protocol") != "tun") return@map entry
             inbound + ("settings" to (inbound["settings"].asObj() - setOf("name", "mtu")))
         }
-        this.config = (config - setOf("stats", "api", "metrics")) + mapOf(
+        val adjusted = (config - setOf("stats", "api", "metrics")) + mapOf(
             "dns" to dns,
             "inbounds" to inbounds.ifEmpty { listOf(mapOf("tag" to "tun", "protocol" to "tun")) },
             "outbounds" to outbounds,
         )
+        val routing = config["routing"].asObj()
+        if (routing["rules"] is List<*>) {
+            val rules = routing["rules"].asList().map { entry ->
+                val rule = entry.asObj()
+                if (rule.isNotEmpty() && MatchFields.none { rule[it] != null }) rule + ("network" to "tcp,udp") else entry
+            }
+            this.config = adjusted + ("routing" to (routing + ("rules" to rules)))
+        } else this.config = adjusted
+    }
+
+    private fun adaptTransport(raw: Map<String, Any?>): Map<String, Any?> = raw.toMutableMap().apply {
+        if (get("realitySettings") is Map<*, *>) {
+            val reality = get("realitySettings").asObj().toMutableMap()
+            if (reality["shortId"] == null) reality["shortId"] = ""
+            for (key in listOf("publicKey", "mldsa65Verify")) {
+                val value = reality[key] as? String ?: continue
+                reality[key] = value.trim().trimEnd('=').replace('+', '-').replace('/', '_')
+            }
+            val path = reality["spiderX"] as? String
+            if (!path.isNullOrEmpty() && !path.startsWith('/')) reality["spiderX"] = "/$path"
+            else if (path == null) reality.remove("spiderX")
+            put("realitySettings", reality)
+        }
+        if (get("tlsSettings") is Map<*, *>) {
+            put("tlsSettings", get("tlsSettings").asObj() - "allowInsecure")
+        }
+        for (alias in listOf("xhttpSettings", "splithttpSettings")) {
+            if (get(alias) !is Map<*, *>) continue
+            val options = get(alias).asObj().toMutableMap()
+            if (options["downloadSettings"] is Map<*, *>) {
+                options["downloadSettings"] = adaptTransport(options["downloadSettings"].asObj())
+            }
+            val extra = options["extra"].asObj()
+            if (extra["downloadSettings"] is Map<*, *>) {
+                options["extra"] = extra + ("downloadSettings" to adaptTransport(extra["downloadSettings"].asObj()))
+            }
+            put(alias, options)
+        }
     }
 
     private companion object {
+        val MatchFields = setOf("inboundTag", "network", "port", "domain", "domains", "ip", "sourceIP",
+            "source", "sourcePort", "localIP", "localPort", "user", "protocol", "attrs", "localOS")
+        val NonTransportProtocols = setOf("dns", "blackhole", "block", "loopback")
         val ServiceProtocols = setOf("", "freedom", "direct", "blackhole", "block", "dns", "loopback")
     }
 }

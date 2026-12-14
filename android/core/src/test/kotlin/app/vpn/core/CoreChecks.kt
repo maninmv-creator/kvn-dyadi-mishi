@@ -298,6 +298,10 @@ fun main(args: Array<String>) {
     val tcpPing = RemoteConfig.parse("""{"version":1,"ping":{"method":"tcp","url":"ftp://x"}}""")
     eq("пинг из настроек, плохой адрес отброшен", tcpPing.pingMethod to tcpPing.pingUrl, "tcp" to "https://www.gstatic.com/generate_204")
     val delayCfg = PingConfig.forDelay(desktopCfg, desktopOut)
+    val chained = Json.parse("""{"tag":"main","protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"relay"}}}""").asObj()
+    val chainProfile = Json.parse("""{"outbounds":[{"tag":"relay","protocol":"vless","proxySettings":{"tag":"last"}},{"tag":"last","protocol":"freedom"},{"tag":"unrelated","protocol":"freedom"}]}""").asObj()
+    val chainTags = PingConfig.forDelay(emptyMap(), chained, chainProfile)["outbounds"].asList().map { it.asObj().str("tag") }
+    check("пинг сохраняет цепочку XRAY_JSON без правил", "relay" in chainTags && "last" in chainTags && "unrelated" !in chainTags)
     eq("замер идёт через проверяемый сервер", delayCfg["outbounds"].asList().first().asObj().str("protocol"), "vless")
     eq("в замере нет правил приложения", delayCfg.containsKey("routing"), false)
     eq("ключ-ссылка", SubscriptionKey.normalize("  https://sub.example/api/sub/abc123 "), "https://sub.example/api/sub/abc123")

@@ -30,12 +30,24 @@ class DelayProbe(private val xray: () -> File, private val assets: () -> File, p
             val client = HttpClient.newBuilder()
                 .proxy(ProxySelector.of(InetSocketAddress("127.0.0.1", port)))
                 .followRedirects(HttpClient.Redirect.NEVER)
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(TIMEOUT_SECONDS))
                 .build()
             val request = HttpRequest.newBuilder(URI(url)).GET().timeout(Duration.ofSeconds(TIMEOUT_SECONDS)).build()
-            val start = System.nanoTime()
-            val response = client.send(request, HttpResponse.BodyHandlers.discarding())
-            if (response.statusCode() in 200..299) (System.nanoTime() - start) / 1_000_000 else null
+            fun sample(): Long? {
+                val start = System.nanoTime()
+                val response = client.send(request, HttpResponse.BodyHandlers.discarding())
+                return if (response.statusCode() in 200..299) ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1) else null
+            }
+            val first = sample() ?: return null
+            try {
+                sample()?.let { minOf(first, it) } ?: first
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                null
+            } catch (_: java.io.IOException) {
+                first
+            }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             null
