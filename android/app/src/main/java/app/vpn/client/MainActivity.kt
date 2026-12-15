@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.withResumed
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import app.vpn.client.vpn.HomeVpnControls
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -232,6 +233,8 @@ open class MainActivity : ComponentActivity() {
             val tunnel by vm.tunnel.collectAsStateWithLifecycle()
             val snackbar = remember { SnackbarHostState() }
             val logoUrl = (application as VpnApp).config.resolveMediaUrl(config.logoUrl)
+            val vpnApp = application as VpnApp
+            var restoreAfterBoot by remember { mutableStateOf(vpnApp.store.get(HomeVpnControls.ENABLED) == "true") }
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var splash by rememberSaveable { mutableStateOf(!loggedIn || state.nodes.isEmpty()) }
             var showBypassIntro by remember { mutableStateOf(!television && (application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
@@ -422,6 +425,11 @@ open class MainActivity : ComponentActivity() {
                                         },
                                         onOpenBypass = { tab = 6 },
                                         onAddQuickTile = ::requestQuickTile,
+                                        restoreAfterBoot = restoreAfterBoot,
+                                        onRestoreAfterBoot = { enabled ->
+                                            vpnApp.store.put(HomeVpnControls.ENABLED, enabled.toString())
+                                            restoreAfterBoot = enabled
+                                        },
                                     )
                                     tab == 5 -> UpdatesScreen(
                                         state,

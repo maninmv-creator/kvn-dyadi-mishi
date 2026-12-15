@@ -276,6 +276,24 @@ fun main() = runBlocking {
         val freshLoad = repository.load(server.url("/fresh-subscription").toString(), "test")
         server.takeRequest()
         check(repository.isCurrent(freshLoad) && repository.cached() != null)
+        var attempts = 0
+        val unavailable = client.newBuilder().addInterceptor { throw java.net.UnknownHostException() }.build()
+        val via = SubscriptionRepository(unavailable, cacheStorage) { _, _, fetch ->
+            attempts++
+            fetch(client)
+        }
+        val url = server.url("/fresh-subscription").toString()
+        reply(payload)
+        check(!via.load(url, "test").fromCache && attempts == 1)
+        server.takeRequest()
+        server.enqueue(MockResponse().setResponseCode(403))
+        check((runCatching { via.load(url, "test") }.exceptionOrNull() as ApiException).status == 403)
+        server.takeRequest()
+        check(runCatching { via.load(server.url("/unrelated").toString(), "test") }.isFailure && attempts == 2)
+        server.enqueue(MockResponse().setResponseCode(401))
+        val denied = SubscriptionRepository(client, cacheStorage) { _, _, _ -> error("Retried unauthorized request") }
+        check((runCatching { denied.load(url, "test") }.exceptionOrNull() as ApiException).status == 401)
+        server.takeRequest()
         repository.clear()
         check(!repository.isCurrent(freshLoad) && repository.cached() == null)
         println("Android subscription repository cache isolation and stale-download checks passed")

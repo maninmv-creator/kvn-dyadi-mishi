@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -94,6 +95,8 @@ fun MoreScreen(
     onOpenCabinetBrowser: (() -> Unit)? = null,
     onOpenAndroidTv: (() -> Unit)? = null,
     subscriptionOnly: Boolean = false,
+    restoreAfterBoot: Boolean = false,
+    onRestoreAfterBoot: ((Boolean) -> Unit)? = null,
 ) {
     var askLogout by remember { mutableStateOf(false) }
     var contactsOpen by remember { mutableStateOf(false) }
@@ -138,6 +141,13 @@ fun MoreScreen(
             }
             onOpenBypass?.let { GradientButton(BYPASS_BUTTON_TEXT, it, multiline = true) }
             onAddQuickTile?.let { GradientButton("Добавить VPN в шторку Android", it, multiline = true) }
+            onRestoreAfterBoot?.let { change ->
+                Row(Modifier.fillMaxWidth().toggleable(value = restoreAfterBoot, role = Role.Switch, onValueChange = change)
+                    .padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Восстанавливать VPN после перезагрузки", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = restoreAfterBoot, onCheckedChange = null)
+                }
+            }
             onOpenUpdates?.let {
                 GradientButton(
                     "Обновления",

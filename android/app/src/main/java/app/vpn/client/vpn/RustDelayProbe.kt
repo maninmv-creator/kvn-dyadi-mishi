@@ -43,6 +43,21 @@ internal object RustDelayProbe {
     data class Measurement(val delayMs: Long?)
 
     fun measure(config: Map<String, Any?>, tag: String, url: String, start: (String) -> XrayCore?): Measurement? {
+        return withRoute(config, tag, start) { port, user, password ->
+            val primary = RouteProbe.preferredUrl(url)
+            val started = System.nanoTime()
+            val latency = viaSocks(port, user, password, primary)
+            if (latency != null || elapsedMs(started) >= 1_000) Measurement(latency)
+            else {
+                val fallbackStarted = System.nanoTime()
+                val fallback = viaSocks(port, user, password, RouteProbe.fallback(primary))
+                if (fallback == null && elapsedMs(fallbackStarted) < 1_000) null else Measurement(fallback)
+            }
+        }
+    }
+
+    internal fun <T> withRoute(config: Map<String, Any?>, tag: String, start: (String) -> AutoCloseable?,
+        useRoute: (Int, String, String) -> T): T? {
         val port = ServerSocket(0, 1, loopback).use { it.localPort }
         val user = credential()
         val password = credential()
@@ -58,16 +73,14 @@ internal object RustDelayProbe {
             "inbounds" to listOf(inbound),
             "routing" to mapOf("rules" to listOf(rule)),
         ))) ?: return null
-        return probe.use {
-            val primary = RouteProbe.preferredUrl(url)
-            val started = System.nanoTime()
-            val latency = viaSocks(port, user, password, primary)
-            if (latency != null || elapsedMs(started) >= 1_000) return@use Measurement(latency)
-            val fallbackStarted = System.nanoTime()
-            val fallback = viaSocks(port, user, password, RouteProbe.fallback(primary))
-            if (fallback == null && elapsedMs(fallbackStarted) < 1_000) null else Measurement(fallback)
-        }
+        return probe.use { useRoute(port, user, password) }
     }
+
+    internal fun routeClient(original: OkHttpClient, port: Int, user: String, password: String, request: Request): OkHttpClient =
+        original.newBuilder().proxy(Proxy.NO_PROXY).dns(base.dns)
+            .socketFactory(ProbeSocketFactory(port, user, password, request.url.host, request.url.port))
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).followRedirects(false)
+            .callTimeout(15, TimeUnit.SECONDS).build()
 
     internal fun viaSocks(port: Int, user: String, password: String, target: String): Long? {
         val url = target.toHttpUrlOrNull() ?: return null

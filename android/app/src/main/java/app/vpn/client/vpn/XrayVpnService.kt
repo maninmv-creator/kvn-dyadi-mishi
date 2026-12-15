@@ -96,6 +96,7 @@ object Tunnel {
         engineTrial.compareAndSet(null, trial)
         return true
     }
+    @Volatile internal var service: VpnService? = null
     @Volatile internal var activeMeasure: (suspend (ServerNode, RemoteConfig) -> Long?)? = null
 
     /** Перед вызовом должно быть получено разрешение через VpnService.prepare. */
@@ -123,6 +124,7 @@ object Tunnel {
     }
 
     fun stop(context: Context) {
+        (context.applicationContext as VpnApp).store.put(HomeVpnControls.WAS_ON, null)
         context.startService(Intent(context, XrayVpnService::class.java).setAction(XrayVpnService.ACTION_STOP))
     }
 }
@@ -153,6 +155,7 @@ class XrayVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        Tunnel.service = this
         val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
         ContextCompat.registerReceiver(this, screenEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -170,11 +173,13 @@ class XrayVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        (application as VpnApp).store.put(HomeVpnControls.WAS_ON, null)
         scope.launch { lifecycle.withLock { teardown() }; finish(TunnelState.Disconnected) }
     }
 
     override fun onDestroy() {
         destroyed = true
+        if (Tunnel.service === this) Tunnel.service = null
         unregisterReceiver(screenEvents)
         if (Tunnel.state.value !is TunnelState.Failed) Tunnel.set(TunnelState.Disconnected)
         scope.launch {
@@ -192,7 +197,7 @@ class XrayVpnService : VpnService() {
             val session = Json.parse(raw).asObj()
             val name = session.str("name")
             startInForeground(name)
-            val assets = prepareAssets()
+            val assets = CoreAssets.prepare(this)
             val config = session["xray"].asObj()
             val targets = session["hostTargets"].asObj().mapNotNull { (tag, label) ->
                 (label as? String)?.let { tag to it }
@@ -326,6 +331,7 @@ class XrayVpnService : VpnService() {
                     if (routed != null) routed.getOrNull()
                     else measureWithGo(PingConfig.forDelay(remote.raw, node.outbound, node.profile), remote.pingUrl)
                 }
+                (application as VpnApp).store.put(HomeVpnControls.WAS_ON, "true")
                 Tunnel.set(TunnelState.Connected(name, fallbackHost, engine))
                 startInForeground("$name · Авто ($engine)")
             }
@@ -499,6 +505,7 @@ class XrayVpnService : VpnService() {
     private fun failConnection(message: String) {
         stopEngines()
         if (tun != null && !destroyed) {
+            (application as VpnApp).store.put(HomeVpnControls.WAS_ON, null)
             Tunnel.set(TunnelState.Failed(message, blocksTraffic = true))
             startInForeground("VPN недоступен. Трафик заблокирован.")
         } else {
@@ -525,6 +532,7 @@ class XrayVpnService : VpnService() {
     }
 
     private fun finish(state: TunnelState) {
+        (application as VpnApp).store.put(HomeVpnControls.WAS_ON, null)
         Tunnel.set(state)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -565,22 +573,6 @@ class XrayVpnService : VpnService() {
         true
     } catch (_: PackageManager.NameNotFoundException) {
         false
-    }
-
-    /** Ядру нужны обычные файлы geoip.dat и geosite.dat. Копируем их при первом запуске и после обновления. */
-    private fun prepareAssets(): File {
-        val dir = File(filesDir, "xray").apply { mkdirs() }
-        val stamp = File(dir, ".stamp")
-        val version = packageManager.getPackageInfo(packageName, 0).lastUpdateTime.toString()
-        if (stamp.takeIf { it.exists() }?.readText() != version) {
-            for (name in listOf("geoip.dat", "geosite.dat")) {
-                val target = File(dir, "$name.tmp")
-                assets.open(name).use { input -> target.outputStream().use { input.copyTo(it) } }
-                if (!target.renameTo(File(dir, name))) throw IllegalStateException("Не удалось подготовить файлы маршрутизации.")
-            }
-            stamp.writeText(version)
-        }
-        return dir
     }
 
     private fun createChannel() {

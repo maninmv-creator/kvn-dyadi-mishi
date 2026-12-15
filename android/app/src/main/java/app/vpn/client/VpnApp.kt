@@ -40,7 +40,10 @@ class VpnApp : Application() {
         store = SecureStore(this)
         config = ConfigRepository(this, http, store)
         cabinet = Cabinet(http, store) { config.current.value }
-        subscriptions = SubscriptionRepository(http, store)
+        subscriptions = SubscriptionRepository(http, store) { node, request, fetch ->
+            app.vpn.client.vpn.SubscriptionRoute.fetch(this, node, request, http, fetch)
+        }
+        app.vpn.client.vpn.HomeVpnControls.initialize(this)
         expiry = ExpiryNotifications(this, store) { config.current.value }
         updates = UpdateRepository(this, http)
         posts = PostsClient(http, store, BuildConfig.CONFIG_URL)

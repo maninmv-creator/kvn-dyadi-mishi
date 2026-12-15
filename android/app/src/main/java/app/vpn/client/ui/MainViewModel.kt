@@ -361,10 +361,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val direct = if (checkServers || (e as? ApiException)?.status == 401) null else app.subscriptions.savedUrl()?.let { url ->
+                val cause = (e as? ApiException)?.cause
+                val cabinetUnreachable = cause is java.io.IOException && cause !is javax.net.ssl.SSLException
+                val direct = if (!cabinetUnreachable) null else app.subscriptions.savedUrl()?.let { url ->
                     quiet { app.subscriptions.load(url, config.value.subscriptionUserAgent) }?.takeUnless { it.fromCache }
                 }
-                if (direct != null) applyLoaded(direct) else {
+                if (direct != null) {
+                    applyLoaded(direct)
+                    if (checkServers) pingAll()
+                } else {
                     useCachedNodes()
                     show(errorText(e))
                 }
