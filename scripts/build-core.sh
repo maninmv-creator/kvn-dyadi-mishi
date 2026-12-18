@@ -40,6 +40,11 @@ python3 "$ROOT/scripts/patch-active-host.py" "$WORK/xray"
 gofmt -w "$WORK/xray/app/dispatcher/default.go"
 go mod edit -replace="github.com/xtls/xray-core=$WORK/xray"
 cp "$ROOT/scripts/active_host.go" ./active_host.go
+cp "$ROOT/scripts/kvn_wire.go" ./kvn_wire.go
+gofmt -w kvn_wire.go
+go mod edit -require=github.com/amnezia-vpn/amneziawg-go/v3@v3.1.20261116
+go mod download github.com/amnezia-vpn/amneziawg-go/v3
+grep -Fxq 'github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116 h1:/LZYudfChLgd1qmfKR9gaNg1z4xBW9hyS+Ij0MJNVzo=' go.sum
 
 export PATH="$PATH:$(go env GOPATH)/bin"
 go install golang.org/x/mobile/cmd/gomobile@latest

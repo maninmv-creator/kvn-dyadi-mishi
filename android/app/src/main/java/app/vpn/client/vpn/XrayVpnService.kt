@@ -104,11 +104,14 @@ object Tunnel {
         val app = context.applicationContext as VpnApp
         val userBypass = app.store.get(XrayVpnService.KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>() }.getOrNull() }.orEmpty()
         val apps = AppRouting.resolve(config.appsMode, config.appsPackages, userBypass)
-        val effective = XrayHardening.apply(XrayConfigBuilder.build(config.raw, node.outbound, node.profile))
+        val wire = node.outbound.takeIf { node.protocol in setOf("wireguard","amneziawg") && it.containsKey("ipc") && node.profile == null }
+        val effective = if (wire != null) emptyMap() else XrayHardening.apply(XrayConfigBuilder.build(config.raw, node.outbound, node.profile))
         val automatic = ActiveVpnHost.isAutomatic(node.name)
         val targets = if (automatic) ActiveVpnHost.targets(effective, nodes) else emptyMap()
         val session = linkedMapOf<String, Any?>(
             "name" to node.name,
+            "wire" to wire,
+            "wireEngine" to if (node.protocol == "amneziawg") "AmneziaWG" else "WireGuard",
             "hostTargets" to targets,
             "hostName" to if (automatic) ActiveVpnHost.nameFor(node.outbound, nodes) ?: "Название недоступно" else node.name,
             "xray" to effective,
@@ -132,6 +135,7 @@ object Tunnel {
 class XrayVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycle = Mutex()
+    private var wireRunning = false
     private var tun: ParcelFileDescriptor? = null
     private var hostMonitor: Job? = null
     private var engineMonitor: Job? = null
@@ -197,6 +201,32 @@ class XrayVpnService : VpnService() {
             val session = Json.parse(raw).asObj()
             val name = session.str("name")
             startInForeground(name)
+            val wire = session["wire"].asObj()
+            if (wire.isNotEmpty()) {
+                val builder = Builder().setSession(name).setMtu(wire.int("mtu",1280))
+                wire.strings("addresses").forEach { builder.addAddress(it.substringBefore('/'), it.substringAfter('/').toInt()) }
+                wire.strings("routes").forEach { builder.addRoute(it.substringBefore('/'), it.substringAfter('/').toInt()) }
+                wire.strings("dns").filter { IP_ADDRESS.matches(it) }.ifEmpty { session.strings("dns").filter { IP_ADDRESS.matches(it) } }
+                    .forEach { builder.addDnsServer(it) }
+                val next = establishForApps(builder, session) ?: error("Android не создал VPN-интерфейс.")
+                tun?.close()
+                tun = next
+                val ipc = wire.str("ipc").lineSequence().joinToString("\n") { line ->
+                    if (!line.startsWith("endpoint=")) line else {
+                        val endpoint = line.substringAfter('=')
+                        val host = endpoint.substringBeforeLast(':').removeSurrounding("[","]")
+                        val ip = java.net.InetAddress.getByName(host).hostAddress ?: error("Нет адреса сервера.")
+                        "endpoint=" + (if (':' in ip) "[$ip]" else ip) + ":" + endpoint.substringAfterLast(':')
+                    }
+                }
+                Libv2ray.startWire(next.fd.toLong(), ipc)
+                wireRunning = true
+                val engineName = session.str("wireEngine")
+                (application as VpnApp).store.put(HomeVpnControls.WAS_ON, "true")
+                Tunnel.set(TunnelState.Connected(name, name, engineName))
+                startInForeground("$name · $engineName")
+                return
+            }
             val assets = CoreAssets.prepare(this)
             val config = session["xray"].asObj()
             val targets = session["hostTargets"].asObj().mapNotNull { (tag, label) ->
@@ -520,6 +550,10 @@ class XrayVpnService : VpnService() {
         engineMonitor?.cancel()
         engineMonitor = null
         Tunnel.activeMeasure = null
+        if (wireRunning) {
+            Libv2ray.stopWire()
+            wireRunning = false
+        }
         runCatching { rust?.close() }
         rust = null
         runCatching { controller?.stopLoop() }
@@ -552,6 +586,10 @@ class XrayVpnService : VpnService() {
         if (rustDnsAnchor) builder.addDnsServer(XrayTunInterface.DNS_ANCHOR)
         else dns.forEach { builder.addDnsServer(it) }
 
+        return establishForApps(builder, session)
+    }
+
+    private fun establishForApps(builder: Builder, session: Map<String, Any?>): ParcelFileDescriptor? {
         // Трафик самого приложения идёт мимо туннеля, иначе ядро зациклится на себе.
         val packages = session.strings("appsPackages").filter { it != packageName }
         when (session.str("appsMode", "all")) {

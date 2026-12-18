@@ -38,30 +38,70 @@ class SubscriptionRepository(http: OkHttpClient, private val store: SessionStora
                 .header("x-ver-os", Build.VERSION.RELEASE.filter { it.code in 32..126 })
                 .header("x-device-model", Build.MODEL.filter { it.code in 32..126 }.ifEmpty { "Android" })
                 .build()
-            fun fetch(client: OkHttpClient): LoadedSubscription =
-                client.newCall(request).execute().use { response ->
+            var previousBackup = synchronized(cacheLock) { if (url == savedUrl()) store.get(KEY_BACKUP) else null }
+            fun backup(value: String?): String? {
+                val u = runCatching { java.net.URI(value?.trim() ?: return null) }.getOrNull() ?: return null
+                return u.toString().takeIf { u.scheme == "https" && !u.host.isNullOrBlank() && u.userInfo == null &&
+                    u.fragment == null && it != url && it.length <= 8192 }
+            }
+            fun download(client: OkHttpClient, target: Request, alternate: Boolean): LoadedSubscription =
+                client.newCall(target).execute().use { response ->
                     if (response.header("x-hwid-max-devices-reached").equals("true", ignoreCase = true)) throw DeviceLimitReached()
+                    if (!alternate && response.code in 500..599) {
+                        previousBackup = backup(response.header("fallback-url")) ?: previousBackup
+                        throw java.io.IOException("Subscription offline")
+                    }
                     if (!response.isSuccessful) throw ApiException(response.code, statusMessage(response.code))
                     val body = response.body?.string().orEmpty()
                     val parsed = SubscriptionParser.parse(body)
-                    if (parsed.nodes.isEmpty()) throw ApiException(0, "В подписке нет поддерживаемых серверов.")
                     val headers = response.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
+                    val inline = SubscriptionParser.payload(body).lineSequence().filter { it.startsWith("#") }
+                        .map { it.drop(1).trim() }.filter { ':' in it }.associate {
+                            it.substringBefore(':').lowercase() to it.substringAfter(':').trim()
+                        }.filterKeys { it in setOf("profile-title","subscription-userinfo","announce","profile-update-interval","fallback-url") }
+                    val metaHeaders = inline + headers
+                    val notice = parsed.notices.joinToString(" ").take(320)
+                    val meta = SubscriptionParser.parseMeta(metaHeaders)
+                    if (parsed.nodes.isEmpty()) {
+                        val msg = notice.ifBlank { meta.announce.orEmpty().take(320) }
+                        if (Regex("лимит устройств|превышен.*устройств|device limit|too many devices",RegexOption.IGNORE_CASE).containsMatchIn(msg))
+                            throw DeviceLimitReached()
+                        if (meta.remainingDays(System.currentTimeMillis()/1000) == 0L ||
+                            Regex("ист[её]к|expired",RegexOption.IGNORE_CASE).containsMatchIn(msg))
+                            throw ApiException(0,"Срок подписки истёк.")
+                        throw ApiException(0, msg.ifBlank { "В подписке нет поддерживаемых серверов." })
+                    }
                     synchronized(cacheLock) {
                         if (expectedEpoch != epoch.get()) throw kotlinx.coroutines.CancellationException("Account changed")
                         store.put(KEY_CACHE, body)
-                        store.put(KEY_META, SubscriptionParser.encodeMetaHeaders(headers))
+                        store.put(KEY_META, SubscriptionParser.encodeMetaHeaders(metaHeaders))
+                        store.put(KEY_BACKUP, if (alternate) previousBackup else backup(metaHeaders["fallback-url"]))
                         store.put(KEY_URL, url)
                     }
-                    LoadedSubscription(parsed, SubscriptionParser.parseMeta(headers), false, expectedEpoch)
+                    LoadedSubscription(parsed, meta, false, expectedEpoch)
                 }
+            fun fetch(client: OkHttpClient) = download(client, request, false)
             try {
                 fetch(http)
             } catch (error: java.io.IOException) {
                 if (error is javax.net.ssl.SSLException) throw error
+                backup(previousBackup)?.let { address ->
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (epoch.get() != expectedEpoch) throw kotlinx.coroutines.CancellationException("Account changed")
+                    val alternate = Request.Builder().url(address).header("User-Agent",
+                        SubscriptionClient.userAgent(address, BuildConfig.VERSION_NAME, userAgent, BuildConfig.SUBSCRIPTION_USER_AGENT))
+                    if (alternate.build().url.host == request.url.host && alternate.build().url.port == request.url.port)
+                        alternate.headers(request.headers)
+                    try {
+                        return@withContext download(http.newBuilder().followRedirects(false).build(), alternate.build(), true)
+                    } catch (network: java.io.IOException) {
+                        if (network is javax.net.ssl.SSLException) throw network
+                    }
+                }
                 val previous = synchronized(cacheLock) {
                     if (url == savedUrl() && epoch.get() == expectedEpoch) cached() else null
                 } ?: throw ApiException(0, "Не удалось загрузить серверы. Проверьте интернет.")
-                val nodes = previous.parsed.nodes
+                val nodes = previous.parsed.nodes.filterNot { "ipc" in it.outbound }
                 val selected = nodes.firstOrNull { it.id == store.get("selected_node") }
                 val candidates = (listOfNotNull(selected) + nodes).distinctBy { it.id }.take(2)
                 for (node in candidates) {
@@ -93,6 +133,7 @@ class SubscriptionRepository(http: OkHttpClient, private val store: SessionStora
         store.put(KEY_CACHE, null)
         store.put(KEY_META, null)
         store.put(KEY_URL, null)
+        store.put(KEY_BACKUP, null)
     }
 
     private fun statusMessage(code: Int) = when (code) {
@@ -102,6 +143,7 @@ class SubscriptionRepository(http: OkHttpClient, private val store: SessionStora
     }
 
     private companion object {
+        const val KEY_BACKUP = "subscription_backup_url"
         const val KEY_META = "subscription_meta_headers"
         const val KEY_CACHE = "subscription_cache"
         const val KEY_URL = "subscription_url"

@@ -14,7 +14,7 @@ data class ServerNode(
     val profile: Map<String, Any?>? = null,
 )
 
-data class ParsedSubscription(val nodes: List<ServerNode>, val skipped: Int)
+data class ParsedSubscription(val nodes: List<ServerNode>, val skipped: Int, val notices: List<String> = emptyList())
 
 data class SubscriptionMeta(
     val title: String?,
@@ -36,31 +36,86 @@ data class SubscriptionMeta(
 
 /** Разбирает ответ подписки: JSON-профили Xray, base64-список ссылок или обычный список ссылок. */
 object SubscriptionParser {
-    private val SUPPORTED_OUTBOUNDS = setOf("vless", "vmess", "trojan", "shadowsocks", "hysteria")
+    private val SUPPORTED_OUTBOUNDS = setOf("vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "socks")
     private val SUPPORTED_NETWORKS = setOf("tcp", "raw", "ws", "grpc", "xhttp", "splithttp", "httpupgrade")
 
-    fun parse(body: String): ParsedSubscription {
-        val text = body.trim().removePrefix("\uFEFF")
-        if (text.isEmpty()) return ParsedSubscription(emptyList(), 0)
-        if (text.startsWith("[") || text.startsWith("{")) {
-            runCatching { return parseJsonProfiles(Json.parse(text)) }
-        }
-        val decoded = if ("://" in text) text else decodeBase64(text) ?: return ParsedSubscription(emptyList(), 1)
-        var skipped = 0
-        val nodes = ArrayList<ServerNode>()
-        for (line in decoded.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }) {
-            val node = runCatching { parseLink(line) }.getOrNull()
-            if (node == null) skipped++ else nodes.add(node)
-        }
-        return ParsedSubscription(uniqueIds(nodes), skipped)
+    fun payload(body: String): String {
+        val raw = body.trim().removePrefix("\uFEFF").trim()
+        return if (raw.startsWith("[") || raw.startsWith("{") || "://" in raw) raw
+        else decodeBase64(raw)?.trim()?.removePrefix("\uFEFF") ?: raw
     }
 
-    private fun parseJsonProfiles(root: Any?): ParsedSubscription {
+    fun parse(body: String): ParsedSubscription {
+        val text = payload(body)
+        if (text.isEmpty()) return ParsedSubscription(emptyList(), 0)
+        val nodes = ArrayList<ServerNode>()
+        val notices = mutableListOf<String>()
+        var skipped = 0
+        fun accept(n: ServerNode) {
+            if (n.address.removeSurrounding("[","]") in setOf("0.0.0.0","127.0.0.1","::","::1","localhost")) {
+                notices.add(n.name.filterNot(Char::isISOControl).take(160))
+            } else nodes.add(n)
+        }
+        var pending: StringBuilder? = null
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        var wire: StringBuilder? = null
+        fun finishWire() {
+            wire?.let { buf -> runCatching { accept(WireImport.config(buf.toString())) }.onFailure { skipped++ } }
+            wire = null
+        }
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            if (line.equals("[Interface]",true)) {
+                finishWire()
+                wire = StringBuilder()
+            }
+            if (wire != null && !line.contains("://") && !line.startsWith("{") && !line.startsWith("[{")) {
+                wire?.appendLine(line)
+                continue
+            }
+            finishWire()
+            runCatching {
+                if (pending != null || line.startsWith("{") || line.startsWith("[")) {
+                    val buf = pending ?: StringBuilder().also { pending = it }
+                    buf.appendLine(line)
+                    for (ch in line) {
+                        if (escaped) escaped = false
+                        else if (quoted && ch == '\\') escaped = true
+                        else if (ch == '"') quoted = !quoted
+                        else if (!quoted && ch in "[{") depth++
+                        else if (!quoted && ch in "]}") depth--
+                    }
+                    if (depth <= 0) {
+                        pending = null
+                        depth = 0
+                        val part = parseJsonProfiles(Json.parse(buf.toString()))
+                        skipped += part.skipped
+                        part.nodes.forEach(::accept)
+                    }
+                } else if (line.substringBefore("://").lowercase() in setOf("wg","wireguard","awg","amneziawg","vpn")) {
+                    WireImport.link(line).also { if (it.isEmpty()) skipped++ }.forEach(::accept)
+                } else parseLink(line)?.let(::accept) ?: run { skipped++ }
+            }.onFailure { skipped++ }
+        }
+        finishWire()
+        if (pending != null) skipped++
+        return ParsedSubscription(uniqueIds(nodes), skipped, notices.distinct())
+    }
+
+    internal fun parseJsonProfiles(root: Any?): ParsedSubscription {
         val profiles = if (root is List<*>) root else listOf(root)
         var skipped = 0
         val nodes = ArrayList<ServerNode>()
         for (p in profiles) {
             val profile = p.asObj()
+            if (p is String) {
+                val direct = runCatching { if (p.startsWith("vpn://", true)) null else parseLink(p) }.getOrNull()
+                if (direct == null) skipped++ else nodes.add(direct)
+                continue
+            }
             val outbounds = profile["outbounds"].asList().map { it.asObj() }
             val out = outbounds.firstOrNull { it.str("tag") == "proxy" && it.str("protocol") in SUPPORTED_OUTBOUNDS }
                 ?: outbounds.firstOrNull { it.str("protocol") in SUPPORTED_OUTBOUNDS }
@@ -71,8 +126,9 @@ object SubscriptionParser {
                 continue
             }
             val server = out["settings"].asObj().let { s -> (s["vnext"].asList() + s["servers"].asList()).firstOrNull().asObj() }
-            val address = server.str("address").ifEmpty { out["settings"].asObj().str("address") }
-            val port = if (server.containsKey("port")) server.int("port") else out["settings"].asObj().int("port")
+            val endpoint = out["settings"].asObj()["peers"].asList().firstOrNull().asObj().str("endpoint")
+            val address = if (out.str("protocol") == "wireguard") endpoint.substringBeforeLast(':').removeSurrounding("[","]") else server.str("address").ifEmpty { out["settings"].asObj().str("address") }
+            val port = if (out.str("protocol") == "wireguard") endpoint.substringAfterLast(':').toIntOrNull() ?: 0 else if (server.containsKey("port")) server.int("port") else out["settings"].asObj().int("port")
             if (address.isEmpty() || port !in 1..65535) {
                 skipped++
                 continue
@@ -97,6 +153,26 @@ object SubscriptionParser {
     fun parseLink(link: String): ServerNode? {
         val scheme = link.substringBefore("://", "").lowercase()
         return when (scheme) {
+            "wg","wireguard","awg","amneziawg","vpn" -> runCatching { WireImport.link(link).firstOrNull() }.getOrNull()
+            "socks","socks5","hy2","hysteria2" -> {
+                val url = parseUrl(if ('@' in link.substringBefore('#')) link else "socks://@" + link.substringAfter("://")) ?: return null
+                val name = url.fragment.ifBlank { "${url.host}:${url.port}" }
+                val protocol = if (scheme.startsWith("socks")) "socks" else "hysteria"
+                val server = mapOf("address" to url.host, "port" to url.port)
+                val outbound = if (protocol == "socks") {
+                    val credentials = if (':' in url.user || url.user.isEmpty()) url.user else decodeBase64(url.user) ?: return null
+                    val auth = if (credentials.isEmpty()) emptyMap() else mapOf("users" to listOf(
+                        mapOf("user" to credentials.substringBefore(':'), "pass" to credentials.substringAfter(':',""))))
+                    mapOf("protocol" to protocol, "settings" to mapOf("servers" to listOf(server + auth)))
+                } else {
+                    if (url.user.isBlank() || !url.query["obfs"].isNullOrEmpty()) return null
+                    mapOf("protocol" to protocol, "settings" to server + ("version" to 2),
+                        "streamSettings" to mapOf("network" to "hysteria", "security" to "tls",
+                            "tlsSettings" to mapOf("serverName" to (url.query["sni"] ?: url.host), "alpn" to listOf("h3")),
+                            "hysteriaSettings" to mapOf("version" to 2, "auth" to url.user)))
+                }
+                ServerNode(nodeId(name,url.host,url.port),name,protocol,url.host,url.port,outbound)
+            }
             "vless" -> parseVless(link)
             "trojan" -> parseTrojan(link)
             "vmess" -> parseVmess(link)

@@ -317,7 +317,7 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
     val subtitle: String
     val titleColor: androidx.compose.ui.graphics.Color
     val trial by Tunnel.engineTrial.collectAsState()
-    val onEngineClick: (() -> Unit)? = if (tunnel is TunnelState.Connected && trial == null) ({
+    val onEngineClick: (() -> Unit)? = if (tunnel is TunnelState.Connected && tunnel.engine in setOf("Rust","Go") && trial == null) ({
         if (!Tunnel.tryOtherEngine()) notify("При БС работает только Go.")
     }) else null
     when {
@@ -329,6 +329,7 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
         tunnel is TunnelState.Connected -> {
             title = config.text("connected")
             subtitle = when {
+                tunnel.engine in setOf("WireGuard","AmneziaWG") -> "Ядро: ${tunnel.engine}"
                 trial == null -> "Ядро: Авто (${tunnel.engine})"
                 trial?.endsAt == null -> "Ядро: ${tunnel.engine} · Переключаем…"
                 else -> "Ядро: ${tunnel.engine} · Проба на 1 мин"

@@ -100,6 +100,19 @@ open class MainActivity : ComponentActivity() {
         if (prepare != null) vpnPermission.launch(prepare) else vm.connect()
     }
 
+    private fun requestBearWidget() {
+        val requested = try {
+            val manager = android.appwidget.AppWidgetManager.getInstance(this)
+            val widget = android.content.ComponentName(this, app.vpn.client.vpn.VpnBearWidget::class.java)
+            manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(widget, null, null)
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (!requested) {
+            Toast.makeText(this, "Не удалось закрепить виджет. На рабочем столе откройте «Виджеты» → «КВН от дяди Миши».", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun requestQuickTile() {
         if (Build.VERSION.SDK_INT >= 33) {
             try {
@@ -425,6 +438,7 @@ open class MainActivity : ComponentActivity() {
                                         },
                                         onOpenBypass = { tab = 6 },
                                         onAddQuickTile = ::requestQuickTile,
+                                        onAddBearWidget = if (television) null else ::requestBearWidget,
                                         restoreAfterBoot = restoreAfterBoot,
                                         onRestoreAfterBoot = { enabled ->
                                             vpnApp.store.put(HomeVpnControls.ENABLED, enabled.toString())

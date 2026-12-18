@@ -92,6 +92,7 @@ fun MoreScreen(
     onAutoStartChange: ((Boolean) -> Unit)? = null,
     trafficSettings: (@Composable () -> Unit)? = null,
     onAddQuickTile: (() -> Unit)? = null,
+    onAddBearWidget: (() -> Unit)? = null,
     onOpenCabinetBrowser: (() -> Unit)? = null,
     onOpenAndroidTv: (() -> Unit)? = null,
     subscriptionOnly: Boolean = false,
@@ -141,6 +142,7 @@ fun MoreScreen(
             }
             onOpenBypass?.let { GradientButton(BYPASS_BUTTON_TEXT, it, multiline = true) }
             onAddQuickTile?.let { GradientButton("Добавить VPN в шторку Android", it, multiline = true) }
+            onAddBearWidget?.let { GradientButton("Добавить виджет с медведем", it, multiline = true) }
             onRestoreAfterBoot?.let { change ->
                 Row(Modifier.fillMaxWidth().toggleable(value = restoreAfterBoot, role = Role.Switch, onValueChange = change)
                     .padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

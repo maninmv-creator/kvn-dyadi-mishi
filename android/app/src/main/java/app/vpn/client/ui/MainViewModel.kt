@@ -771,6 +771,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun measure(node: ServerNode): Boolean? {
+        // WireGuard uses UDP and has no Xray outbound for the HTTP probe.
+        if ("ipc" in node.outbound) return null
         val initial = _state.value
         if (node.id in initial.pinging) return null
         _state.update { it.copy(pinging = it.pinging + node.id) }

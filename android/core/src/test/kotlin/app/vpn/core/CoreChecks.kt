@@ -17,6 +17,18 @@ private fun b64(s: String) = Base64.getEncoder().encodeToString(s.toByteArray())
 
 /** Аргумент — путь к shared/fixtures. Запуск: ./gradlew :core:coreChecks */
 fun main(args: Array<String>) {
+    eq("Hysteria2",SubscriptionParser.parse("hy2://pass@example.org:443?sni=example.org").nodes.single().protocol,"hysteria")
+    eq("SOCKS5",SubscriptionParser.parse("socks5://example.org:1080").nodes.single().protocol,"socks")
+    val wireKey = b64("a".repeat(32))
+    val conf = "[Interface]\nPrivateKey=$wireKey\nAddress=10.10.0.2/32\n[Peer]\nPublicKey=$wireKey\nAllowedIPs=0.0.0.0/0\nEndpoint=example.org:443"
+    eq("WireGuard conf", SubscriptionParser.parse(conf).nodes.single().protocol,"wireguard")
+    val awgLink = "awg://" + b64(conf.replace("[Peer]","Jc=3\n[Peer]")) + "#Test"
+    eq("AWG import", SubscriptionParser.parse(awgLink).nodes.single().protocol,"amneziawg")
+    eq("WireGuard URL",SubscriptionParser.parse("wg://$wireKey@example.org:443?publickey=$wireKey&address=10.10.0.2/32").nodes.size,1)
+    val multi = """{"outbounds":[{"protocol":"trojan","settings":{"servers":[{"address":"example.org","port":443}]}}]}"""
+    eq("Mixed formats",SubscriptionParser.parse(b64("$multi\n$awgLink\n$multi")).nodes.size,3)
+    eq("Provider notice",SubscriptionParser.parse("trojan://abc@127.0.0.1:443#Expired").notices.single(),"Expired")
+    eq("Bad WG key",SubscriptionParser.parse(conf.replace(wireKey,"bad")).nodes.size,0)
     val fixtures = File(args.firstOrNull() ?: "../shared/fixtures")
 
     val rwMe = Json.parse("""{"client":{"id":230,"locale":"ru"},"balance":{"minor":30025,"currency":"RUB"},"currency":"RUB","has_password":true,"email":"qa@example.invalid"}""")
