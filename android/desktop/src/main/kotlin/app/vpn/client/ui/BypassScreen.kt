@@ -49,7 +49,7 @@ import kotlinx.coroutines.withContext
 
 /** Настройка «Приложения без VPN»: выбранные программы работают напрямую. */
 @Composable
-fun BypassScreen(state: UiState, onToggle: (String) -> Unit, onRefresh: () -> Unit, onBack: () -> Unit) {
+fun BypassScreen(state: UiState, onToggle: (String) -> Unit, onRefresh: () -> Unit, onMode: (Boolean) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val colors = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
@@ -73,13 +73,22 @@ fun BypassScreen(state: UiState, onToggle: (String) -> Unit, onRefresh: () -> Un
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     BrandTextButton(onClick = onBack) { Text("← Назад") }
-                    Text("Приложения без VPN", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
-                    BypassGuideCard()
+                    Text("Маршрутизация приложений", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                    if (state.mode == app.vpn.client.tunnel.TunnelMode.TUN) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Только выбранные через VPN", Modifier.weight(1f))
+                            Switch(checked = state.onlySelected, onCheckedChange = onMode)
+                        }
+                        if (state.onlySelected) Text("Остальные программы работают напрямую. DNS обрабатывает VPN.")
+                        else BypassGuideCard()
+                    } else if (state.onlySelected) {
+                        Text("Для режима «Только выбранные» включите «Весь трафик». В режиме прокси список не применяется.")
+                    } else BypassGuideCard()
                     OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Поиск приложения") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
                 }
             }
             if (excluded.isNotEmpty()) {
-                item { GroupTitle("Работают без VPN") }
+                item { GroupTitle(if (state.onlySelected) "Выбраны для VPN" else "Работают без VPN") }
                 items(excluded, key = { "on-$it" }) { name ->
                     val app = state.runningApps.firstOrNull { it.name == name }
                     BypassRow(name, app?.path, if (name in runningNames) "Запущено" else "Сейчас не запущено", true) { onToggle(name) }

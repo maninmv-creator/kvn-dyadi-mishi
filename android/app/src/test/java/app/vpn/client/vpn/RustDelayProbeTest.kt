@@ -43,7 +43,7 @@ class RustDelayProbeTest {
                         true
                     }
                 }
-                assertNotNull(RustDelayProbe.viaSocks(listener.localPort, "test-user", "test-pass", "http://provider.invalid/generate_204"))
+                assertNotNull(RustDelayProbe.measureViaSocks(listener.localPort, "test-user", "test-pass", "http://provider.invalid/generate_204")?.delayMs)
                 assertTrue(result.get(6, TimeUnit.SECONDS))
             }
         } finally {

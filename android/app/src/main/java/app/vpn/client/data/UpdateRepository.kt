@@ -60,7 +60,22 @@ class UpdateRepository(private val context: Context, private val http: OkHttpCli
         transferLock.withLock {
             if (update.size <= 0) throw ApiException(0, "Сервер указал неверный размер обновления.")
             val url = downloadUrl(update) ?: throw ApiException(0, "Адрес обновления недействителен.")
-            if (downloadedFile(update) != null) {
+            val cached = downloadedFile(update)
+            if (cached != null) {
+                val hash = MessageDigest.getInstance("SHA-256")
+                cached.inputStream().use { input ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val size = input.read(buffer)
+                        if (size < 0) break
+                        hash.update(buffer, 0, size)
+                    }
+                }
+                if (hash.digest().joinToString("") { "%02x".format(it) } != update.sha256) {
+                    cached.delete()
+                    throw ApiException(0, "Контрольная сумма не совпала. Скачайте обновление снова.")
+                }
                 onProgress(100)
                 return@withLock
             }

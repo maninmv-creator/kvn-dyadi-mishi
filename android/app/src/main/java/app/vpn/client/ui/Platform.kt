@@ -19,6 +19,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import android.hardware.Sensor
+import android.hardware.display.DisplayManager
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -26,6 +36,7 @@ import android.net.NetworkRequest
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -58,6 +69,57 @@ internal fun decorativeMotionEnabled(): Boolean {
         onDispose { context.unregisterReceiver(receiver) }
     }
     return lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !saving
+}
+
+@Composable
+internal fun rememberOrbTilt(enabled: Boolean): () -> Float {
+    val context = LocalContext.current.applicationContext
+    val display = LocalView.current.display
+    val tilt = remember(enabled, display) { mutableStateOf(0f) }
+    DisposableEffect(context, enabled, display) {
+        val manager = context.getSystemService(SensorManager::class.java)
+        val sensor = if (enabled) manager?.getDefaultSensor(Sensor.TYPE_GRAVITY) else null
+        if (manager == null || sensor == null) return@DisposableEffect onDispose {}
+        val active = AtomicBoolean(true)
+        val thread = HandlerThread("orb-gravity").apply { start() }
+        val handler = Handler(thread.looper)
+        val displays = context.getSystemService(DisplayManager::class.java)
+        val displayId = display?.displayId
+        var rotation = display?.rotation ?: Surface.ROTATION_0
+        val displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) = Unit
+            override fun onDisplayRemoved(id: Int) = Unit
+            override fun onDisplayChanged(id: Int) {
+                if (id == displayId) rotation = display?.rotation ?: Surface.ROTATION_0
+            }
+        }
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (!active.get() || event.values.size < 2) return
+                val horizontal = when (rotation) {
+                    Surface.ROTATION_90 -> event.values[1]
+                    Surface.ROTATION_180 -> -event.values[0]
+                    Surface.ROTATION_270 -> -event.values[1]
+                    else -> event.values[0]
+                }
+                if (horizontal.isFinite()) tilt.value = horizontal.coerceIn(-9.8f, 9.8f).roundToInt() * 2f
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+        }
+        if (!manager.registerListener(listener, sensor, 100_000, handler)) {
+            thread.quitSafely()
+            return@DisposableEffect onDispose {}
+        }
+        displays?.registerDisplayListener(displayListener, handler)
+        onDispose {
+            active.set(false)
+            displays?.unregisterDisplayListener(displayListener)
+            manager.unregisterListener(listener)
+            thread.quitSafely()
+        }
+    }
+    return remember(tilt) { { tilt.value } }
 }
 
 @Suppress("DEPRECATION", "UNUSED_PARAMETER")

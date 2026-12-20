@@ -19,3 +19,15 @@ tasks.register<JavaExec>("coreChecks") {
     args(rootProject.file("../shared/fixtures").absolutePath)
 }
 tasks.named("check") { dependsOn("coreChecks") }
+
+// Veil terminates at a loopback SOCKS5 bridge. Test each platform independently.
+for (platform in listOf("Android", "Windows")) {
+    val verifyBridge = tasks.register<JavaExec>("veil${platform}Routing") {
+        group = "verification"
+        classpath = sourceSets["test"].runtimeClasspath
+        mainClass.set("app.vpn.core.VeilRoutingChecksKt")
+        args(platform)
+        providers.gradleProperty("veilTestXray").orNull?.let { args(it) }
+    }
+    tasks.named("coreChecks") { dependsOn(verifyBridge) }
+}

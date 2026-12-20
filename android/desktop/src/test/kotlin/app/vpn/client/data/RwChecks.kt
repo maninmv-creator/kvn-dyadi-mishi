@@ -266,6 +266,21 @@ fun main() = runBlocking {
         }
         val repository = SubscriptionRepository(client, cacheStorage)
         val payload = "vless://8f4a124d-31dc-4b45-aad9-2ff09e611ead@example.invalid:443?encryption=none&security=tls&sni=example.invalid&type=tcp#Test"
+        val probeUrl = server.url("/compatible").toString()
+        server.enqueue(MockResponse().setHeader("profile-title", "VPN").setBody(payload))
+        reply("""{"remarks":"Test","description":"Moscow","outbounds":[{"protocol":"vless","settings":{"vnext":[{"address":"example.invalid","port":443,"users":[{"id":"8f4a124d-31dc-4b45-aad9-2ff09e611ead"}]}]},"streamSettings":{"security":"tls"}}]}""")
+        val enhanced = repository.load(probeUrl, "test")
+        check(enhanced.parsed.nodes.single().profile?.get("description") == "Moscow")
+        val original = server.takeRequest()
+        val alternate = server.takeRequest()
+        check(original.path == alternate.path && alternate.getHeader("User-Agent") == "Happ/1.0/KVNUncleMisha")
+        check(original.getHeader("x-hwid") == alternate.getHeader("x-hwid"))
+        server.enqueue(MockResponse().setHeader("subscription-userinfo", "total=100").setBody(payload))
+        server.enqueue(MockResponse().setResponseCode(503))
+        check(repository.load(probeUrl, "test").parsed.nodes.single().name == "Test")
+        server.takeRequest()
+        server.takeRequest()
+        repository.clear()
         server.enqueue(MockResponse().setBody(payload).setBodyDelay(400, java.util.concurrent.TimeUnit.MILLISECONDS))
         val oldLoad = async(Dispatchers.Default) { repository.load(server.url("/old-subscription").toString(), "test") }
         server.takeRequest()

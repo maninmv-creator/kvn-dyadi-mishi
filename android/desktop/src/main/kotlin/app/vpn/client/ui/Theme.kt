@@ -19,7 +19,7 @@ fun parseColor(hex: String, fallback: Color = Color.Gray): Color =
 fun RemoteConfig.c(key: String): Color = parseColor(color(key))
 
 @Composable
-fun BrandTheme(config: RemoteConfig, darkAppearance: Boolean = true, onToggleTheme: () -> Unit = {}, content: @Composable () -> Unit) {
+fun BrandTheme(config: RemoteConfig, darkAppearance: Boolean = true, onToggleTheme: () -> Unit = {}, festive: Boolean = true, changeFestive: (Boolean) -> Unit = {}, content: @Composable () -> Unit) {
     val family = appFontFamily()
     val base = Typography()
     val typography = Typography(
@@ -66,6 +66,6 @@ fun BrandTheme(config: RemoteConfig, darkAppearance: Boolean = true, onToggleThe
         colorScheme = scheme,
         typography = typography,
         shapes = Shapes(small = RoundedCornerShape(r / 2), medium = RoundedCornerShape(r), large = RoundedCornerShape(r), extraLarge = RoundedCornerShape(r)),
-        content = { CompositionLocalProvider(LocalDarkAppearance provides darkAppearance, LocalThemeToggle provides onToggleTheme, content = content) },
+        content = { CompositionLocalProvider(LocalDarkAppearance provides darkAppearance, LocalThemeToggle provides onToggleTheme, LocalFestive provides festive, LocalFestiveChange provides changeFestive, content = content) },
     )
 }

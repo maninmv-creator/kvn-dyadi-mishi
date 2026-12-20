@@ -186,7 +186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             measure(selected)
                         }
                     }
-                    delay(90_000)
+                    delay(if (app.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true) 180_000 else 90_000)
                 }
             }
         }
@@ -353,7 +353,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val subs = app.cabinet.subscriptions()
                 val current = _state.value.selectedSubscriptionId
                 val selected = subs.firstOrNull { it.id == current } ?: subs.firstOrNull { it.isUsable } ?: subs.firstOrNull()
-                _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true) }
+                _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true,
+                    subscriptionUpdatedAt = it.subscriptionUpdatedAt.takeIf { _ -> it.selectedSubscriptionId == selected?.id }) }
                 app.expiry.remember(subs)
                 app.expiry.check()
                 if (selected == null) useCachedNodes() else loadNodes(selected)
@@ -696,7 +697,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSubscription(id: String) {
         app.store.put(KEY_SUB, id)
-        _state.update { it.copy(selectedSubscriptionId = id, deviceLimitSubscription = null) }
+        _state.update { it.copy(selectedSubscriptionId = id, deviceLimitSubscription = null,
+                subscriptionUpdatedAt = it.subscriptionUpdatedAt.takeIf { _ -> it.selectedSubscriptionId == id }) }
         refresh()
     }
 

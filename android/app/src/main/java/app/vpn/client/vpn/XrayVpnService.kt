@@ -64,7 +64,7 @@ import org.xrayrust.mobile.XrayTunRuntimeProfile
 sealed interface TunnelState {
     data object Disconnected : TunnelState
     data object Connecting : TunnelState
-    data class Connected(val serverName: String, val activeHost: String? = serverName, val engine: String = "Go") : TunnelState
+    data class Connected(val serverName: String, val activeHost: String? = serverName, val engine: String = "Go", val goReason: String? = null) : TunnelState
     data class Failed(val message: String, val blocksTraffic: Boolean = false) : TunnelState
 }
 
@@ -311,6 +311,12 @@ class XrayVpnService : VpnService() {
                 return false
             }
 
+            var goReason = when {
+                goRequiredAtStart -> "Обнаружена БС. После снятия ограничений приложение проверит Rust."
+                incompatible -> "Rust не поддерживает конфигурацию этого сервера."
+                !rustReady -> "Проверка соединения через Rust не прошла."
+                else -> "Не удалось запустить Rust для этой конфигурации."
+            }
             fun reportEngine() {
                 if (destroyed) return
                 val engine = if (rust != null) "Rust" else "Go"
@@ -362,7 +368,7 @@ class XrayVpnService : VpnService() {
                     else measureWithGo(PingConfig.forDelay(remote.raw, node.outbound, node.profile), remote.pingUrl)
                 }
                 (application as VpnApp).store.put(HomeVpnControls.WAS_ON, "true")
-                Tunnel.set(TunnelState.Connected(name, fallbackHost, engine))
+                Tunnel.set(TunnelState.Connected(name, fallbackHost, engine, goReason.takeIf { engine == "Go" }))
                 startInForeground("$name · Авто ($engine)")
             }
 
@@ -408,7 +414,8 @@ class XrayVpnService : VpnService() {
                 var goRequired = goRequiredAtStart
                 var observedTrial: EngineTrial? = null
 
-                fun switchToGo() {
+                fun switchToGo(reason: String) {
+                    goReason = reason
                     rust?.close()
                     rust = null
                     startGo()
@@ -420,7 +427,16 @@ class XrayVpnService : VpnService() {
                     if (incompatible || NetworkRestrictions.requiresGo.value) return false
                     val activeHost = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
                     val activeTag = targets.entries.firstOrNull { it.value == activeHost }?.key ?: primaryTag
-                    if (!rustReachable(activeTag) || NetworkRestrictions.requiresGo.value) return false
+                    if (!rustReachable(activeTag) || NetworkRestrictions.requiresGo.value) {
+                        val reason = when {
+                            NetworkRestrictions.requiresGo.value -> "Обнаружена БС."
+                            incompatible -> "Конфигурация несовместима с Rust."
+                            else -> "Повторная проверка связи через Rust не прошла."
+                        }
+                        val connected = Tunnel.state.value as? TunnelState.Connected
+                        if (connected?.engine == "Go") Tunnel.set(connected.copy(goReason = reason))
+                        return false
+                    }
                     controller?.stopLoop()
                     val restarted = runCatching {
                         createRust(interfaceFor(useRust = true).fd, null)?.let(::startRust) == true
@@ -430,6 +446,7 @@ class XrayVpnService : VpnService() {
                         lastInbound = 0
                         rustSince = SystemClock.elapsedRealtime()
                     } else {
+                        goReason = "Повторный запуск Rust не удался."
                         startGo()
                     }
                     reportEngine()
@@ -440,6 +457,7 @@ class XrayVpnService : VpnService() {
                     val interactive = power.isInteractive
                     val interval = when {
                         failedProbes == 1 -> CONFIRM_INTERVAL
+                        interactive && quiet && power.isPowerSaveMode -> CHECK_INTERVAL * 2
                         interactive -> CHECK_INTERVAL
                         wasInteractive -> 15_000L
                         quiet -> 15 * 60_000L
@@ -471,7 +489,7 @@ class XrayVpnService : VpnService() {
                             val pending = trial?.takeIf { it.endsAt == null && !rustBlocked }
                             when {
                                 pending?.target == Engine.GO -> {
-                                    if (current != null) switchToGo()
+                                    if (current != null) switchToGo("Пробное переключение на одну минуту.")
                                     Tunnel.engineTrial.compareAndSet(pending, pending.started(SystemClock.elapsedRealtime()))
                                 }
                                 pending?.target == Engine.RUST -> {
@@ -480,7 +498,7 @@ class XrayVpnService : VpnService() {
                                         if (started) pending.started(SystemClock.elapsedRealtime()) else null)
                                     if (!started) nextRustTrial = SystemClock.elapsedRealtime() + retryDelay
                                 }
-                                current != null && blocked -> switchToGo()
+                                current != null && blocked -> switchToGo("Обнаружена БС. При снятии ограничений проверим Rust.")
                                 current != null -> {
                                     val stats = runCatching(current::stats).getOrNull()
                                     val fdStopped = stats == null || stats.tunFdReadLoopExits > 0 || stats.tunFdWriteLoopExits > 0
@@ -500,7 +518,7 @@ class XrayVpnService : VpnService() {
                                         retryDelay = if (now - rustSince < 5 * 60_000L) {
                                             (retryDelay * 2).coerceAtMost(15 * 60_000L)
                                         } else RETRY_INTERVAL
-                                        switchToGo()
+                                        switchToGo(if (fdStopped) "Туннель Rust остановился." else "Rust дважды не ответил на проверку связи.")
                                         if (trial?.target == Engine.RUST) Tunnel.engineTrial.compareAndSet(trial, null)
                                         nextRustTrial = now + retryDelay
                                     }

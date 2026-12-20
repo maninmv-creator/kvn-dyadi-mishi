@@ -247,7 +247,7 @@ open class MainActivity : ComponentActivity() {
             val snackbar = remember { SnackbarHostState() }
             val logoUrl = (application as VpnApp).config.resolveMediaUrl(config.logoUrl)
             val vpnApp = application as VpnApp
-            var restoreAfterBoot by remember { mutableStateOf(vpnApp.store.get(HomeVpnControls.ENABLED) == "true") }
+            var restoreAfterBoot by remember { mutableStateOf(HomeVpnControls.restoreEnabled(vpnApp)) }
             var tab by rememberSaveable { mutableIntStateOf(0) }
             var splash by rememberSaveable { mutableStateOf(!loggedIn || state.nodes.isEmpty()) }
             var showBypassIntro by remember { mutableStateOf(!television && (application as VpnApp).store.get("bypass_intro_seen_v1") != "true") }
@@ -315,7 +315,8 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; (application as VpnApp).store.put("appearance_dark_v3", darkAppearance.toString()) }) {
+            var festive by remember { mutableStateOf((application as VpnApp).store.get("festive") != "false") }
+            BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; (application as VpnApp).store.put("appearance_dark_v3", darkAppearance.toString()) }, festive, { festive = it; (application as VpnApp).store.put("festive", it.toString()) }) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
                         state.configFailed -> Column(

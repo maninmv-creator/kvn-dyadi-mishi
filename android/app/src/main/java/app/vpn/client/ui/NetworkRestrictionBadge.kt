@@ -43,6 +43,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 
+// Process-local only. Retain the last confirmed sample across navigation and activity recreation.
+private data class NetworkSample(val key: Any, val result: NetworkRestriction, val at: Long)
+@Volatile private var lastSample: NetworkSample? = null
+
 internal data class NetworkProbe(
     val key: Any?,
     val offline: Boolean = false,
@@ -71,6 +75,16 @@ internal fun NetworkRestrictionBadge(tunActive: Boolean, notify: (String) -> Uni
                 status = if (probe.offline) NetworkRestriction.OFFLINE else NetworkRestriction.INCONCLUSIVE
                 return
             }
+            val recent = lastSample
+            if (!force && recent != null && recent.key == probe.key &&
+                System.nanoTime() - recent.at in 0L until 180_000_000_000L) {
+                status = recent.result
+                checkedNetwork = recent.key
+                checkedAt = recent.at
+                NetworkRestrictions.recordResult(recent.result)
+                return
+            }
+            lastSample = null
             val cacheNanos = when (status) {
                 NetworkRestriction.OPEN, NetworkRestriction.FILTERED -> 180_000_000_000L
                 NetworkRestriction.OFFLINE, NetworkRestriction.INCONCLUSIVE -> 60_000_000_000L
@@ -82,6 +96,9 @@ internal fun NetworkRestrictionBadge(tunActive: Boolean, notify: (String) -> Uni
             checkedAt = System.nanoTime()
             checkedNetwork = probe.key
             val confirmed = if (withContext(Dispatchers.IO) { networkProbe().key == probe.key }) result else NetworkRestriction.INCONCLUSIVE
+            if (probe.key != null && confirmed in setOf(NetworkRestriction.OPEN, NetworkRestriction.FILTERED)) {
+                lastSample = NetworkSample(probe.key, confirmed, checkedAt)
+            }
             NetworkRestrictions.recordResult(confirmed)
             status = confirmed
         }

@@ -12,7 +12,7 @@ if (providers.gradleProperty("withBenchmarks").isPresent) {
 fun prop(name: String) = providers.gradleProperty(name).get()
 fun escaped(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-val rustCoreVersion = "0.11.0"
+val rustCoreVersion = "0.12.0"
 
 android {
     namespace = "app.vpn.client"

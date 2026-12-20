@@ -82,6 +82,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.vpn.core.descriptionText
+import app.vpn.core.transportLabel
 import app.vpn.core.ServerNode
 import app.vpn.core.Speed
 import app.vpn.core.SpeedFormat
@@ -412,6 +414,7 @@ fun CyberOrb(
     val pulse = transition?.animateFloat(0f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse))
     val orbit = transition?.animateFloat(0f, 360f, infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart))
     val connected = phase == OrbPhase.CONNECTED
+    val tilt = rememberOrbTilt(connected && animate)
     val dark = LocalDarkAppearance.current
     val dim = remember { ColorMatrix() }
     val logoFilter = remember(power) {
@@ -428,7 +431,7 @@ fun CyberOrb(
             // The bundled bear is always visible, including offline and on first launch.
             // Keep image rendering independent from the decorative glow and blend effects.
             Image(
-                painter = connectBearPainter(festive = true),
+                painter = connectBearPainter(festive = LocalFestive.current),
                 contentDescription = "Медведь — " + title,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(logoSize.dp).graphicsLayer {
@@ -465,7 +468,7 @@ fun CyberOrb(
                         strokeWidth = 1.dp.toPx(), alpha = if (major) 0.85f else 0.38f, cap = StrokeCap.Round)
                 }
                 for (index in 0..1) {
-                    val head = (orbit?.value ?: 0f) + index * 180f
+                    val head = (orbit?.value ?: 0f) + tilt() + index * 180f
                     val sweep = if (index == 0) 78f else 44f
                     val bounds = Offset(center.x - radius, center.y - radius)
                     val diameter = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
@@ -478,7 +481,7 @@ fun CyberOrb(
                     drawCircle(light, 3.dp.toPx(), spark)
                 }
             }
-            Canvas(Modifier.fillMaxSize()) {
+            if (LocalFestive.current) Canvas(Modifier.fillMaxSize()) {
                 drawBearGarland(logoSize.dp.toPx() / 2f, connected, (orbit?.value ?: 0f) * TAU / 360f, dark)
             }
         }
@@ -521,6 +524,7 @@ private fun DrawScope.drawBearGarland(radius: Float, lit: Boolean, phase: Float,
 
 @Composable
 fun HolidayScreenGarlands(connected: Boolean, modifier: Modifier = Modifier) {
+    if (!LocalFestive.current) return
     val dark = LocalDarkAppearance.current
     val animate = decorativeMotionEnabled()
     val phase = if (connected && animate) {
@@ -759,9 +763,7 @@ fun ServerRefreshButton(state: UiState, onPing: () -> Unit, modifier: Modifier =
 
 /** Пинг цветом: зелёный хорошо, жёлтый терпимо, красный плохо. */
 @Composable
-fun PingBadge(node: ServerNode, state: UiState) {
-    val known = state.pings.containsKey(node.id)
-    val ms = state.pings[node.id]
+private fun PingBadge(known: Boolean, ms: Long?) {
     val color = when {
         ms == null -> Color(0xFFFF7A86)
         ms < 120 -> Color(0xFF65E6A8)
@@ -779,28 +781,36 @@ fun PingBadge(node: ServerNode, state: UiState) {
 
 /** Строка сервера: выбранный отмечен галочкой, справа пинг и кнопка его обновить. */
 @Composable
-fun ServerRow(node: ServerNode, state: UiState, mutedColor: Color, onSelect: () -> Unit, onPing: () -> Unit) {
-    val selected = node.id == state.selectedNode?.id
+fun ServerRow(
+    node: ServerNode,
+    selected: Boolean,
+    pingKnown: Boolean,
+    pingMs: Long?,
+    pinging: Boolean,
+    mutedColor: Color,
+    onSelect: (ServerNode) -> Unit,
+    onPing: (ServerNode) -> Unit,
+) {
     val primary = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(shape)
             .background(if (selected) primary.copy(alpha = 0.26f) else Color.Transparent)
-            .clickable(onClick = onSelect)
+            .clickable { onSelect(node) }
             .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-            Text(node.protocol.uppercase(), fontSize = 11.sp, color = mutedColor)
+            Text(node.descriptionText.ifBlank { node.transportLabel }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 11.sp, color = mutedColor)
         }
         if (selected) Icon(TabIcons.Check, contentDescription = "Выбран", tint = Color(0xFF65E6A8), modifier = Modifier.padding(horizontal = 6.dp).size(20.dp))
-        PingBadge(node, state)
+        PingBadge(pingKnown, pingMs)
         ActionHint("Проверить пинг сервера") { Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(enabled = node.id !in state.pinging, role = Role.Button, onClickLabel = "Проверить пинг", onClick = onPing),
+            Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(enabled = !pinging, role = Role.Button, onClickLabel = "Проверить пинг", onClick = { onPing(node) }),
             contentAlignment = Alignment.Center,
         ) {
-            if (node.id in state.pinging) {
+            if (pinging) {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
             } else {
                 Icon(TabIcons.Refresh, contentDescription = "Проверить пинг", tint = mutedColor, modifier = Modifier.size(20.dp))
@@ -913,3 +923,17 @@ fun SpeedPulse(speed: Speed, modifier: Modifier = Modifier) {
 
 private const val PULSE_POINTS = 150
 private const val PULSE_POINTS_PER_SECOND = 50f
+
+internal val LocalFestive = androidx.compose.runtime.compositionLocalOf { true }
+internal val LocalFestiveChange = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+@Composable
+fun ServerSearch(value: String, onChange: (String) -> Unit) {
+    androidx.compose.material3.OutlinedTextField(
+        value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp), label = { Text("Поиск сервера или протокола") },
+        trailingIcon = if (value.isBlank()) null else ({
+            androidx.compose.material3.TextButton(onClick = { onChange("") }) { Text("Сброс") }
+        }),
+    )
+}

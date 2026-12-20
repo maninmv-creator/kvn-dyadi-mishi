@@ -117,6 +117,14 @@ object SubscriptionParser {
                 continue
             }
             val outbounds = profile["outbounds"].asList().map { it.asObj() }
+            if (outbounds.any { "type" in it } && outbounds.none { "protocol" in it }) {
+                for (item in outbounds) {
+                    if (item.str("type") in setOf("direct","block","dns","selector","urltest")) continue
+                    val converted = runCatching { singBoxProfile(item) }.getOrNull()
+                    if (converted == null) skipped++ else nodes.addAll(parseJsonProfiles(converted).nodes)
+                }
+                continue
+            }
             val out = outbounds.firstOrNull { it.str("tag") == "proxy" && it.str("protocol") in SUPPORTED_OUTBOUNDS }
                 ?: outbounds.firstOrNull { it.str("protocol") in SUPPORTED_OUTBOUNDS }
             val dialer = out?.get("streamSettings").asObj()["sockopt"].asObj().str("dialerProxy")

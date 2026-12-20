@@ -17,6 +17,33 @@ private fun b64(s: String) = Base64.getEncoder().encodeToString(s.toByteArray())
 
 /** Аргумент — путь к shared/fixtures. Запуск: ./gradlew :core:coreChecks */
 fun main(args: Array<String>) {
+    val sing = SubscriptionParser.parse("""{"outbounds":[
+        {"type":"selector","tag":"auto","outbounds":["Test"]},
+        {"type":"vless","tag":"Test","server":"one.example","server_port":443,"uuid":"00000000-0000-4000-8000-000000000001",
+        "tls":{"enabled":true,"reality":{"enabled":true,"public_key":"example"}},"transport":{"type":"grpc","service_name":"test"}},
+        {"type":"trojan","tag":"B","server":"two.example","server_port":443,"password":"test","tls":{"enabled":true}},
+        {"type":"trojan","server":"invalid.example","server_port":443,"password":"test","tls":{"enabled":true,"insecure":true}},
+        {"type":"vmess","server":"chain.example","server_port":443,"uuid":"test","detour":"Test"}
+    ]}""")
+    eq("sing-box: compatible endpoints only", sing.nodes.map { it.name }, listOf("Test","B"))
+    eq("sing-box: reject insecure TLS and chains", sing.skipped, 2)
+    val sample = sing.nodes.first()
+    eq("transport", sample.transportLabel, "VLESS · Reality · gRPC")
+    val rich = sample.copy(profile = sample.profile.orEmpty() + ("description" to "Москва"))
+    check("search across fields", rich.matchesSearch("моск grpc vless"))
+    check("no owned probe", !SubscriptionCompatibility.probe("SUB.unclemisha.ru.", sing.nodes))
+    check("external probe", SubscriptionCompatibility.probe("provider.example", sing.nodes))
+    check("keep nodes", !SubscriptionCompatibility.improves(sing.nodes, listOf(rich)))
+    check("duplicates", !SubscriptionCompatibility.improves(sing.nodes, listOf(rich,rich)))
+    check("take richer", SubscriptionCompatibility.improves(sing.nodes, listOf(rich,sing.nodes.last())))
+    check("unchanged", !SubscriptionCompatibility.improves(sing.nodes, sing.nodes))
+    val restricted = DesktopXrayConfig.forSelected(DesktopXrayConfig.forTun(emptyMap(), sample.outbound), listOf("browser.exe"))
+    val scoped = restricted["routing"].asObj()["rules"].asList().map { it.asObj() }
+    eq("DNS first", scoped.first().str("outboundTag"), "dns-out")
+    eq("selected only", scoped[1].strings("process"), listOf("browser.exe"))
+    eq("direct otherwise", scoped.last().str("outboundTag"), "direct")
+    check("empty selection rejected", runCatching { DesktopXrayConfig.forSelected(restricted, emptyList()) }.isFailure)
+
     eq("Hysteria2",SubscriptionParser.parse("hy2://pass@example.org:443?sni=example.org").nodes.single().protocol,"hysteria")
     eq("SOCKS5",SubscriptionParser.parse("socks5://example.org:1080").nodes.single().protocol,"socks")
     val wireKey = b64("a".repeat(32))

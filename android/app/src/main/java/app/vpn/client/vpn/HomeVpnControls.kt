@@ -36,6 +36,8 @@ internal object HomeVpnControls {
     const val WAS_ON = "boot_vpn_was_connected"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    fun restoreEnabled(app: VpnApp): Boolean = (app.store.get(ENABLED) ?: "true") == "true"
+
     fun initialize(app: VpnApp) {
         scope.launch(Dispatchers.IO) {
             val manager = app.getSystemService(ShortcutManager::class.java)
@@ -135,7 +137,7 @@ class RestoreVpnReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val app = context.applicationContext as VpnApp
-        if (app.store.get(HomeVpnControls.ENABLED) != "true" || app.store.get(HomeVpnControls.WAS_ON) != "true") return
+        if (!HomeVpnControls.restoreEnabled(app) || app.store.get(HomeVpnControls.WAS_ON) != "true") return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Main.immediate).launch {
             try { HomeVpnControls.startSaved(app) } catch (_: Exception) { /* Manual connection remains available. */ }

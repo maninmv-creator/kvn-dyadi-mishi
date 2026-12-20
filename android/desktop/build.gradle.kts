@@ -19,6 +19,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 val sharedSources by tasks.registering(Sync::class) {
     from("../app/src/main/java") {
         include(
+            "app/vpn/client/data/CompatibleResponse.kt",
             "app/vpn/client/data/CabinetBackend.kt",
             "app/vpn/client/data/BedolagaBackend.kt",
             "app/vpn/client/data/StealthnetBackend.kt",

@@ -27,6 +27,26 @@ object DesktopXrayConfig {
         return config + ("routing" to routing)
     }
 
+    /** Only selected processes use subscription routes. Keep TUN DNS handling ahead of process rules. */
+    fun forSelected(config: Map<String, Any?>, processes: Collection<String>): Map<String, Any?> {
+        require(processes.isNotEmpty()) { "Выберите приложения для VPN." }
+        val routing = config["routing"].asObj()
+        val rules = routing["rules"].asList().map { it.asObj() }
+        val selected = processes.toList()
+        val first = config["outbounds"].asList().first().asObj().str("tag")
+        require(first.isNotBlank())
+        val scoped = rules.mapNotNull { rule ->
+            if (rule.str("outboundTag") == "dns-out" && rule.str("port") == "53" &&
+                rule.strings("inboundTag") == listOf("tun")) return@mapNotNull rule
+            val allowed = if ("process" in rule) rule.strings("process").filter { it in selected } else selected
+            if (allowed.isEmpty()) null else rule + ("process" to allowed)
+        } + listOf(
+            mapOf("type" to "field", "process" to selected, "outboundTag" to first),
+            mapOf("type" to "field", "network" to "tcp,udp", "outboundTag" to "direct"),
+        )
+        return config + ("routing" to (routing + ("rules" to scoped)))
+    }
+
     fun forProxy(config: Map<String, Any?>, outbound: Map<String, Any?>, httpPort: Int, socksPort: Int, profile: Map<String, Any?>? = null): Map<String, Any?> {
         val base = XrayHardening.apply(XrayConfigBuilder.build(config, outbound, profile))
         val sniffing = base["inbounds"].asList().first().asObj()["sniffing"]

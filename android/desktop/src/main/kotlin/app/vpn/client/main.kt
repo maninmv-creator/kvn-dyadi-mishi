@@ -1,18 +1,16 @@
 package app.vpn.client
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.window.WindowPlacement
-import app.vpn.client.ui.ActionHint
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,12 +29,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -60,6 +65,7 @@ import app.vpn.client.ui.SupportScreen
 import app.vpn.client.ui.UpdatesScreen
 import app.vpn.client.ui.UpdateDownloadState
 import java.awt.Desktop
+import java.awt.Dimension
 import java.awt.EventQueue
 import java.awt.FileDialog
 import java.io.File
@@ -74,6 +80,8 @@ import java.awt.event.MouseEvent
 import java.net.URI
 import javax.imageio.ImageIO
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -101,18 +109,38 @@ private fun desktopApplication(autoConnect: Boolean) = application {
     var visible by remember { mutableStateOf(true) }
     SideEffect { model.newsWindowVisible = visible }
     var restoreRequest by remember { mutableIntStateOf(0) }
-    val windowState = rememberWindowState(placement = WindowPlacement.Fullscreen)
+    val windowState = rememberWindowState(
+        placement = if (model.store.get("desktop_fullscreen") == "true") WindowPlacement.Fullscreen else WindowPlacement.Floating,
+        size = DpSize(
+            (model.store.get("desktop_window_width")?.toIntOrNull() ?: 1080).coerceIn(420, 7680).dp,
+            (model.store.get("desktop_window_height")?.toIntOrNull() ?: 720).coerceIn(500, 4320).dp,
+        ),
+    )
+    fun saveWindowSize(size: DpSize) {
+        model.store.put("desktop_window_width", size.width.value.toInt().coerceAtLeast(420).toString())
+        model.store.put("desktop_window_height", size.height.value.toInt().coerceAtLeast(500).toString())
+    }
+    fun toggleFullscreen() {
+        val fullscreen = windowState.placement != WindowPlacement.Fullscreen
+        if (windowState.placement == WindowPlacement.Floating) saveWindowSize(windowState.size)
+        windowState.placement = if (fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating
+        model.store.put("desktop_fullscreen", fullscreen.toString())
+    }
     fun restoreWindow() {
         if (!visible) model.onReopen()
-        windowState.placement = WindowPlacement.Fullscreen
         windowState.isMinimized = false
         visible = true
         restoreRequest++
     }
-    LaunchedEffect(visible, windowState.placement) {
-        if (visible && windowState.placement != WindowPlacement.Fullscreen) windowState.placement = WindowPlacement.Fullscreen
+    LaunchedEffect(windowState) {
+        snapshotFlow { windowState.size.takeIf { windowState.placement == WindowPlacement.Floating && !windowState.isMinimized } }
+            .collectLatest { size ->
+                if (size != null) {
+                    delay(350)
+                    saveWindowSize(size)
+                }
+            }
     }
-
 
     val remoteConfig by model.config.collectAsState()
             var darkAppearance by remember { mutableStateOf(model.store.get("appearance_dark_v3") != "false") }
@@ -125,9 +153,23 @@ private fun desktopApplication(autoConnect: Boolean) = application {
     LaunchedEffect(tunnel) {
         if (!visible && tunnel is TunnelState.Failed) notifyTray("VPN не подключён", (tunnel as TunnelState.Failed).message)
     }
+    val locations = remember { trayIcon?.let { java.awt.Menu("Серверы") } }
+    var shortcutAvailable by remember { mutableStateOf(true) }
+    fun toggleVpn() {
+        when {
+            model.tunnel.value is TunnelState.Connected || model.tunnel.value is TunnelState.Connecting -> model.disconnect()
+            !model.loggedIn.value || model.state.value.update?.mandatory == true || model.state.value.selectedNode == null -> restoreWindow()
+            else -> model.connect()
+        }
+    }
+    DisposableEffect(model) {
+        val shortcut = VpnHotkey(::toggleVpn) { shortcutAvailable = false }
+        onDispose { shortcut.close() }
+    }
     val vpnMenuItem = remember { if (trayIcon != null) MenuItem() else null }
     var trayAvailable by remember { mutableStateOf(false) }
     fun closeWindow() {
+        if (windowState.placement == WindowPlacement.Floating && !windowState.isMinimized) saveWindowSize(windowState.size)
         if (trayAvailable) visible = false
         else {
             model.disconnect()
@@ -140,8 +182,9 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             trayIcon.popupMenu = PopupMenu().apply {
                 add(MenuItem("Открыть").apply { addActionListener { restoreWindow() } })
                 add(vpnMenuItem.apply {
-                    addActionListener { if (model.tunnel.value is TunnelState.Connected) model.disconnect() else model.connect() }
+                    addActionListener { toggleVpn() }
                 })
+                locations?.let { add(it) }
                 add(MenuItem("Выйти").apply { addActionListener { model.disconnect(); exitApplication() } })
             }
             val mouseListener = object : MouseAdapter() {
@@ -160,10 +203,29 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             onDispose {}
         }
     }
+    LaunchedEffect(locations, loggedIn, state.nodes, state.selectedNode?.id, state.pings, state.update?.mandatory) {
+        if (locations != null) {
+            locations.removeAll()
+            locations.isEnabled = loggedIn && state.update?.mandatory != true && state.nodes.isNotEmpty()
+            if (locations.isEnabled) state.nodes.chunked(15).forEachIndexed { index, nodes ->
+                val group = if (state.nodes.size <= 15) locations else java.awt.Menu("${index * 15 + 1}–${index * 15 + nodes.size}").also { locations.add(it) }
+                for (node in nodes) {
+                    val ping = state.pings[node.id]?.let { " · $it мс" } ?: if (node.id in state.pings) " · нет ответа" else ""
+                    val mark = if (state.selectedNode?.id == node.id) "✓ " else ""
+                    group.add(java.awt.Menu(mark + node.name.take(65) + ping).apply {
+                        fun current() = model.state.value.nodes.firstOrNull { it == node && model.loggedIn.value && model.state.value.update?.mandatory != true }
+                        add(MenuItem("Выбрать").apply { addActionListener { current()?.let(model::selectNode) } })
+                        add(MenuItem("Проверить пинг").apply { addActionListener { current()?.let(model::pingOne) } })
+                    })
+                }
+            }
+        }
+    }
     SideEffect {
         val connected = tunnel is TunnelState.Connected
         trayIcon?.toolTip = config.appName + if (connected) " — VPN подключён" else " — VPN отключён"
-        vpnMenuItem?.label = if (connected) "Отключить VPN" else "Подключить VPN"
+        vpnMenuItem?.label = (if (connected || tunnel is TunnelState.Connecting) "Отключить VPN" else "Подключить VPN") +
+            if (shortcutAvailable) "    Ctrl+Alt+V" else ""
     }
 
     Window(
@@ -173,8 +235,13 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         title = config.appName,
         icon = icon,
         state = windowState,
-        undecorated = true,
-        resizable = false,
+        resizable = true,
+        onPreviewKeyEvent = { event ->
+            if (event.key == Key.F11 && event.type == KeyEventType.KeyUp) {
+                toggleFullscreen()
+                true
+            } else false
+        },
     ) {
         val qrScope = rememberCoroutineScope()
         fun scanQrFile(onResult: (String) -> Unit) {
@@ -191,13 +258,12 @@ private fun desktopApplication(autoConnect: Boolean) = application {
         fun restoreNativeWindow() {
             if (!visible || !window.isVisible) return
             window.isMinimized = false
-            window.placement = WindowPlacement.Fullscreen
-            window.isMinimized = false
             windowState.isMinimized = false
             window.toFront()
             window.requestFocus()
         }
         DisposableEffect(window) {
+            window.minimumSize = Dimension(420, 500)
             val listener = object : ComponentAdapter() {
                 override fun componentShown(event: ComponentEvent) { restoreNativeWindow() }
             }
@@ -273,7 +339,8 @@ private fun desktopApplication(autoConnect: Boolean) = application {
             }
         }
 
-        BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; model.store.put("appearance_dark_v3", darkAppearance.toString()) }) {
+        var festive by remember { mutableStateOf(model.store.get("festive") != "false") }
+        BrandTheme(config, darkAppearance, { darkAppearance = !darkAppearance; model.store.put("appearance_dark_v3", darkAppearance.toString()) }, festive, { festive = it; model.store.put("festive", it.toString()) }) {
             Box(Modifier.fillMaxSize()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when {
@@ -293,15 +360,30 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                         Scaffold(
                         containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onBackground,
+                        topBar = {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                                val fullscreen = windowState.placement == WindowPlacement.Fullscreen
+                                TextButton(onClick = ::toggleFullscreen) {
+                                    Text(if (fullscreen) "В окно (F11)" else "Во весь экран (F11)")
+                                }
+                                if (fullscreen) TextButton(onClick = ::closeWindow) { Text("Закрыть") }
+                            }
+                        },
                         bottomBar = {
                             if (loggedIn) {
                                 ClientTabBar(keyOnly, tab, state.update != null) { tab = it }
                             }
                         },
                     ) { padding ->
-                        Box(Modifier.padding(padding)) {
+                        BoxWithConstraints(
+                            Modifier.fillMaxSize().padding(padding),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Box(
+                                Modifier.width(minOf(maxWidth, 1280.dp)).fillMaxHeight(),
+                            ) {
                             when {
-                                tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps) { tab = 0 }
+                                tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps, model::setOnlySelected) { tab = 0 }
                                 !loggedIn -> LoginScreen(
                                     config, state,
                                     onEmail = model::loginEmail,
@@ -432,6 +514,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onRefresh = model::refreshCabinet,
                                 )
                             }
+                            }
                         }
                     }
                     }
@@ -476,25 +559,6 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                 }
             }
             if (visible && splash) SplashOverlay(config.appName, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary) { splash = false }
-            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                ActionHint("Свернуть в трей") {
-                    androidx.compose.material3.FilledIconButton(
-                        onClick = ::closeWindow,
-                        modifier = Modifier.size(44.dp).semantics { contentDescription = "Свернуть в трей" },
-                        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 1f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    ) {
-                        val crossColor = MaterialTheme.colorScheme.onSurface
-                        Canvas(Modifier.size(18.dp)) {
-                            val inset = 2.dp.toPx()
-                            drawLine(crossColor, Offset(inset, inset), Offset(size.width - inset, size.height - inset), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                            drawLine(crossColor, Offset(size.width - inset, inset), Offset(inset, size.height - inset), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                        }
-                    }
-                }
-            }
             }
 
         }

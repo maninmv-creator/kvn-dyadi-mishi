@@ -11,6 +11,7 @@ import app.vpn.client.data.WebCabinetServer
 import app.vpn.client.data.WebCabinetWindow
 import app.vpn.core.ServerPing
 import app.vpn.core.ActiveVpnHost
+import app.vpn.client.data.subscriptionPayload
 import app.vpn.core.SubscriptionClient
 import app.vpn.core.AppUpdate
 import app.vpn.core.PingConfig
@@ -129,6 +130,7 @@ data class UiState(
     val rouletteEnabled: Boolean = false,
     val runningApps: List<RunningApp> = emptyList(),
     val autoStartEnabled: Boolean = true,
+    val onlySelected: Boolean = false,
     val bypassApps: Set<String> = emptySet(),
     val speed: app.vpn.core.Speed? = null,
     val subscriptionsLoaded: Boolean = false,
@@ -181,7 +183,8 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             configReady = true, // Bundled configuration can render login while the network refreshes.
             selectedNodeId = store.get(KEY_NODE),
             selectedSubscriptionId = store.get(KEY_SUB),
-            bypassApps = store.get(KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty(),
+            onlySelected = store.get("include_only") == "true",
+            bypassApps = store.get(if (store.get("include_only") == "true") "included_apps" else KEY_BYPASS)?.let { raw -> runCatching { Json.parse(raw).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty(),
             mode = if (store.get("traffic_mode_v2") == "true" && store.get(KEY_MODE) == "proxy") TunnelMode.PROXY else TunnelMode.TUN,
             autoStartEnabled = store.get("autostart_enabled") != "false",
         ),
@@ -191,6 +194,13 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     private val accountCacheLock = Any()
     private var telegramJob: Job? = null
     private var startupJob: Job? = null
+
+    private var resumeJob: Job? = null
+    private var resumeGeneration = 0L
+    private fun cancelResume() {
+        resumeGeneration++
+        resumeJob?.cancel()
+    }
 
     private var pingBatch: Job? = null
     private var availabilityRefresh: Job? = null
@@ -238,8 +248,26 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         Runtime.getRuntime().addShutdownHook(Thread { cabinetWindow.close() })
         scope.launch {
             val sampler = app.vpn.core.SpeedSampler()
+            var previousSleep = windowsSleepMillis()
+            var connectedBefore = false
+            var generation = resumeGeneration
             while (true) {
                 delay(1000)
+                val slept = windowsSleepMillis()
+                val paused = slept != null && previousSleep?.let { slept - it >= 1000 } == true
+                if (paused && connectedBefore && generation == resumeGeneration) {
+                    sampler.reset()
+                    val account = accountGeneration
+                    resumeJob?.cancel()
+                    resumeJob = scope.launch {
+                        delay(2500)
+                        if (account == accountGeneration && loggedIn.value && _state.value.update?.mandatory != true &&
+                            (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Failed)) connect()
+                    }
+                }
+                generation = resumeGeneration
+                previousSleep = slept
+                connectedBefore = tunnel.value is TunnelState.Connected
                 val totals = if (tunnel.value is TunnelState.Connected) withContext(Dispatchers.IO) { tunnelController.traffic() } else null
                 if (totals != null) {
                     val speed = sampler.add(totals.first, totals.second, System.currentTimeMillis())
@@ -315,7 +343,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             _state.update { it.copy(updateChecking = true, updateCheckFailed = null) }
             try {
                 val found = updates.fetch()
-                _state.update { it.copy(update = found, updateFile = it.updateFile?.takeIf { file -> file.name == "update-${found?.versionCode}.msi" }, updateCheckedAt = System.currentTimeMillis()) }
+                _state.update { it.copy(update = found, updateFile = it.updateFile?.takeIf { file -> it.update?.sha256 == found?.sha256 && file.name == "update-${found?.versionCode}.msi" }, updateCheckedAt = System.currentTimeMillis()) }
                 if (found != null && _state.value.updateProgress == null) {
                     _state.update { it.copy(updateProgress = 0, updateError = null) }
                     try {
@@ -341,7 +369,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         scope.launch {
             _state.update { it.copy(updateProgress = 0, updateError = null) }
             try {
-                val file = s.updateFile?.takeIf { it.exists() } ?: updates.download(update) { p -> _state.update { it.copy(updateProgress = p) } }
+                val file = updates.download(update) { p -> _state.update { it.copy(updateProgress = p) } }
                 _state.update { it.copy(updateFile = file) }
                 tunnelController.stop()
                 cabinetWindow.close()
@@ -417,7 +445,8 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 val subs = cabinet.subscriptions()
                 val current = _state.value.selectedSubscriptionId
                 val selected = subs.firstOrNull { it.id == current } ?: subs.firstOrNull { it.isUsable } ?: subs.firstOrNull()
-                _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true) }
+                _state.update { it.copy(subscriptions = subs, selectedSubscriptionId = selected?.id, subscriptionsLoaded = true,
+                    subscriptionUpdatedAt = it.subscriptionUpdatedAt.takeIf { _ -> it.selectedSubscriptionId == selected?.id }) }
                 checkExpiry(subs)
                 if (selected == null) {
                     useCache()
@@ -527,8 +556,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 subscriptionHttp.newCall(request).execute().use { r ->
                     if (r.header("x-hwid-max-devices-reached").equals("true", ignoreCase = true)) throw DeviceLimitReached()
                     if (!r.isSuccessful) throw ApiException(r.code, if (r.code == 403 || r.code == 404) "Подписка не найдена или превышен лимит устройств." else "Сервер подписки вернул ошибку ${r.code}.")
-                    val body = r.body?.string().orEmpty()
-                    val parsed = SubscriptionParser.parse(body)
+                    val (body, parsed) = r.subscriptionPayload(subscriptionHttp, r.request.url.host == request.url.host)
                     if (parsed.nodes.isEmpty()) throw ApiException(0, "В подписке нет поддерживаемых серверов.")
                     val headers = r.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
                     synchronized(accountCacheLock) {
@@ -733,6 +761,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     }
 
     fun logout() {
+        cancelResume()
         communityRequest++
         startupJob?.cancel()
         tunnelController.stop()
@@ -740,7 +769,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         cabinetToken = null
         cabinetWindow.clearData()
         for (key in listOf(KEY_SUB_CACHE, KEY_SUB_META, KEY_SUB_URL, KEY_NODE, KEY_SUB, KEY_SENT)) store.put(key, null)
-        _state.value = UiState(configReady = true, mode = _state.value.mode, autoStartEnabled = _state.value.autoStartEnabled, bypassApps = _state.value.bypassApps)
+        _state.value = UiState(configReady = true, mode = _state.value.mode, autoStartEnabled = _state.value.autoStartEnabled, bypassApps = _state.value.bypassApps, onlySelected = _state.value.onlySelected)
     }
 
     fun refreshRunningApps() {
@@ -753,9 +782,24 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
     private var bypassApply: Job? = null
 
     /** Настройка хранится на этом компьютере. Подключение обновляется не сразу, чтобы несколько переключений дали один перезапуск. */
+    fun setOnlySelected(enabled: Boolean) {
+        if (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Connecting) {
+            show("Отключите VPN перед сменой режима приложений.")
+            return
+        }
+        val key = if (enabled) "included_apps" else KEY_BYPASS
+        val saved = store.get(key)?.let { runCatching { Json.parse(it).asList().filterIsInstance<String>().toSet() }.getOrNull() }.orEmpty()
+        store.put("include_only", enabled.toString())
+        _state.update { it.copy(onlySelected = enabled, bypassApps = saved) }
+    }
+
     fun toggleBypass(name: String) {
         val now = _state.value.bypassApps.let { if (name in it) it - name else it + name }
-        store.put(KEY_BYPASS, Json.write(now.toList()))
+        if (_state.value.onlySelected && now.isEmpty() && (tunnel.value is TunnelState.Connected || tunnel.value is TunnelState.Connecting)) {
+            show("Сначала отключите VPN или выберите другое приложение.")
+            return
+        }
+        store.put(if (_state.value.onlySelected) "included_apps" else KEY_BYPASS, Json.write(now.toList()))
         _state.update { it.copy(bypassApps = now) }
         bypassApply?.cancel()
         bypassApply = scope.launch {
@@ -782,7 +826,8 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
 
     fun selectSubscription(id: String) {
         store.put(KEY_SUB, id)
-        _state.update { it.copy(selectedSubscriptionId = id, deviceLimitSubscription = null) }
+        _state.update { it.copy(selectedSubscriptionId = id, deviceLimitSubscription = null,
+                subscriptionUpdatedAt = it.subscriptionUpdatedAt.takeIf { _ -> it.selectedSubscriptionId == id }) }
         refresh()
     }
 
@@ -803,10 +848,17 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             show(if (_state.value.subscription == null) "Сначала оформите подписку." else "Серверы ещё не загружены.")
             return
         }
-        tunnelController.start(ServerPing.automaticProfile(node, _state.value.nodes, _state.value.pings), _config.value, _state.value.mode, _state.value.bypassApps, _state.value.nodes)
+        val current = _state.value
+        if (current.onlySelected && current.mode == TunnelMode.TUN && current.bypassApps.isEmpty()) {
+            show("Выберите хотя бы одно приложение для VPN.")
+            return
+        }
+        val processes = if (current.onlySelected && current.mode == TunnelMode.PROXY) emptySet() else current.bypassApps
+        cancelResume()
+        tunnelController.start(ServerPing.automaticProfile(node, _state.value.nodes, _state.value.pings), _config.value, current.mode, processes, current.nodes, current.onlySelected)
     }
 
-    fun disconnect() { startupJob?.cancel(); tunnelController.stop() }
+    fun disconnect() { cancelResume(); startupJob?.cancel(); tunnelController.stop() }
 
     fun pingAll() = probeServers(_state.value.nodes)
 
@@ -1022,3 +1074,17 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         const val KEY_SENT = "expiry_sent"
     }
 }
+
+// GetTickCount64 includes suspended time, QueryUnbiasedInterruptTime excludes it.
+// Changes to wall-clock time and a busy UI thread must not restart a working tunnel.
+private interface SleepClock : com.sun.jna.win32.StdCallLibrary {
+    fun GetTickCount64(): Long
+    fun QueryUnbiasedInterruptTime(value: com.sun.jna.ptr.LongByReference): Boolean
+}
+private val sleepClock by lazy { runCatching { com.sun.jna.Native.load("kernel32", SleepClock::class.java) }.getOrNull() }
+private fun windowsSleepMillis(): Long? = runCatching {
+    val clock = sleepClock ?: return null
+    val awake = com.sun.jna.ptr.LongByReference()
+    if (!clock.QueryUnbiasedInterruptTime(awake)) return null
+    clock.GetTickCount64() - awake.value / 10_000
+}.getOrNull()

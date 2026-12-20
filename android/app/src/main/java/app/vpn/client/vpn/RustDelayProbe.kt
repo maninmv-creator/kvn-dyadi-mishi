@@ -4,6 +4,7 @@ import app.vpn.core.Json
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -27,6 +28,7 @@ internal object RustDelayProbe {
     private const val TIMEOUT_MS = 5_000L
     private val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
     private val random = SecureRandom()
+    // Derived probe clients share this client's TLS socket factory and trust configuration.
     private val base = OkHttpClient.Builder()
         .proxy(Proxy.NO_PROXY)
         .protocols(listOf(Protocol.HTTP_1_1))
@@ -45,14 +47,8 @@ internal object RustDelayProbe {
     fun measure(config: Map<String, Any?>, tag: String, url: String, start: (String) -> XrayCore?): Measurement? {
         return withRoute(config, tag, start) { port, user, password ->
             val primary = RouteProbe.preferredUrl(url)
-            val started = System.nanoTime()
-            val latency = viaSocks(port, user, password, primary)
-            if (latency != null || elapsedMs(started) >= 1_000) Measurement(latency)
-            else {
-                val fallbackStarted = System.nanoTime()
-                val fallback = viaSocks(port, user, password, RouteProbe.fallback(primary))
-                if (fallback == null && elapsedMs(fallbackStarted) < 1_000) null else Measurement(fallback)
-            }
+            measureViaSocks(port, user, password, primary)
+                ?: measureViaSocks(port, user, password, RouteProbe.fallback(primary))
         }
     }
 
@@ -82,13 +78,14 @@ internal object RustDelayProbe {
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).followRedirects(false)
             .callTimeout(15, TimeUnit.SECONDS).build()
 
-    internal fun viaSocks(port: Int, user: String, password: String, target: String): Long? {
+    internal fun measureViaSocks(port: Int, user: String, password: String, target: String): Measurement? {
         val url = target.toHttpUrlOrNull() ?: return null
         val pool = ConnectionPool(1, 10, TimeUnit.SECONDS)
         var usedConnection: Connection? = null
+        val sockets = ProbeSocketFactory(port, user, password, url.host, url.port)
         val client = base.newBuilder()
             .connectionPool(pool)
-            .socketFactory(ProbeSocketFactory(port, user, password, url.host, url.port))
+            .socketFactory(sockets)
             .eventListener(object : EventListener() {
                 override fun connectionAcquired(call: okhttp3.Call, connection: Connection) {
                     usedConnection = connection
@@ -96,7 +93,7 @@ internal object RustDelayProbe {
             })
             .build()
         val request = Request.Builder().url(url).get().build()
-        fun sample(): Long? = try {
+        fun sample(): Measurement? = try {
             val started = System.nanoTime()
             client.newCall(request).execute().use { response ->
                 val delay = elapsedMs(started).coerceAtLeast(1)
@@ -105,17 +102,23 @@ internal object RustDelayProbe {
                     if (body != null && body.contentLength() in 1..65_536) {
                         runCatching { body.source().skip(body.contentLength()) }
                     }
-                    delay
+                    Measurement(delay)
                 }
             }
+        } catch (_: InterruptedIOException) {
+            // Socket and call timeouts end the measurement without probing through Go.
+            Measurement(null)
         } catch (_: IOException) {
             null
         }
         try {
             val first = sample() ?: return null
+            if (first.delayMs == null) return first
             val warmed = usedConnection
+            // The warm sample only measures a reused connection. Avoid a second TLS handshake.
+            sockets.allowNewSocket = false
             val second = sample()
-            return if (warmed != null && warmed === usedConnection) second ?: first else first
+            return if (second?.delayMs != null && warmed != null && warmed === usedConnection) second else first
         } finally {
             pool.evictAll()
         }
@@ -127,15 +130,20 @@ internal object RustDelayProbe {
     private class ProbeSocketFactory(
         val proxyPort: Int, val user: String, val password: String, val destination: String, val destinationPort: Int,
     ) : SocketFactory() {
-        override fun createSocket(): Socket = object : Socket(Proxy.NO_PROXY) {
-            override fun connect(endpoint: SocketAddress?, timeout: Int) {
-                super.connect(InetSocketAddress(loopback, proxyPort), timeout)
-                val previous = soTimeout
-                soTimeout = TIMEOUT_MS.toInt()
-                try {
-                    establishSocks(getInputStream(), getOutputStream(), user, password, destination, destinationPort)
-                } finally {
-                    soTimeout = previous
+        @Volatile var allowNewSocket: Boolean = true
+
+        override fun createSocket(): Socket {
+            if (!allowNewSocket) throw IOException("Warm probe connection is no longer available")
+            return object : Socket(Proxy.NO_PROXY) {
+                override fun connect(endpoint: SocketAddress?, timeout: Int) {
+                    super.connect(InetSocketAddress(loopback, proxyPort), timeout)
+                    val previous = soTimeout
+                    soTimeout = TIMEOUT_MS.toInt()
+                    try {
+                        establishSocks(getInputStream(), getOutputStream(), user, password, destination, destinationPort)
+                    } finally {
+                        soTimeout = previous
+                    }
                 }
             }
         }

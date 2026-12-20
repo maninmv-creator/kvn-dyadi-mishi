@@ -26,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.future.await
@@ -68,12 +70,19 @@ private class SystemProxy(private val store: SecureStore) {
 
     fun enable(port: Int) {
         if (store.get(KEY) == null) store.put(KEY, Json.write(listOf(readInt("ProxyEnable").toLong(), readString("ProxyServer"), readString("ProxyOverride"))))
+        store.put("owned_proxy", "127.0.0.1:$port")
         apply(1, "127.0.0.1:$port", "<local>;localhost;127.*;10.*;192.168.*")
     }
 
     fun restore() {
         val saved = store.get(KEY)?.let { runCatching { Json.parse(it) as List<*> }.getOrNull() } ?: return
-        apply((saved[0] as Number).toInt(), saved[1] as String, saved[2] as String)
+        val ours = store.get("owned_proxy")
+        if (ours == null || readString("ProxyServer") == ours) {
+            val current = readString("ProxyOverride")
+            val original = if (current == "<local>;localhost;127.*;10.*;192.168.*") saved[2] as String else current
+            apply(if (readInt("ProxyEnable") == 0) 0 else (saved[0] as Number).toInt(), saved[1] as String, original)
+        }
+        store.put("owned_proxy", null)
         store.put(KEY, null)
     }
 
@@ -85,6 +94,7 @@ private class SystemProxy(private val store: SecureStore) {
 class Tunnel(private val store: SecureStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    private val connectionRequest = AtomicLong()
     private val proxy = SystemProxy(store)
     private val _state = MutableStateFlow<TunnelState>(TunnelState.Disconnected)
     val state: StateFlow<TunnelState> = _state
@@ -112,14 +122,25 @@ class Tunnel(private val store: SecureStore) {
         Runtime.getRuntime().addShutdownHook(Thread { shutdownNow() })
     }
 
-    fun start(node: ServerNode, config: RemoteConfig, mode: TunnelMode, bypass: Collection<String>, nodes: List<ServerNode>) {
-        bypassProcesses = bypass.toList()
+    private var onlySelected = false
+
+    fun start(node: ServerNode, config: RemoteConfig, mode: TunnelMode, bypass: Collection<String>, nodes: List<ServerNode>, includeOnly: Boolean = false) {
+        val request = connectionRequest.incrementAndGet()
+        val selectedBypass = bypass.toList()
         _state.value = TunnelState.Connecting
         scope.launch {
             lock.withLock {
+                if (connectionRequest.get() != request) return@withLock
                 stopLocked()
+                if (connectionRequest.get() != request) return@withLock
+                bypassProcesses = selectedBypass
+                onlySelected = includeOnly && mode == TunnelMode.TUN
                 try {
                     if (mode == TunnelMode.PROXY) startProxy(node, config, nodes) else startTun(node, config, nodes)
+                    if (connectionRequest.get() != request) {
+                        stopLocked()
+                        return@withLock
+                    }
                     _state.value = TunnelState.Connected(node.name, when {
                         hostTargets.isNotEmpty() -> null
                         ActiveVpnHost.isAutomatic(node.name) -> ActiveVpnHost.nameFor(node.outbound, nodes) ?: "Название недоступно"
@@ -127,17 +148,21 @@ class Tunnel(private val store: SecureStore) {
                     })
                 } catch (e: Exception) {
                     stopLocked()
-                    _state.value = TunnelState.Failed(e.message ?: "Не удалось подключиться.")
+                    if (connectionRequest.get() == request) {
+                        _state.value = TunnelState.Failed(e.message ?: "Не удалось подключиться.")
+                    }
                 }
             }
         }
     }
 
     fun stop() {
+        val request = connectionRequest.incrementAndGet()
         scope.launch {
             lock.withLock {
+                if (connectionRequest.get() != request) return@withLock
                 stopLocked()
-                _state.value = TunnelState.Disconnected
+                if (connectionRequest.get() == request) _state.value = TunnelState.Disconnected
             }
         }
     }
@@ -147,7 +172,7 @@ class Tunnel(private val store: SecureStore) {
         val port = freePort()
         hostTargets = if (ActiveVpnHost.isAutomatic(node.name)) ActiveVpnHost.targets(config, nodes) else emptyMap()
         metricsPort = port
-        configFile.writeText(Json.write(DesktopXrayConfig.withMetrics(DesktopXrayConfig.withBypass(config, bypassProcesses), port)))
+        configFile.writeText(Json.write(DesktopXrayConfig.withMetrics(if (onlySelected) DesktopXrayConfig.forSelected(config, bypassProcesses) else DesktopXrayConfig.withBypass(config, bypassProcesses), port)))
     }
 
     /** Время GET-запроса через сервер в миллисекундах или null, если он не ответил. */
@@ -225,10 +250,13 @@ class Tunnel(private val store: SecureStore) {
     private fun readStatus() = runCatching { statusFile.takeIf { it.exists() }?.readText()?.trim() }.getOrNull()
 
     private suspend fun lostConnection(message: String) {
+        val reportingMonitor = currentCoroutineContext()[Job]
+        val request = connectionRequest.get()
         lock.withLock {
+            if (monitor !== reportingMonitor || _state.value !is TunnelState.Connected) return@withLock
             monitor = null
             stopLocked()
-            _state.value = TunnelState.Failed(message)
+            if (connectionRequest.get() == request) _state.value = TunnelState.Failed(message)
         }
     }
 

@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -56,13 +57,11 @@ import app.vpn.client.vpn.TunnelState
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.RemoteConfig
 import app.vpn.core.ExpiryPlanner
+import app.vpn.core.matchesSearch
 import app.vpn.core.ServerNode
 import app.vpn.core.ServerPing
 import app.vpn.core.Speed
 import app.vpn.core.parseIsoEpochSeconds
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 private fun InfoCard(title: String, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
@@ -214,7 +213,7 @@ private fun SubscriptionStatus(state: UiState, color: Color) {
     val updated = state.subscriptionUpdatedAt
     val text = when {
         state.refreshing -> "Обновляем…"
-        updated != null -> "Обновлено " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(updated).atZone(ZoneId.systemDefault()))
+        updated != null -> "Обновлено " + subscriptionUpdateLabel(updated)
         else -> return
     }
     Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color)
@@ -238,19 +237,32 @@ private fun ServerPanel(
     val muted = if (space) Color(0xFFBAA58B) else colors.onSurfaceVariant
     val ordered = ServerPing.displayOrder(state.nodes, state.pings)
     val selected = state.selectedNode
-    val visible = if (showAll) ordered else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
+    var query by remember(showAll, state.selectedSubscriptionId) { mutableStateOf("") }
+    val visible = if (showAll) ordered.filter { it.matchesSearch(query) } else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
     CompositionLocalProvider(LocalContentColor provides content) {
         Column(
             Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp, colors.outline.copy(alpha = 0.22f), shape).animateContentSize().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ServerRefreshButton(state, onPing)
+            if (showAll) ServerSearch(query) { query = it }
             if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = muted, modifier = Modifier.padding(horizontal = 6.dp))
             if (visible.isEmpty()) {
-                Text(if (state.refreshing) "Загружаем серверы…" else "Нет доступных серверов", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
+                Text(if (query.isNotBlank()) "Ничего не найдено" else if (state.refreshing) "Загружаем серверы…" else "Нет доступных серверов", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
             }
             Column {
-                for (node in visible) ServerRow(node, state, muted, onSelect = { onSelect(node) }, onPing = { onPingOne(node) })
+                for (node in visible) key(node.id) {
+                    ServerRow(
+                        node = node,
+                        selected = node.id == state.selectedNode?.id,
+                        pingKnown = state.pings.containsKey(node.id),
+                        pingMs = state.pings[node.id],
+                        pinging = node.id in state.pinging,
+                        mutedColor = muted,
+                        onSelect = onSelect,
+                        onPing = onPingOne,
+                    )
+                }
             }
             if (ordered.size > VISIBLE_SERVERS) {
                 BrandTextButton(onClick = onToggleAll, modifier = Modifier.fillMaxWidth()) {
@@ -364,5 +376,11 @@ private fun ConnectButton(config: RemoteConfig, tunnel: TunnelState, logoUrl: St
             else -> OrbPhase.IDLE
         }
         CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick, onSubtitleClick = onEngineClick)
+    }
+    if (tunnel is TunnelState.Connected && tunnel.engine == "Go" && trial == null) {
+        tunnel.goReason?.let { reason ->
+            Text("Почему Go?", color = mutedColor, fontSize = 13.sp,
+                modifier = Modifier.clickable { notify(reason) }.padding(6.dp))
+        }
     }
 }

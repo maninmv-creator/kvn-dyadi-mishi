@@ -49,6 +49,9 @@ private fun DownloadControls(update: AppUpdate, download: UpdateDownloadState?, 
         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
         Text("Загрузка: $progress%", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    if (download?.ready == true && download.error == null) {
+        Text("SHA-256 проверена · файл готов", color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
+    }
     download?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
     Button(onClick = onInstall, enabled = progress == null, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(54.dp)) {
         Text(
@@ -91,7 +94,7 @@ fun UpdatesScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Доступна версия ${update.versionName}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.fillMaxWidth())
+                Text("$versionName → ${update.versionName}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.fillMaxWidth())
                 if (update.coreVersion.isNotBlank()) Text("Ядро Xray: ${update.coreVersion}", fontSize = 13.sp, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
                 if (update.notes.isNotBlank()) Text(update.notes, color = colors.onSurface, modifier = Modifier.fillMaxWidth())
                 DownloadControls(update, download, onInstall)

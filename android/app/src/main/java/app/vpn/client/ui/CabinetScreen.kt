@@ -63,6 +63,13 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
+private val subscriptionUpdateFormatter = java.time.format.DateTimeFormatter
+    .ofPattern("dd.MM.yyyy, HH:mm", java.util.Locale.forLanguageTag("ru"))
+
+internal fun subscriptionUpdateLabel(timestampMs: Long): String =
+    subscriptionUpdateFormatter.withZone(java.time.ZoneId.systemDefault())
+        .format(java.time.Instant.ofEpochMilli(timestampMs))
+
 @Composable
 fun CabinetScreen(
     state: UiState,
@@ -115,6 +122,10 @@ fun CabinetScreen(
                         },
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (selected) state.subscriptionUpdatedAt?.let { timestamp ->
+                        Text("Обновлено " + subscriptionUpdateLabel(timestamp), fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             state.trial?.takeIf { it.available && !it.requiresPayment && (!it.appSignupOffer || !state.hadPlan) }?.let { trial ->

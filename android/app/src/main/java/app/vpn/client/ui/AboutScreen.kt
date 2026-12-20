@@ -136,7 +136,7 @@ fun MoreScreen(
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             PageHeading("Ещё")
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Image(connectBearPainter(festive = true), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp).cyberAnchor())
+                Image(connectBearPainter(festive = LocalFestive.current), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(84.dp).cyberAnchor())
                 Text(config.appName, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = colors.onBackground)
                 if (config.aboutDescription.isNotBlank()) Text(config.aboutDescription, fontSize = 14.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
             }
@@ -161,6 +161,10 @@ fun MoreScreen(
                 )
             }
             MoreTiles(menuItems)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Новогоднее оформление", Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = LocalFestive.current, onCheckedChange = LocalFestiveChange.current)
+            }
             trafficSettings?.let { settings ->
                 Text("Режим VPN", fontWeight = FontWeight.SemiBold)
                 settings()

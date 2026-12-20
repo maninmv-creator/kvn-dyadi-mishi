@@ -56,12 +56,10 @@ import app.vpn.client.tunnel.TunnelState
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.RemoteConfig
+import app.vpn.core.matchesSearch
 import app.vpn.core.ServerNode
 import app.vpn.core.ServerPing
 import app.vpn.core.parseIsoEpochSeconds
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 @Composable
 private fun Info(title: String, content: @Composable () -> Unit) {
     Card(
@@ -117,7 +115,9 @@ fun HomeScreen(
       HolidayScreenGarlands(tunnel is TunnelState.Connected, Modifier.matchParentSize())
       val paneWidth = (maxWidth * 0.29f).coerceAtMost(340.dp)
       CompositionLocalProvider(LocalContentColor provides textColor) {
-                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val compact = maxWidth < 900.dp || maxHeight < 460.dp
+        val header: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     HomeHeading(config.appName, state.mode == TunnelMode.TUN &&
                         (tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting), onNetworkNotice) {
                     val updated = state.subscriptionUpdatedAt
@@ -125,7 +125,7 @@ fun HomeScreen(
                         Text("Обновляем…", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor)
                     } else if (updated != null) {
                         Text(
-                            "Обновлено " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(updated).atZone(ZoneId.systemDefault())),
+                            "Обновлено " + subscriptionUpdateLabel(updated),
                             fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor,
                         )
                     }
@@ -136,13 +136,8 @@ fun HomeScreen(
                     else -> state.selectedNode?.name?.takeUnless(ActiveVpnHost::isAutomatic)
                         ?: "VPN выключен"
                 })
-                }
-        Row(Modifier.fillMaxSize().padding(top = 112.dp), horizontalArrangement = if (showServers) Arrangement.SpaceBetween else Arrangement.Center) {
-            Column(
-                Modifier.width(paneWidth)
-                    .fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+                }        }
+        val account: @Composable () -> Unit = {
                 if (state.fromCache) Text("Нет связи с сервером подписки, показаны сохранённые серверы", fontSize = 12.sp, color = mutedColor)
                 state.update?.let { update ->
                     Card(
@@ -158,7 +153,7 @@ fun HomeScreen(
                         "status" -> Unit // Статус показан под кнопкой.
                         "connect" -> {
                             if (needsPlan) PlanOffers(state, onBuy, onTrial) else {
-                                GradientButton(BYPASS_BUTTON_TEXT, onOpenBypass, multiline = true)
+                                GradientButton(if (state.onlySelected) "Выбрать приложения для VPN" else BYPASS_BUTTON_TEXT, onOpenBypass, multiline = true)
                             }
                         }
                         "server" -> if (showServers) Info("Сервер") {
@@ -205,17 +200,46 @@ fun HomeScreen(
                     }
                 }
                 if (needsPlan && "connect" !in config.homeBlocks) PlanOffers(state, onBuy, onTrial)
+        }
+        val connection: @Composable () -> Unit = {
+            ConnectButton(config, state, tunnel, logoUrl, textColor, mutedColor, onBuy, onConnect, onDisconnect, compact)
+            state.speed?.takeIf { tunnel is TunnelState.Connected }?.let { SpeedPulse(it) }
+        }
+        val serverPanel: @Composable (Modifier) -> Unit = { modifier ->
+            ServerList(
+                state, danger, mutedColor, config.pingAuto, onSelectServer, onPing, onPingOne,
+                modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        }
+        if (compact) {
+            Column(
+                Modifier.align(Alignment.TopCenter).widthIn(max = 560.dp).fillMaxSize()
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                header()
+                connection()
+                if (showServers) serverPanel(Modifier.fillMaxWidth().height(246.dp))
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { account() }
             }
-            Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                ConnectButton(config, state, tunnel, logoUrl, textColor, mutedColor, onBuy, onConnect, onDisconnect)
-                state.speed?.takeIf { tunnel is TunnelState.Connected }?.let { SpeedPulse(it) }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                header()
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(
+                        Modifier.width(paneWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { account() }
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) { connection() }
+                    if (showServers) serverPanel(Modifier.width(paneWidth).fillMaxHeight().padding(16.dp))
+                    else Spacer(Modifier.width(paneWidth))
+                }
             }
-            if (showServers) {
-                ServerList(
-                    state, danger, mutedColor, config.pingAuto, onSelectServer, onPing, onPingOne,
-                    Modifier.width(paneWidth).fillMaxHeight().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(if (space) Color(0xF51B140E) else MaterialTheme.colorScheme.surfaceVariant),
-                )
-            } else { Spacer(Modifier.width(paneWidth)) }
         }
       }
     }
@@ -281,7 +305,7 @@ private fun ExpiryBanner(config: RemoteConfig, state: UiState, onBuy: () -> Unit
 }
 
 @Composable
-private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelState, logoUrl: String, textColor: Color, mutedColor: Color, onBuy: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelState, logoUrl: String, textColor: Color, mutedColor: Color, onBuy: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, compact: Boolean) {
     val active = tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting
     val askPlan = !state.subscriptionOnly && state.needsPlan && state.nodes.isEmpty() && !active
     val onClick = if (active) onDisconnect else if (askPlan) onBuy else onConnect
@@ -326,7 +350,7 @@ private fun ConnectButton(config: RemoteConfig, state: UiState, tunnel: TunnelSt
             TunnelState.Connecting -> OrbPhase.CONNECTING
             else -> OrbPhase.IDLE
         }
-        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick, orbSize = 284, logoSize = 224)
+        CyberOrb(phase, title, subtitle, titleColor, mutedColor, logoUrl, onClick, orbSize = if (compact) 184 else 284, logoSize = if (compact) 136 else 224)
     }
 }
 
@@ -346,10 +370,22 @@ private fun ServerList(
         Text("Серверы", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         ServerRefreshButton(state, onPing, Modifier.padding(vertical = 8.dp))
         if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = mutedColor)
-        val nodes = ServerPing.displayOrder(state.nodes, state.pings)
+        var query by remember(state.selectedSubscriptionId) { mutableStateOf("") }
+        if (state.nodes.size > 1 || query.isNotEmpty()) ServerSearch(query) { query = it }
+        val nodes = ServerPing.displayOrder(state.nodes, state.pings).filter { it.matchesSearch(query) }
+        if (nodes.isEmpty() && query.isNotBlank()) Text("Ничего не найдено")
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             items(nodes, key = { it.id }) { node ->
-                ServerRow(node, state, mutedColor, onSelect = { onSelect(node) }, onPing = { onPingOne(node) })
+                ServerRow(
+                        node = node,
+                        selected = node.id == state.selectedNode?.id,
+                        pingKnown = state.pings.containsKey(node.id),
+                        pingMs = state.pings[node.id],
+                        pinging = node.id in state.pinging,
+                        mutedColor = mutedColor,
+                        onSelect = onSelect,
+                        onPing = onPingOne,
+                    )
             }
         }
     }

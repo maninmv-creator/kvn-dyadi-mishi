@@ -52,8 +52,7 @@ class SubscriptionRepository(http: OkHttpClient, private val store: SessionStora
                         throw java.io.IOException("Subscription offline")
                     }
                     if (!response.isSuccessful) throw ApiException(response.code, statusMessage(response.code))
-                    val body = response.body?.string().orEmpty()
-                    val parsed = SubscriptionParser.parse(body)
+                    val (body, parsed) = response.subscriptionPayload(client, !alternate && response.request.url.host == request.url.host)
                     val headers = response.headers.toMultimap().mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
                     val inline = SubscriptionParser.payload(body).lineSequence().filter { it.startsWith("#") }
                         .map { it.drop(1).trim() }.filter { ':' in it }.associate {

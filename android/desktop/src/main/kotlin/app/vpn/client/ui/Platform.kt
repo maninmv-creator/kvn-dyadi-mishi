@@ -36,6 +36,9 @@ internal fun networkProbeVisible(): Boolean = true
 internal fun decorativeMotionEnabled(): Boolean = true
 
 @Composable
+internal fun rememberOrbTilt(enabled: Boolean): () -> Float = remember(enabled) { { 0f } }
+
+@Composable
 internal fun rememberNetworkChanges(probe: () -> NetworkProbe): Flow<Unit> = remember(probe) {
     flow {
         while (true) {
