@@ -926,14 +926,3 @@ private const val PULSE_POINTS_PER_SECOND = 50f
 
 internal val LocalFestive = androidx.compose.runtime.compositionLocalOf { true }
 internal val LocalFestiveChange = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }
-
-@Composable
-fun ServerSearch(value: String, onChange: (String) -> Unit) {
-    androidx.compose.material3.OutlinedTextField(
-        value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp), label = { Text("Поиск сервера или протокола") },
-        trailingIcon = if (value.isBlank()) null else ({
-            androidx.compose.material3.TextButton(onClick = { onChange("") }) { Text("Сброс") }
-        }),
-    )
-}

@@ -56,7 +56,6 @@ import app.vpn.client.tunnel.TunnelState
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.ExpiryPlanner
 import app.vpn.core.RemoteConfig
-import app.vpn.core.matchesSearch
 import app.vpn.core.ServerNode
 import app.vpn.core.ServerPing
 import app.vpn.core.parseIsoEpochSeconds
@@ -118,8 +117,7 @@ fun HomeScreen(
         val compact = maxWidth < 900.dp || maxHeight < 460.dp
         val header: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    HomeHeading(config.appName, state.mode == TunnelMode.TUN &&
-                        (tunnel is TunnelState.Connected || tunnel == TunnelState.Connecting), onNetworkNotice) {
+                    HomeHeading(config.appName, showRestrictionBadge = false) {
                     val updated = state.subscriptionUpdatedAt
                     if (state.refreshing) {
                         Text("Обновляем…", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor)
@@ -370,10 +368,7 @@ private fun ServerList(
         Text("Серверы", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         ServerRefreshButton(state, onPing, Modifier.padding(vertical = 8.dp))
         if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = mutedColor)
-        var query by remember(state.selectedSubscriptionId) { mutableStateOf("") }
-        if (state.nodes.size > 1 || query.isNotEmpty()) ServerSearch(query) { query = it }
-        val nodes = ServerPing.displayOrder(state.nodes, state.pings).filter { it.matchesSearch(query) }
-        if (nodes.isEmpty() && query.isNotBlank()) Text("Ничего не найдено")
+        val nodes = ServerPing.displayOrder(state.nodes, state.pings)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             items(nodes, key = { it.id }) { node ->
                 ServerRow(

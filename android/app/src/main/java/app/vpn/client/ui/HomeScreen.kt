@@ -1,6 +1,5 @@
 package app.vpn.client.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -57,7 +56,6 @@ import app.vpn.client.vpn.TunnelState
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.RemoteConfig
 import app.vpn.core.ExpiryPlanner
-import app.vpn.core.matchesSearch
 import app.vpn.core.ServerNode
 import app.vpn.core.ServerPing
 import app.vpn.core.Speed
@@ -114,7 +112,6 @@ fun HomeScreen(
     onOpenUpdates: () -> Unit,
     onNetworkNotice: (String) -> Unit = {},
 ) {
-    var expanded by remember { mutableStateOf(false) }
     val success = config.c("success")
     val danger = config.c("danger")
 
@@ -125,7 +122,6 @@ fun HomeScreen(
     val needsPlan = !state.subscriptionOnly && state.needsPlan && state.nodes.isEmpty()
     val hadPlan = state.hadPlan
     val hasServers = "server" in config.homeBlocks && !(needsPlan && state.nodes.isEmpty())
-    BackHandler(enabled = expanded) { expanded = false }
 
     Box(Modifier.fillMaxSize()) {
         HolidayScreenGarlands(tunnel is TunnelState.Connected, Modifier.matchParentSize())
@@ -193,9 +189,8 @@ fun HomeScreen(
                 }
                 "server" -> if (hasServers) {
                     ServerPanel(
-                        state, expanded, space,
-                        onToggleAll = { expanded = !expanded },
-                        onSelect = { node -> onSelectServer(node); expanded = false },
+                        state, space,
+                        onSelect = onSelectServer,
                         onPing = onPing, onPingOne = onPingOne,
                     )
                 }
@@ -223,9 +218,7 @@ private fun SubscriptionStatus(state: UiState, color: Color) {
 @Composable
 private fun ServerPanel(
     state: UiState,
-    showAll: Boolean,
     space: Boolean,
-    onToggleAll: () -> Unit,
     onSelect: (ServerNode) -> Unit,
     onPing: () -> Unit,
     onPingOne: (ServerNode) -> Unit,
@@ -236,22 +229,18 @@ private fun ServerPanel(
     val content = if (space) Color(0xFFE8F6FF) else colors.onSurface
     val muted = if (space) Color(0xFFBAA58B) else colors.onSurfaceVariant
     val ordered = ServerPing.displayOrder(state.nodes, state.pings)
-    val selected = state.selectedNode
-    var query by remember(showAll, state.selectedSubscriptionId) { mutableStateOf("") }
-    val visible = if (showAll) ordered.filter { it.matchesSearch(query) } else (listOfNotNull(selected) + ordered.filter { it.id != selected?.id }).take(VISIBLE_SERVERS)
     CompositionLocalProvider(LocalContentColor provides content) {
         Column(
             Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp, colors.outline.copy(alpha = 0.22f), shape).animateContentSize().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ServerRefreshButton(state, onPing)
-            if (showAll) ServerSearch(query) { query = it }
             if (state.skippedNodes > 0) Text("Не поддерживается серверов: ${state.skippedNodes}", fontSize = 12.sp, color = muted, modifier = Modifier.padding(horizontal = 6.dp))
-            if (visible.isEmpty()) {
-                Text(if (query.isNotBlank()) "Ничего не найдено" else if (state.refreshing) "Загружаем серверы…" else "Нет доступных серверов", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
+            if (ordered.isEmpty()) {
+                Text(if (state.refreshing) "Загружаем серверы…" else "Нет доступных серверов", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp))
             }
             Column {
-                for (node in visible) key(node.id) {
+                for (node in ordered) key(node.id) {
                     ServerRow(
                         node = node,
                         selected = node.id == state.selectedNode?.id,
@@ -264,16 +253,10 @@ private fun ServerPanel(
                     )
                 }
             }
-            if (ordered.size > VISIBLE_SERVERS) {
-                BrandTextButton(onClick = onToggleAll, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showAll) "Свернуть" else "Показать все: ${ordered.size}", fontWeight = FontWeight.Bold)
-                }
-            }
         }
     }
 }
 
-private const val VISIBLE_SERVERS = 1
 
 /** Баннер виден, даже если системные уведомления запрещены. */
 @Composable
