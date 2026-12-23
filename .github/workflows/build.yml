@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: checks
     # Первичная загрузка запускает проверки; установщики собираются вручную после настройки адресов.
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'android-329-preview' || github.ref_name == 'android-rust-322-test' || github.ref_name == 'experiment-3.3.2-build2'
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'android-329-preview' || github.ref_name == 'android-rust-322-test' || github.ref_name == 'experiment-3.3.2-build3'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -90,7 +90,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
           APP_NAME_VAR: ${{ vars.APP_NAME }}
-          VERSION_NAME_INPUT: ${{ github.ref_name == 'experiment-3.3.2-build2' && '3.3.2' || github.ref_name == 'android-rust-322-test' && '3.2.2' || github.ref_name == 'android-329-preview' && '3.2.9' || inputs.version_name }}
+          VERSION_NAME_INPUT: ${{ github.ref_name == 'experiment-3.3.2-build3' && '3.3.2' || github.ref_name == 'android-rust-322-test' && '3.2.2' || github.ref_name == 'android-329-preview' && '3.2.9' || inputs.version_name }}
         run: |
           VERSION_NAME="${VERSION_NAME_INPUT:-2.0.$GITHUB_RUN_NUMBER}"
           [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Некорректный номер выпуска"; exit 1; }
@@ -126,7 +126,7 @@ jobs:
           fi
       - name: Отправить сборку в админку
         id: publish_apk
-        if: github.ref_name != 'experiment-3.3.2-build2' && github.event_name == 'workflow_dispatch'
+        if: github.ref_name != 'experiment-3.3.2-build3' && github.event_name == 'workflow_dispatch'
         env:
           EDITOR_URL: ${{ vars.EDITOR_URL }}
           DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
@@ -139,7 +139,7 @@ jobs:
             "$EDITOR_URL/admin/api/releases?versionCode=$((GITHUB_RUN_NUMBER + 1))&versionName=$RELEASE_VERSION_NAME&coreVersion=$CORE"
           echo "uploaded=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (github.ref_name == 'experiment-3.3.2-build2' || steps.publish_apk.outputs.uploaded != 'true') && hashFiles('android/app/build/outputs/apk/release/KVNUncleMisha.apk') != '' }}
+        if: ${{ !cancelled() && (github.ref_name == 'experiment-3.3.2-build3' || steps.publish_apk.outputs.uploaded != 'true') && hashFiles('android/app/build/outputs/apk/release/KVNUncleMisha.apk') != '' }}
         with:
           name: KVNUncleMisha-Android
           path: android/app/build/outputs/apk/release/KVNUncleMisha.apk
@@ -188,6 +188,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location $core
           try {
+            $brotliVersion = go list -m -f '{{.Version}}' github.com/andybalholm/brotli
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($brotliVersion -eq 'v1.2.3') {
+              go get github.com/andybalholm/brotli@v1.2.7
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
             $compressVersion = go list -m -f '{{.Version}}' github.com/klauspost/compress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if ($compressVersion -in @('v1.20.0', 'v1.20.1')) {
@@ -224,7 +230,7 @@ jobs:
         env:
           CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
           APP_NAME_VAR: ${{ vars.APP_NAME }}
-          VERSION_NAME_INPUT: ${{ github.ref_name == 'experiment-3.3.2-build2' && '3.3.2' || inputs.version_name }}
+          VERSION_NAME_INPUT: ${{ github.ref_name == 'experiment-3.3.2-build3' && '3.3.2' || inputs.version_name }}
         run: |
           MSI_VERSION="${VERSION_NAME_INPUT:-2.0.$GITHUB_RUN_NUMBER}"
           if [[ "$MSI_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then MSI_VERSION="$MSI_VERSION.0"; fi
@@ -255,7 +261,7 @@ jobs:
           }
       - name: Отправить установщик в админку
         id: publish_msi
-        if: github.ref_name != 'experiment-3.3.2-build2' && github.event_name == 'workflow_dispatch'
+        if: github.ref_name != 'experiment-3.3.2-build3' && github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           EDITOR_URL: ${{ vars.EDITOR_URL }}
@@ -268,14 +274,14 @@ jobs:
             "$EDITOR_URL/admin/api/releases/windows?versionCode=$((GITHUB_RUN_NUMBER + 1))"
           echo "uploaded=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (github.ref_name == 'experiment-3.3.2-build2' || steps.publish_msi.outputs.uploaded != 'true') && hashFiles('android/desktop/build/compose/binaries/main/msi/*.msi') != '' }}
+        if: ${{ !cancelled() && (github.ref_name == 'experiment-3.3.2-build3' || steps.publish_msi.outputs.uploaded != 'true') && hashFiles('android/desktop/build/compose/binaries/main/msi/*.msi') != '' }}
         with:
           name: KVNUncleMisha-Windows
           path: android/desktop/build/compose/binaries/main/msi/*.msi
           retention-days: 1
 
   release:
-    if: github.ref_name == 'experiment-3.3.2-build2'
+    if: github.ref_name == 'experiment-3.3.2-build3'
     needs: [android, windows]
     runs-on: ubuntu-latest
     permissions:
