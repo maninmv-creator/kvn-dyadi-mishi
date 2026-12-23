@@ -160,7 +160,7 @@ fun LoginScreen(
             }
             if (!recovering && onBackToVpn == null && config.keyLogin && onScanQr != null) ImportSubscriptionQr(onScanQr, onKey)
             if (!recovering && onBackToVpn == null && config.keyLogin && onReceiveTv != null) {
-                BrandTextButton(onClick = onReceiveTv) { Text("Получить подписку с телефона") }
+                BrandTextButton(onClick = onReceiveTv) { Text("Получить подписку по коду") }
             }
         }
     }

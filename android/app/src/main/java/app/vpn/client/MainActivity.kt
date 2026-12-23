@@ -344,7 +344,7 @@ open class MainActivity : ComponentActivity() {
                         ) { padding ->
                             Box(Modifier.padding(padding)) {
                                 when {
-                                    tab == 11 && television -> app.vpn.client.ui.ReceiveTvSubscription(
+                                    tab == 11 && !loggedIn -> app.vpn.client.ui.ReceiveTvSubscription(
                                         onReceived = { url -> tab = 0; vm.loginKey(url) },
                                         onBack = { tab = if (loggedIn) 4 else 0 },
                                     )
@@ -361,10 +361,11 @@ open class MainActivity : ComponentActivity() {
                                         onCancelTelegram = vm::cancelTelegram,
                                         onKey = vm::loginKey,
                                         onScanQr = if (television) null else ::scanQr,
-                                        onReceiveTv = if (television) ({ tab = 11 }) else null,
+                                        onReceiveTv = { tab = 11 },
                                     )
                                     tab == 11 -> app.vpn.client.ui.TvTransferScreen(
-                                        state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }, config.appName, ::scanQr, vm::loginKey, { tab = 4 },
+                                        state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }, config.appName, if (television) null else ::scanQr,
+                                        { url -> tab = 0; vm.loginKey(url) }, { tab = 4 },
                                     )
                                     (tab == 0 || (keyOnly && tab !in listOf(4, 5, 6, 11))) -> HomeScreen(
                                         config, state, tunnel, logoUrl,

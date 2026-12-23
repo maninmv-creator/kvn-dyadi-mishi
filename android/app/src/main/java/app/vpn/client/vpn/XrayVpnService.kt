@@ -408,11 +408,13 @@ class XrayVpnService : VpnService() {
                 var nextRustTrial = SystemClock.elapsedRealtime() + retryDelay
                 var lastReceived = 0L
                 var lastInbound = 0L
+                val tunHealth = RustTunHealth()
                 var rustSince = SystemClock.elapsedRealtime()
                 var quiet = false
                 var wasInteractive = power.isInteractive
                 var goRequired = goRequiredAtStart
                 var observedTrial: EngineTrial? = null
+                var automaticRustRetry = true
 
                 fun switchToGo(reason: String) {
                     goReason = reason
@@ -444,6 +446,7 @@ class XrayVpnService : VpnService() {
                     if (restarted) {
                         lastReceived = 0
                         lastInbound = 0
+                        tunHealth.reset()
                         rustSince = SystemClock.elapsedRealtime()
                     } else {
                         goReason = "Повторный запуск Rust не удался."
@@ -456,8 +459,9 @@ class XrayVpnService : VpnService() {
                 while (isActive) {
                     val interactive = power.isInteractive
                     val interval = when {
-                        failedProbes == 1 -> CONFIRM_INTERVAL
+                        failedProbes == 1 || tunHealth.confirming -> CONFIRM_INTERVAL
                         interactive && quiet && power.isPowerSaveMode -> CHECK_INTERVAL * 2
+                        interactive && rust != null && !tunHealth.hasReplies -> 15_000L
                         interactive -> CHECK_INTERVAL
                         wasInteractive -> 15_000L
                         quiet -> 15 * 60_000L
@@ -507,24 +511,30 @@ class XrayVpnService : VpnService() {
                                     quiet = received == lastReceived && inbound == lastInbound
                                     // Traffic already proves the data path. Only probe when the interface has outbound traffic but no replies.
                                     val suspicious = !fdStopped && received == lastReceived && (inbound > lastInbound || failedProbes > 0)
+                                    val tunStalled = tunHealth.sample(inbound, received)
                                     lastReceived = received
                                     lastInbound = inbound
                                     val tag = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
                                         ?.let { label -> targets.entries.firstOrNull { it.value == label }?.key } ?: primaryTag
                                     val missed = suspicious && measureRust(current, tag, probeUrl) == null
                                     failedProbes = if (missed) failedProbes + 1 else 0
-                                    if (fdStopped || failedProbes >= 2) {
+                                    if (fdStopped || tunStalled || failedProbes >= 2) {
                                         val now = SystemClock.elapsedRealtime()
                                         retryDelay = if (now - rustSince < 5 * 60_000L) {
                                             (retryDelay * 2).coerceAtMost(15 * 60_000L)
                                         } else RETRY_INTERVAL
-                                        switchToGo(if (fdStopped) "Туннель Rust остановился." else "Rust дважды не ответил на проверку связи.")
+                                        if (tunStalled) automaticRustRetry = false
+                                        switchToGo(when {
+                                            fdStopped -> "Туннель Rust остановился."
+                                            tunStalled -> "Приложения отправляют пакеты, но туннель Rust не получает ответы."
+                                            else -> "Rust дважды не ответил на проверку связи."
+                                        })
                                         if (trial?.target == Engine.RUST) Tunnel.engineTrial.compareAndSet(trial, null)
                                         nextRustTrial = now + retryDelay
                                     }
                                 }
                                 controller?.isRunning != true -> failConnection("Ядра VPN остановились.")
-                                !blocked && !incompatible && Tunnel.engineTrial.value?.target != Engine.GO &&
+                                !blocked && automaticRustRetry && !incompatible && Tunnel.engineTrial.value?.target != Engine.GO &&
                                     (restrictionsCleared || trialEnded || SystemClock.elapsedRealtime() >= nextRustTrial) -> {
                                     quiet = true
                                     if (!tryRust()) {

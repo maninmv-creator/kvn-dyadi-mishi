@@ -384,6 +384,9 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                             ) {
                             when {
                                 tab == 6 -> BypassScreen(state, model::toggleBypass, model::refreshRunningApps, model::setOnlySelected) { tab = 0 }
+                                tab == 11 && !loggedIn -> app.vpn.client.ui.ReceiveTvSubscription(
+                                    onReceived = { url -> tab = 0; model.loginKey(url) }, onBack = { tab = 0 },
+                                )
                                 !loggedIn -> LoginScreen(
                                     config, state,
                                     onEmail = model::loginEmail,
@@ -396,9 +399,11 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onCancelTelegram = model::cancelTelegram,
                                     onKey = model::loginKey,
                                     onScanQr = ::scanQrFile,
+                                    onReceiveTv = { tab = 11 },
                                 )
                                 tab == 11 -> app.vpn.client.ui.TvTransferScreen(
-                                    state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }, config.appName, ::scanQrFile, model::loginKey, { tab = 4 },
+                                    state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }, config.appName, ::scanQrFile,
+                                    { url -> tab = 0; model.loginKey(url) }, { tab = 4 },
                                 )
                                 (tab == 0 || (keyOnly && tab !in listOf(4, 5, 6, 11))) -> HomeScreen(
                                     config, state, tunnel, logoUrl,

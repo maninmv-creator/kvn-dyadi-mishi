@@ -211,10 +211,10 @@ private fun SubscriptionStatus(state: UiState, color: Color) {
         updated != null -> "Обновлено " + subscriptionUpdateLabel(updated)
         else -> return
     }
-    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color)
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, textAlign = TextAlign.Center)
 }
 
-/** По умолчанию виден только выбранный сервер, остальные раскрываются кнопкой. */
+/** Список серверов всегда раскрыт. */
 @Composable
 private fun ServerPanel(
     state: UiState,

@@ -16,8 +16,18 @@ private fun Config.objects(key: String) = get(key).asList().map { it.asObj() }
 fun main(args: Array<String>) {
     val platform = args.first()
     val binary = args.getOrNull(1)?.let { File(it).canonicalFile }
-    val bridge = mapOf("tag" to "veil-local", "protocol" to "socks",
-        "settings" to mapOf("servers" to listOf(mapOf("address" to "127.0.0.1", "port" to 10808L))))
+    val payload = """{"StaticKeyInlineB64":"fixture","ServerStaticKeyB64":"fixture",
+        "Servers":[{"Type":"wss","Addr":"example.invalid:443"}]}"""
+    fun link(raw: String) = "veil://" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw.toByteArray())
+    val imported = VeilProfile.parse(link(payload) + "#Fixture").single()
+    check(imported.name == "Fixture" && imported.endpoints.single().host == "example.invalid")
+    check(VeilProfile.parse("veil://wss?addr=example.invalid:443").isEmpty())
+    check(VeilProfile.parse(link(payload.replace("example.invalid:443", "user@example.invalid:443"))).isEmpty())
+    val multi = """{"StaticKeyInlineB64":"fixture","Nodes":[
+        {"ID":"n1","ServerStaticKeyB64":"fixture","Servers":[{"Type":"wss","Addr":"[2001:db8::1]:443"}]},
+        {"ID":"n2","ServerStaticKeyB64":"fixture","Servers":[{"Type":"quic","Addr":"second.invalid:443"}]}]}"""
+    check(VeilProfile.parse(link(multi)).map { it.nodeId } == listOf("n1", "n2"))
+    val bridge = imported.bridgeOutbound("veil-local", 10808, "fixture-user", "fixture-password")
     val routes = listOf("direct", "block", "veil-local").mapIndexed { i, target ->
         mapOf("type" to "field", "port" to (8100 + i).toString(), "outboundTag" to target)
     }
@@ -72,7 +82,9 @@ private fun exerciseRoutes(binary: File, built: Config) {
     listener().use { bridge -> listener().use { direct -> listener().use { blocked -> listener().use { target ->
         val http = port()
         val out = built.objects("outbounds").toMutableList()
-        out[0] = out.first() + ("settings" to mapOf("servers" to listOf(mapOf("address" to "127.0.0.1", "port" to bridge.localPort))))
+        val settings = out.first()["settings"].asObj()
+        val server = settings.objects("servers").single()
+        out[0] = out.first() + ("settings" to mapOf("servers" to listOf(server + ("port" to bridge.localPort))))
         val routing = built["routing"].asObj()
         val ports = mapOf("8100" to direct.localPort, "8101" to blocked.localPort, "8102" to target.localPort)
         val rules = routing.objects("rules").map { rule ->
@@ -104,8 +116,12 @@ private fun exerciseRoutes(binary: File, built: Config) {
                         val output = s.getOutputStream()
                         if (socks) {
                             check(input.read() == 5)
-                            input.readNBytes(input.read())
-                            output.write(byteArrayOf(5, 0))
+                            check(input.readNBytes(input.read()).contains(2.toByte()))
+                            output.write(byteArrayOf(5, 2))
+                            check(input.read() == 1)
+                            check(String(input.readNBytes(input.read())) == "fixture-user")
+                            check(String(input.readNBytes(input.read())) == "fixture-password")
+                            output.write(byteArrayOf(1, 0))
                             check(input.readNBytes(8).contentEquals(byteArrayOf(5,1,0,1,127,0,0,1)))
                             check(input.read() * 256 + input.read() == target.localPort)
                             output.write(byteArrayOf(5,0,0,1,127,0,0,1,0,1))

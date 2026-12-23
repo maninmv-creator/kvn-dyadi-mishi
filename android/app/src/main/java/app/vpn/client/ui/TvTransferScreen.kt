@@ -81,7 +81,7 @@ fun SubscriptionQrDialog(url: String, onClose: () -> Unit) {
 }
 
 @Composable
-fun ImportSubscriptionQr(onScan: ScanQr, onImport: (String) -> Unit) {
+fun ImportSubscriptionQr(onScan: ScanQr, onImport: (String) -> Unit, replacesSubscription: Boolean = false) {
     var scanned by remember { mutableStateOf<String?>(null) }
     var invalid by remember { mutableStateOf(false) }
     Button(onClick = {
@@ -100,7 +100,7 @@ fun ImportSubscriptionQr(onScan: ScanQr, onImport: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { scanned = null },
             title = { Text("Войти по подписке?") },
-            text = { Text("Будет использована подписка с сайта ${java.net.URI(url).host}.") },
+            text = { Text(subscriptionImportMessage(url, replacesSubscription)) },
             confirmButton = { TextButton(onClick = { scanned = null; onImport(url) }) { Text("Добавить") } },
             dismissButton = { TextButton(onClick = { scanned = null }) { Text("Отмена") } },
         )
@@ -115,21 +115,40 @@ fun TvTransferScreen(url: String?, appName: String, onScan: ScanQr?, onImport: (
     var code by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    var showQr by remember { mutableStateOf(false) }
+    var showQr by remember(url) { mutableStateOf(false) }
+    var receiving by remember { mutableStateOf(false) }
+    val subscriptionUrl = url?.let(TvPairing::subscriptionUrl)
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    androidx.activity.compose.BackHandler { if (receiving) receiving = false else onBack() }
+    if (receiving) {
+        ReceiveTvSubscription(onReceived = { receiving = false; onImport(it) }, onBack = { receiving = false },
+            replacesSubscription = true)
+        return
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = onBack) { Text("← Назад") }
-            Text("Android TV", style = MaterialTheme.typography.headlineMedium)
-            Text("Откройте на телевизоре экран добавления подписки и выберите приложение.")
+            Text("Передача подписки", style = MaterialTheme.typography.headlineMedium)
+            if (subscriptionUrl != null) {
+                TextButton(onClick = { showQr = true }) { Text("Показать QR-код подписки") }
+                TextButton(onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(subscriptionUrl))
+                    message = "Ссылка подписки скопирована."
+                }) { Text("Скопировать ссылку подписки") }
+            }
+            Button(onClick = { receiving = true }, enabled = !sending) { Text("Получить по коду") }
+            if (onScan != null) ImportSubscriptionQr(onScan, onImport, replacesSubscription = true)
+            Text("Отправить на другое устройство", style = MaterialTheme.typography.titleMedium)
+            Text("В КВН на другом устройстве выберите «Получить по коду». Для Happ или INCY откройте экран добавления подписки на телевизоре.")
             for (item in TvTarget.entries) {
                 TextButton(enabled = !sending, onClick = { target = item; code = ""; message = "" }) {
                     Text(if (target == item) "✓ ${item.label}" else item.label)
                 }
             }
             OutlinedTextField(value = code, onValueChange = { code = it.take(64) }, singleLine = true,
-                enabled = !sending, label = { Text("Код с телевизора") }, modifier = Modifier.fillMaxWidth())
+                enabled = !sending, label = { Text("Код с другого устройства") }, modifier = Modifier.fillMaxWidth())
             if (onScan != null) TextButton(enabled = !sending, onClick = {
                 onScan { scanned ->
                     val matching = TvTarget.entries.firstOrNull { TvPairing.code(scanned, it) != null && scanned.contains(':') } ?: target
@@ -137,37 +156,37 @@ fun TvTransferScreen(url: String?, appName: String, onScan: ScanQr?, onImport: (
                     if (parsed == null) message = "Не удалось распознать код выбранного приложения."
                     else { target = matching; code = parsed; message = "" }
                 }
-            }) { Text("Считать QR-код с телевизора") }
-            Button(enabled = !sending && !url.isNullOrBlank() && TvPairing.code(code, target) != null, onClick = {
-                val subscription = url ?: return@Button
+            }) { Text("Считать QR-код получателя") }
+            Button(enabled = !sending && subscriptionUrl != null && TvPairing.code(code, target) != null, onClick = {
+                val subscription = subscriptionUrl ?: return@Button
                 sending = true
                 message = ""
                 scope.launch {
                     try {
                         transfer.send(target, code, subscription, appName)
-                        message = "Подписка отправлена. Проверьте экран телевизора."
+                        message = "Подписка отправлена. Подтвердите её на другом устройстве."
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         message = (error as? ApiException)?.message ?: "Не удалось передать подписку. Получите новый код."
                     } finally { sending = false }
                 }
-            }) { Text(if (sending) "Отправляем…" else "Отправить подписку на ТВ") }
+            }) { Text(if (sending) "Отправляем…" else "Отправить подписку") }
             if (message.isNotBlank()) Text(message)
-            if (!url.isNullOrBlank()) TextButton(onClick = { showQr = true }) { Text("Показать QR-код подписки") }
-            if (onScan != null) ImportSubscriptionQr(onScan, onImport)
         }
     }
-    if (showQr && url != null) SubscriptionQrDialog(url) { showQr = false }
+    if (showQr && subscriptionUrl != null) SubscriptionQrDialog(subscriptionUrl) { showQr = false }
 }
 
 @Composable
-fun ReceiveTvSubscription(onReceived: (String) -> Unit, onBack: () -> Unit) {
+fun ReceiveTvSubscription(onReceived: (String) -> Unit, onBack: () -> Unit, replacesSubscription: Boolean = false) {
     val client = remember { TvTransferClient() }
     var attempt by remember { mutableIntStateOf(0) }
     var receiver by remember { mutableStateOf<TvTransferClient.Receiver?>(null) }
     var message by remember { mutableStateOf("") }
+    var pendingUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(attempt) {
+        pendingUrl = null
         receiver = null
         message = "Получаем код…"
         try {
@@ -176,8 +195,8 @@ fun ReceiveTvSubscription(onReceived: (String) -> Unit, onBack: () -> Unit) {
             message = "Код действует 5 минут."
             val url = client.receive(pairing)
             receiver = null
-            message = "Подписка получена. Загружаем серверы…"
-            onReceived(url)
+            message = "Подписка получена. Подтвердите добавление."
+            pendingUrl = url
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -187,8 +206,8 @@ fun ReceiveTvSubscription(onReceived: (String) -> Unit, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Добавить подписку на Android TV", style = MaterialTheme.typography.headlineMedium)
-        Text("На телефоне откройте «Ещё → Android TV» и выберите «КВН от дяди Миши».")
+        Text("Получить подписку", style = MaterialTheme.typography.headlineMedium)
+        Text("На другом устройстве откройте «Ещё → Передача подписки» и введите этот код или считайте QR-код получателя.")
         receiver?.let { pairing ->
             SubscriptionQr(pairing.qr)
             Text(pairing.code, style = MaterialTheme.typography.headlineLarge)
@@ -197,4 +216,19 @@ fun ReceiveTvSubscription(onReceived: (String) -> Unit, onBack: () -> Unit) {
         Button(onClick = { attempt++ }) { Text("Получить новый код") }
         TextButton(onClick = onBack) { Text("← Назад") }
     }
+    pendingUrl?.let { url ->
+        AlertDialog(
+            onDismissRequest = { pendingUrl = null; onBack() },
+            title = { Text("Добавить полученную подписку?") },
+            text = { Text(subscriptionImportMessage(url, replacesSubscription)) },
+            confirmButton = { TextButton(onClick = { pendingUrl = null; onReceived(url) }) { Text("Добавить") } },
+            dismissButton = { TextButton(onClick = { pendingUrl = null; onBack() }) { Text("Отмена") } },
+        )
+    }
+}
+
+private fun subscriptionImportMessage(url: String, replacesSubscription: Boolean): String {
+    val host = java.net.URI(url).host
+    return if (replacesSubscription) "Будет использована подписка с сайта $host. Текущий сеанс аккаунта будет завершён."
+    else "Будет использована подписка с сайта $host."
 }

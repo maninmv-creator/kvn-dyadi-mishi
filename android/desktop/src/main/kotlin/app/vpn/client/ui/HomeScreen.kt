@@ -124,6 +124,7 @@ fun HomeScreen(
                     } else if (updated != null) {
                         Text(
                             "Обновлено " + subscriptionUpdateLabel(updated),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             fontSize = 12.sp, fontWeight = FontWeight.Bold, color = mutedColor,
                         )
                     }

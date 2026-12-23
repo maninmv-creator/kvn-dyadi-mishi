@@ -127,7 +127,7 @@ fun MoreScreen(
     val toggleAppearance = LocalThemeToggle.current
     val menuItems = buildList {
         add(MoreItem("Сменить светлую / тёмную тему", TabIcons.More, onClick = toggleAppearance))
-        onOpenAndroidTv?.let { add(MoreItem("Android TV", TabIcons.Cabinet, onClick = it)) }
+        onOpenAndroidTv?.let { add(MoreItem("Передача подписки", TabIcons.Cabinet, onClick = it)) }
         onOpenCabinetBrowser?.let { add(MoreItem("Личный кабинет", TabIcons.Cabinet, onClick = it)) }
         add(MoreItem("Контакты", TabIcons.Support) { contactsOpen = true })
     }
