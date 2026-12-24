@@ -427,6 +427,11 @@ fun main(args: Array<String>) {
     eq("балансировщик сохранён", auto["routing"].asObj()["balancers"].asList().first().asObj().str("tag"), "auto")
     eq("правило балансировщика сохранено", auto["routing"].asObj()["rules"].asList().map { it.asObj().str("balancerTag") }, listOf("", "", "auto"))
     check("наблюдение за серверами сохранено", auto.containsKey("observatory"))
+    val autoEditorSource = subCfg + ("routing" to (subCfg["routing"].asObj() + ("source" to "editor")))
+    val autoEditor = XrayConfigBuilder.build(autoEditorSource, group.nodes[0].outbound, group.nodes[0].profile)
+    eq("автовыбор сохраняет балансировщик и при правилах редактора", autoEditor["routing"].asObj()["balancers"].asList().map { it.asObj().str("tag") }, listOf("auto"))
+    eq("автовыбор сохраняет серверы профиля и при правилах редактора", autoEditor["outbounds"].asList().map { it.asObj().str("tag") }.filter { it.startsWith("node-") }, listOf("node-1", "node-2"))
+    eq("у обычного сервера при правилах редактора балансировщика нет", XrayConfigBuilder.build(autoEditorSource, group.nodes[1].outbound, group.nodes[1].profile).apply { check(!this["routing"].asObj().containsKey("balancers")) }["outbounds"].asList().map { it.asObj().str("tag") }, listOf("proxy", "direct", "block", "dns-out"))
     val chain = XrayConfigBuilder.build(subCfg, group.nodes[2].outbound, group.nodes[2].profile!! + ("routing" to mapOf("rules" to listOf(mapOf("type" to "field", "network" to "tcp", "outboundTag" to "proxy")))))
     check("промежуточный сервер цепочки в конфиге", chain["outbounds"].asList().any { it.asObj().str("tag") == "hop" })
 

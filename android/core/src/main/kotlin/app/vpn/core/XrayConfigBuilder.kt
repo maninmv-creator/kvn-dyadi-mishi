@@ -15,7 +15,15 @@ object XrayConfigBuilder {
         val fragment = x["fragment"].asObj()
 
         val profileRouting = profile?.get("routing").asObj()
-        val useProfile = r.str("source", "subscription") == "subscription" && profileRouting["rules"].asList().isNotEmpty()
+        val profileRules = profileRouting["rules"].asList()
+        val profileBalancerTags = profileRouting["balancers"].asList().map { it.asObj().str("tag") }.filter { it.isNotEmpty() }.toSet()
+        // «Автовыбор» — профиль с балансировщиком: в правилах редактора можно указать только один сервер,
+        // поэтому такой профиль всегда работает по своим правилам, даже если выбран источник «редактор».
+        val autoProfile = profileBalancerTags.isNotEmpty() && profileRules.any { rule ->
+            val balancer = rule.asObj().str("balancerTag")
+            balancer.isNotEmpty() && balancer in profileBalancerTags
+        }
+        val useProfile = profileRules.isNotEmpty() && (r.str("source", "subscription") == "subscription" || autoProfile)
 
         // В режиме подписки тег сервера не меняем: на него ссылаются правила и балансировщики профиля.
         val proxy = LinkedHashMap(proxyOutbound)
