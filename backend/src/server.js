@@ -356,7 +356,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       'Accept-Ranges': 'bytes',
       ETag: etag,
     };
-    if (attachment) headers['Content-Disposition'] = `attachment; filename="KVNUncleMisha.${extension}"`;
+    if (attachment) headers['Content-Disposition'] = `attachment; filename="uncleMishaVPN.${extension}"`;
     if (req.headers['if-match'] && req.headers['if-match'] !== '*' &&
         !req.headers['if-match'].split(',').some((tag) => tag.trim() === etag)) {
       res.writeHead(412, headers);
@@ -392,7 +392,7 @@ function createApp({ dataDir, adminPassword, sessionSecret = crypto.randomBytes(
       const media = url.pathname.match(/^\/media\/([a-f0-9]+\.(?:png|jpg|webp))$/);
       if (media && req.method === 'GET') return serveFile(res, path.join(store.mediaDir, media[1]), 'public, max-age=31536000, immutable');
       // Постоянные ссылки: всегда отдают опубликованную версию, их можно размещать на сайте и в боте.
-      const download = { '/download/android.apk': 'apk', '/download/windows.msi': 'msi' }[url.pathname];
+      const download = { '/download/android.apk': 'apk', '/download/windows.msi': 'msi', '/apk/uncleMishaVPN.apk': 'apk', '/apk/uncleMishaVPN.msi': 'msi' }[url.pathname];
       if (download) {
         const pub = store.publishedUpdate;
         const code = download === 'apk' ? pub?.androidVersionCode ?? pub?.versionCode : pub?.windowsRelease?.versionCode ?? pub?.versionCode;

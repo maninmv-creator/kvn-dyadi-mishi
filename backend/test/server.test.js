@@ -298,11 +298,19 @@ test('Установщик Windows публикуется вместе со сб
     assert.ok(Buffer.from(await file.arrayBuffer()).equals(msi));
     const directApk = await fetch(`${base}/download/android.apk`);
     assert.strictEqual(directApk.status, 200);
-    assert.match(directApk.headers.get('content-disposition'), /attachment; filename="KVNUncleMisha\.apk"/);
+    assert.match(directApk.headers.get('content-disposition'), /attachment; filename="uncleMishaVPN\.apk"/);
     await directApk.arrayBuffer();
     const directMsi = await fetch(`${base}/download/windows.msi`);
     assert.strictEqual(directMsi.status, 200);
     assert.ok(Buffer.from(await directMsi.arrayBuffer()).equals(msi));
+    const namedApk = await fetch(`${base}/apk/uncleMishaVPN.apk`);
+    assert.strictEqual(namedApk.status, 200);
+    assert.match(namedApk.headers.get('content-disposition'), /attachment; filename="uncleMishaVPN\.apk"/);
+    await namedApk.arrayBuffer();
+    const namedMsi = await fetch(`${base}/apk/uncleMishaVPN.msi`);
+    assert.strictEqual(namedMsi.status, 200);
+    assert.match(namedMsi.headers.get('content-disposition'), /attachment; filename="uncleMishaVPN\.msi"/);
+    assert.ok(Buffer.from(await namedMsi.arrayBuffer()).equals(msi));
     const android = await (await fetch(`${base}/v1/update`)).json();
     assert.match(android.url, /\.apk$/);
 
