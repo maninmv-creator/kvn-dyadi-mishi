@@ -50,18 +50,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Приложение на устройстве. [background] означает, что у него нет значка на рабочем столе: это службы и фоновые компоненты. */
-data class InstalledApp(val packageName: String, val label: String, val background: Boolean)
+data class InstalledApp(val packageName: String, val label: String, val background: Boolean = false)
 
 object InstalledApps {
-    /** Только те, что могут выходить в интернет: остальным исключение ничего не даёт. */
+    /**
+     * Только приложения с ярлыком на рабочем столе: без QUERY_ALL_PACKAGES Android 11+ показывает лишь их
+     * (видимость задана блоком <queries> с MAIN/LAUNCHER в манифесте). Так же устроено в RVC.
+     */
     fun list(context: Context): List<InstalledApp> {
         val pm = context.packageManager
-        val launchable = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.activityInfo.packageName }.toSet()
-        return pm.getInstalledApplications(0)
-            .filter { it.packageName != context.packageName }
-            .filter { pm.checkPermission(android.Manifest.permission.INTERNET, it.packageName) == PackageManager.PERMISSION_GRANTED }
-            .map { InstalledApp(it.packageName, it.loadLabel(pm).toString(), it.packageName !in launchable) }
+        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.activityInfo.packageName }
+            .distinct()
+            .filter { it != context.packageName }
+            .filter { pm.checkPermission(android.Manifest.permission.INTERNET, it) == PackageManager.PERMISSION_GRANTED }
+            .map { InstalledApp(it, pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString(), false) }
             .sortedBy { it.label.lowercase() }
     }
 }
@@ -85,12 +88,14 @@ fun BypassScreen(state: UiState, onLoad: () -> Unit, onToggle: (String) -> Unit,
                 Text("Приложения без VPN", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = colors.onBackground)
                 BypassGuideCard()
                 OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Поиск") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Switch) { showBackground = !showBackground }.padding(vertical = 4.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Показать системные и фоновые", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onBackground, modifier = Modifier.weight(1f))
-                    Switch(checked = showBackground, onCheckedChange = { showBackground = it })
+                if (state.installedApps.any { it.background }) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Switch) { showBackground = !showBackground }.padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Показать системные и фоновые", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onBackground, modifier = Modifier.weight(1f))
+                        Switch(checked = showBackground, onCheckedChange = { showBackground = it })
+                    }
                 }
             }
         }

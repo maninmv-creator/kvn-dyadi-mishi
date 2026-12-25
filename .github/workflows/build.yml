@@ -120,6 +120,10 @@ jobs:
             echo "::error::The standalone Android release must declare permission for user-confirmed installation"
             exit 1
           fi
+          if grep -Fq 'android.permission.QUERY_ALL_PACKAGES' <<< "$PERMISSIONS"; then
+            echo "::error::The Android release must not request QUERY_ALL_PACKAGES"
+            exit 1
+          fi
           if "$(dirname "$APKSIGNER")/aapt" dump badging "$APK" | grep -Fq "application-debuggable"; then
             echo "::error::Android release must not be debuggable"
             exit 1
