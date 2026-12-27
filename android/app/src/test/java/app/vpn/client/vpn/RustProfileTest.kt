@@ -67,6 +67,22 @@ class RustProfileTest {
     }
 
     @Test
+    fun detectsBalancerProfile() {
+        val balanced = RustProfile(
+            Json.parse(
+                """{"outbounds":[{"tag":"proxy","protocol":"vless"}],
+                "routing":{"balancers":[{"tag":"Super_Balancer","selector":["proxy"],"strategy":{"type":"leastLoad"}}],
+                "rules":[{"type":"field","network":"tcp,udp","balancerTag":"Super_Balancer"}]}}"""
+            ).asObj()
+        )
+        assertTrue(balanced.hasBalancer)
+        val single = RustProfile(
+            Json.parse("""{"outbounds":[{"tag":"proxy","protocol":"vless"}],"routing":{"rules":[{"type":"field","outboundTag":"proxy"}]}}""").asObj()
+        )
+        assertFalse(single.hasBalancer)
+    }
+
+    @Test
     fun disablesOnlyStaleOptionsWhenCacheIsDisabled() {
         val profile = RustProfile(
             Json.parse("""{"dns":{"disableCache":true,"serveStale":true,"serveExpiredTTL":30}}""").asObj()

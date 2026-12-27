@@ -8,6 +8,8 @@ internal class RustProfile(config: Map<String, Any?>) {
     val config: Map<String, Any?>
     val usesManagedDns: Boolean
     val primaryTag: String?
+    /** Профиль выбирает узлы через routing.balancers, а не через один outbound. */
+    val hasBalancer: Boolean = config["routing"].asObj()["balancers"].asList().isNotEmpty()
 
     init {
         val dns = config["dns"].asObj().toMutableMap()

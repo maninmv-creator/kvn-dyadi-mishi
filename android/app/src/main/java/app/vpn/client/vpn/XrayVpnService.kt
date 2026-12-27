@@ -277,7 +277,9 @@ class XrayVpnService : VpnService() {
                 }
 
             val goRequiredAtStart = NetworkRestrictions.requiresGo.value
-            val rustReady = !goRequiredAtStart && rustReachable(primaryTag)
+            // У профиля с балансировщиком первый outbound не обязан быть доступен:
+            // стартовая проба через него ложно объявляла Rust недоступным и уводила на Go.
+            val rustReady = !goRequiredAtStart && (adapted.hasBalancer || rustReachable(primaryTag))
             if (destroyed) return
             fun interfaceFor(useRust: Boolean, replace: Boolean = false): ParcelFileDescriptor {
                 val anchor = useRust && adapted.usesManagedDns
@@ -429,7 +431,8 @@ class XrayVpnService : VpnService() {
                     if (incompatible || NetworkRestrictions.requiresGo.value) return false
                     val activeHost = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
                     val activeTag = targets.entries.firstOrNull { it.value == activeHost }?.key ?: primaryTag
-                    if (!rustReachable(activeTag) || NetworkRestrictions.requiresGo.value) {
+                    val probePassed = adapted.hasBalancer || rustReachable(activeTag)
+                    if (!probePassed || NetworkRestrictions.requiresGo.value) {
                         val reason = when {
                             NetworkRestrictions.requiresGo.value -> "Обнаружена БС."
                             incompatible -> "Конфигурация несовместима с Rust."
@@ -514,9 +517,12 @@ class XrayVpnService : VpnService() {
                                     val tunStalled = tunHealth.sample(inbound, received)
                                     lastReceived = received
                                     lastInbound = inbound
-                                    val tag = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
-                                        ?.let { label -> targets.entries.firstOrNull { it.value == label }?.key } ?: primaryTag
-                                    val missed = suspicious && measureRust(current, tag, probeUrl) == null
+                                    val activeHost = (Tunnel.state.value as? TunnelState.Connected)?.activeHost
+                                    val tag = activeHost?.let { label -> targets.entries.firstOrNull { it.value == label }?.key } ?: primaryTag
+                                    // Для автопрофиля без известного активного узла не валим проверку по первому outbound:
+                                    // его недоступность ничего не говорит о балансировщике.
+                                    val missed = suspicious && !(adapted.hasBalancer && activeHost == null) &&
+                                        measureRust(current, tag, probeUrl) == null
                                     failedProbes = if (missed) failedProbes + 1 else 0
                                     if (fdStopped || tunStalled || failedProbes >= 2) {
                                         val now = SystemClock.elapsedRealtime()
