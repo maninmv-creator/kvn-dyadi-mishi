@@ -51,7 +51,7 @@ class RustProfileTest {
         val raw = Json.parse(
             """{"outbounds":[{"tag":"proxy","protocol":"vless","streamSettings":{
               "realitySettings":{"publicKey":"ab+c/=","spiderX":"test"},
-              "xhttpSettings":{"extra":{"downloadSettings":{"tlsSettings":{"allowInsecure":false,"disableSystemRoot":true,"pinnedPeerCertSha256":"pin"}}}}
+              "xhttpSettings":{"extra":{"xmux":{"cMaxLifetimeMs":300000,"maxConcurrency":"16-32"},"downloadSettings":{"tlsSettings":{"allowInsecure":false,"disableSystemRoot":true,"pinnedPeerCertSha256":"pin"}}}}
             }}],"routing":{"rules":[{"type":"field","balancerTag":"auto"}]}}"""
         ).asObj()
         val fixed = RustProfile(raw).config
@@ -61,6 +61,7 @@ class RustProfileTest {
         assertEquals("", reality["shortId"])
         assertEquals("/test", reality["spiderX"])
         val extra = stream["xhttpSettings"].asObj()["extra"].asObj()
+        assertEquals(mapOf("maxConcurrency" to "16-32"), extra["xmux"].asObj())
         val tls = extra["downloadSettings"].asObj()["tlsSettings"].asObj()
         assertEquals(mapOf("disableSystemRoot" to true, "pinnedPeerCertSha256" to "pin"), tls)
         assertEquals("tcp,udp", fixed["routing"].asObj()["rules"].asList().single().asObj()["network"])

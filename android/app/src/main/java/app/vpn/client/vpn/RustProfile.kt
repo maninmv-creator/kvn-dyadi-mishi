@@ -93,12 +93,18 @@ internal class RustProfile(config: Map<String, Any?>) {
         for (alias in listOf("xhttpSettings", "splithttpSettings")) {
             if (get(alias) !is Map<*, *>) continue
             val options = get(alias).asObj().toMutableMap()
+            if (options["xmux"] is Map<*, *>) {
+                options["xmux"] = options["xmux"].asObj() - "cMaxLifetimeMs"
+            }
             if (options["downloadSettings"] is Map<*, *>) {
                 options["downloadSettings"] = adaptTransport(options["downloadSettings"].asObj())
             }
             val extra = options["extra"].asObj()
             if (extra["downloadSettings"] is Map<*, *>) {
                 options["extra"] = extra + ("downloadSettings" to adaptTransport(extra["downloadSettings"].asObj()))
+            }
+            if (extra["xmux"] is Map<*, *>) {
+                options["extra"] = options["extra"].asObj() + ("xmux" to (extra["xmux"].asObj() - "cMaxLifetimeMs"))
             }
             put(alias, options)
         }
