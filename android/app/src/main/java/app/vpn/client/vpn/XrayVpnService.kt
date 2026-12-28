@@ -243,6 +243,7 @@ class XrayVpnService : VpnService() {
             val primaryTag = adapted.primaryTag.orEmpty()
 
             var incompatible = false
+            var rustError: String? = null
             fun createRust(fd: Int?, probe: XrayStartupProbeOptions?): XrayCore? {
                 if (destroyed || incompatible || NetworkRestrictions.requiresGo.value) return null
                 return runCatching {
@@ -256,6 +257,7 @@ class XrayVpnService : VpnService() {
                         tunMtu = mtu,
                     )
                 }.getOrElse {
+                    rustError = it.message?.takeIf(String::isNotBlank) ?: it.javaClass.simpleName
                     incompatible = true
                     null
                 }
@@ -305,9 +307,14 @@ class XrayVpnService : VpnService() {
             }
 
             fun startRust(candidate: XrayCore): Boolean {
-                if (!destroyed && !NetworkRestrictions.requiresGo.value && runCatching { candidate.start() }.isSuccess) {
-                    rust = candidate
-                    return true
+                if (!destroyed && !NetworkRestrictions.requiresGo.value) {
+                    try {
+                        candidate.start()
+                        rust = candidate
+                        return true
+                    } catch (error: Exception) {
+                        rustError = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
+                    }
                 }
                 candidate.close()
                 return false
@@ -378,6 +385,10 @@ class XrayVpnService : VpnService() {
                 createRust(interfaceFor(useRust = true, replace = true).fd, null)?.let(::startRust) == true
             }.getOrDefault(false)
             if (!rustStarted) {
+                if (rustReady && !goRequiredAtStart) {
+                    goReason = rustError?.let { "Не удалось запустить Rust: $it" }
+                        ?: "Не удалось запустить Rust для этой конфигурации."
+                }
                 startGo(replace = !rustReady)
             }
             reportEngine()
