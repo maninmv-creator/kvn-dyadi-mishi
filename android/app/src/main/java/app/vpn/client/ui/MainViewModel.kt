@@ -803,7 +803,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Tunnel.activeMeasure?.let { return it(node, cfg) }
         val configJson = Json.write(PingConfig.forDelay(cfg.raw, node.outbound, node.profile))
         return RouteProbe.measure(RouteProbe.preferredUrl(cfg.pingUrl), false) { url, _ ->
-            runCatching { Libv2ray.measureOutboundDelay(configJson, url) }.getOrNull()?.takeIf { it >= 0 }
+            runCatching { Libv2ray.measureOutboundDelay(configJson, url, 0) }.getOrNull()?.takeIf { it >= 0 }
         }
     }
 

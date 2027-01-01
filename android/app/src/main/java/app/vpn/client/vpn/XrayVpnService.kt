@@ -334,7 +334,7 @@ class XrayVpnService : VpnService() {
                     if (runCatching { goEnvironment.value }.isFailure) return null
                     val json = Json.write(config)
                     return RouteProbe.measure(RouteProbe.preferredUrl(url), false) { target, _ ->
-                        runCatching { Libv2ray.measureOutboundDelay(json, target) }.getOrNull()?.takeIf { it >= 0 }
+                        runCatching { Libv2ray.measureOutboundDelay(json, target, 0) }.getOrNull()?.takeIf { it >= 0 }
                     }
                 }
                 Tunnel.activeMeasure = if (rust != null) { node, remote ->
@@ -371,7 +371,7 @@ class XrayVpnService : VpnService() {
                         // A routed Go probe may pick a different member of the automatic group.
                         if (node.name != selection.serverName) return@withLock null
                         Result.success(RouteProbe.measure(RouteProbe.preferredUrl(remote.pingUrl), false) { url, _ ->
-                            runCatching { current.measureDelay(url) }.getOrNull()?.takeIf { it >= 0 }
+                            runCatching { current.measureDelay(url, 0) }.getOrNull()?.takeIf { it >= 0 }
                         })
                     }
                     if (routed != null) routed.getOrNull()
