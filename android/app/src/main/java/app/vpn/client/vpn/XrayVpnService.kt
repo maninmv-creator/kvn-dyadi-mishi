@@ -22,6 +22,7 @@ import app.vpn.client.R
 import app.vpn.client.VpnApp
 import app.vpn.client.data.NetworkRestrictions
 import app.vpn.core.ActiveVpnHost
+import app.vpn.core.AdaptivePolling
 import app.vpn.core.Json
 import app.vpn.core.PingConfig
 import app.vpn.core.AppRouting
@@ -472,15 +473,17 @@ class XrayVpnService : VpnService() {
 
                 while (isActive) {
                     val interactive = power.isInteractive
-                    val interval = when {
-                        failedProbes == 1 || tunHealth.confirming -> CONFIRM_INTERVAL
-                        interactive && quiet && power.isPowerSaveMode -> CHECK_INTERVAL * 2
-                        interactive && rust != null && !tunHealth.hasReplies -> 15_000L
-                        interactive -> CHECK_INTERVAL
-                        wasInteractive -> 15_000L
-                        quiet -> 15 * 60_000L
-                        else -> 5 * 60_000L
-                    }
+                    val interval = AdaptivePolling.intervalMs(
+                        interactive = interactive,
+                        quiet = quiet,
+                        powerSave = power.isPowerSaveMode,
+                        notificationsHidden = notificationsHidden(),
+                        hasRust = rust != null,
+                        hasReplies = tunHealth.hasReplies,
+                        confirming = tunHealth.confirming,
+                        failedProbes = failedProbes,
+                        wasInteractive = wasInteractive,
+                    )
                     wasInteractive = interactive
                     val screen = screenChanges.value
                     val untilTrialEnds = observedTrial?.endsAt?.let {
@@ -658,6 +661,12 @@ class XrayVpnService : VpnService() {
         false
     }
 
+    private fun notificationsHidden(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java) ?: return false
+        if (!manager.areNotificationsEnabled()) return true
+        return manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+    }
+
     private fun createChannel() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
@@ -684,9 +693,7 @@ class XrayVpnService : VpnService() {
         private const val CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
         private const val PROBE_TIMEOUT = 4_000L
-        private const val CHECK_INTERVAL = 90_000L
         private const val RETRY_INTERVAL = 120_000L
-        private const val CONFIRM_INTERVAL = 8_000L
         private val IP_ADDRESS = Regex("^[0-9a-fA-F:.]+$")
     }
 }

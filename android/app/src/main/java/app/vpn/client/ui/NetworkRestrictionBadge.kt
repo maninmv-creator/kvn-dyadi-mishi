@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import app.vpn.client.data.DirectNetwork
 import app.vpn.client.data.NetworkRestriction
 import app.vpn.client.data.NetworkRestrictions
+import app.vpn.core.RestrictionCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
@@ -77,7 +78,7 @@ internal fun NetworkRestrictionBadge(tunActive: Boolean, notify: (String) -> Uni
             }
             val recent = lastSample
             if (!force && recent != null && recent.key == probe.key &&
-                System.nanoTime() - recent.at in 0L until 180_000_000_000L) {
+                System.nanoTime() - recent.at in 0L until RestrictionCache.SAME_NETWORK_TTL_NANOS) {
                 status = recent.result
                 checkedNetwork = recent.key
                 checkedAt = recent.at
@@ -86,8 +87,8 @@ internal fun NetworkRestrictionBadge(tunActive: Boolean, notify: (String) -> Uni
             }
             lastSample = null
             val cacheNanos = when (status) {
-                NetworkRestriction.OPEN, NetworkRestriction.FILTERED -> 180_000_000_000L
-                NetworkRestriction.OFFLINE, NetworkRestriction.INCONCLUSIVE -> 60_000_000_000L
+                NetworkRestriction.OPEN, NetworkRestriction.FILTERED -> RestrictionCache.SAME_NETWORK_TTL_NANOS
+                NetworkRestriction.OFFLINE, NetworkRestriction.INCONCLUSIVE -> RestrictionCache.NEGATIVE_TTL_NANOS
                 null -> 0L
             }
             if (!force && probe.key == checkedNetwork && System.nanoTime() - checkedAt < cacheNanos) return

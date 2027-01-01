@@ -8,10 +8,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 git clone https://github.com/2dust/AndroidLibXrayLite.git "$WORK/lib"
 cd "$WORK/lib"
-# Keep the audited v26.10.31 revision stable across application releases.
-REF="${XRAY_LIB_REF:-2ffe5f794a32ba15b122e177b5acffc6f11c4959}"
+# Keep the audited v26.12.31 revision stable across application releases.
+REF="${XRAY_LIB_REF:-3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75}"
 git checkout "$REF"
-# Repair the affected versions bundled by AndroidLibXrayLite v26.10.31.
+# Repair the affected versions bundled by AndroidLibXrayLite when upstream still pins them.
 # Exact matching avoids downgrading dependencies in newer upstream releases.
 CORE_VERSION_BEFORE=$(go list -m -f '{{.Version}}' github.com/xtls/xray-core)
 while read -r module affected fixed; do
@@ -42,9 +42,9 @@ go mod edit -replace="github.com/xtls/xray-core=$WORK/xray"
 cp "$ROOT/scripts/active_host.go" ./active_host.go
 cp "$ROOT/scripts/kvn_wire.go" ./kvn_wire.go
 gofmt -w kvn_wire.go
-go mod edit -require=github.com/amnezia-vpn/amneziawg-go/v3@v3.1.20261116
+go mod edit -require=github.com/amnezia-vpn/amneziawg-go/v3@v3.1.20261221
 go mod download github.com/amnezia-vpn/amneziawg-go/v3
-grep -Fxq 'github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116 h1:/LZYudfChLgd1qmfKR9gaNg1z4xBW9hyS+Ij0MJNVzo=' go.sum
+grep -Fxq 'github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221 h1:ygP3etAi7dkBKa12PG3Ih4YPxG+BQOoMBFWB5629u+4=' go.sum
 
 export PATH="$PATH:$(go env GOPATH)/bin"
 go install golang.org/x/mobile/cmd/gomobile@latest

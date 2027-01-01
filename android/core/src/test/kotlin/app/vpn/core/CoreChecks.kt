@@ -520,6 +520,20 @@ fun main(args: Array<String>) {
     eq("После восстановления балансировщик снова использует исходный профиль",
         ServerPing.automaticProfile(autoProfile, panelOrder, unreachable + (namedNodes[0].id to 200L)), autoProfile)
 
+    eq("Rust без ответов проверяется чаще", AdaptivePolling.intervalMs(
+        interactive = true, quiet = false, powerSave = false, notificationsHidden = false,
+        hasRust = true, hasReplies = false, confirming = false, failedProbes = 0, wasInteractive = true), 15_000L)
+    eq("Энергосбережение экрана замедляет фоновый опрос", AdaptivePolling.intervalMs(
+        interactive = true, quiet = true, powerSave = true, notificationsHidden = false,
+        hasRust = false, hasReplies = true, confirming = false, failedProbes = 0, wasInteractive = true), 180_000L)
+    eq("После выключения экрана первая проверка через 10 секунд", AdaptivePolling.intervalMs(
+        interactive = false, quiet = true, powerSave = false, notificationsHidden = true,
+        hasRust = false, hasReplies = true, confirming = false, failedProbes = 0, wasInteractive = true), 10_000L)
+    eq("Скрытое уведомление и простой дают редкий опрос", AdaptivePolling.intervalMs(
+        interactive = false, quiet = true, powerSave = false, notificationsHidden = true,
+        hasRust = false, hasReplies = true, confirming = false, failedProbes = 0, wasInteractive = false), 30 * 60_000L)
+    eq("Кэш БС живёт 5 минут", RestrictionCache.SAME_NETWORK_TTL_NANOS, 300_000_000_000L)
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }
