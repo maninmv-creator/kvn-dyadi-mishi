@@ -520,6 +520,30 @@ fun main(args: Array<String>) {
     eq("После восстановления балансировщик снова использует исходный профиль",
         ServerPing.automaticProfile(autoProfile, panelOrder, unreachable + (namedNodes[0].id to 200L)), autoProfile)
 
+    val vlessOld = mapOf("protocol" to "vless", "settings" to mapOf("vnext" to listOf(mapOf(
+        "address" to "a.example", "port" to 443L,
+        "users" to listOf(mapOf("id" to "u", "encryption" to "none", "flow" to "xtls-rprx-vision"))))))
+    val vlessFlat = XrayCompat.flatOutbound(vlessOld)["settings"].asObj()
+    eq("VLESS переводится в flat settings", listOf(vlessFlat["address"], vlessFlat["port"], vlessFlat["id"], vlessFlat["encryption"], vlessFlat["flow"]),
+        listOf("a.example", 443L, "u", "none", "xtls-rprx-vision"))
+    check("VLESS flat не содержит vnext", !vlessFlat.containsKey("vnext"))
+    val trojanOld = mapOf("protocol" to "trojan", "settings" to mapOf("servers" to listOf(mapOf(
+        "address" to "b.example", "port" to 443L, "password" to "p"))))
+    val trojanFlat = XrayCompat.flatOutbound(trojanOld)["settings"].asObj()
+    eq("Trojan переводится в flat settings", listOf(trojanFlat["address"], trojanFlat["port"], trojanFlat["password"]),
+        listOf("b.example", 443L, "p"))
+    val vmessOld = mapOf("protocol" to "vmess", "settings" to mapOf("vnext" to listOf(mapOf(
+        "address" to "c.example", "port" to 8443L, "users" to listOf(mapOf("id" to "u", "security" to "aes-128-gcm"))))))
+    val vmessFlat = XrayCompat.flatOutbound(vmessOld)["settings"].asObj()
+    eq("VMess переводится в flat settings", listOf(vmessFlat["address"], vmessFlat["port"], vmessFlat["id"], vmessFlat["security"]),
+        listOf("c.example", 8443L, "u", "aes-128-gcm"))
+    val flatProfile = Json.parse("""[{"remarks":"Flat","outbounds":[{"tag":"proxy","protocol":"vless","settings":{"address":"f.example","port":443,"id":"u","encryption":"none","flow":"xtls-rprx-vision"}}]}]""")
+    val flatNode = SubscriptionParser.parseJsonProfiles(flatProfile).nodes.single()
+    val flatInternal = flatNode.outbound["settings"].asObj()["vnext"].asList().first().asObj()
+    eq("Flat-подписка читается парсером", listOf(flatNode.address, flatNode.port, flatInternal["address"], flatInternal["port"]),
+        listOf("f.example", 443, "f.example", 443L))
+    eq("Flat flow сохраняется", flatInternal["users"].asList().first().asObj().str("flow"), "xtls-rprx-vision")
+
     eq("Rust без ответов проверяется чаще", AdaptivePolling.intervalMs(
         interactive = true, quiet = false, powerSave = false, notificationsHidden = false,
         hasRust = true, hasReplies = false, confirming = false, failedProbes = 0, wasInteractive = true), 15_000L)

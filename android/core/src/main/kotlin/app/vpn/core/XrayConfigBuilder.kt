@@ -119,7 +119,10 @@ object XrayConfigBuilder {
         if (useProfile) {
             for (key in listOf("observatory", "burstObservatory")) profile?.get(key)?.let { result[key] = it }
         }
-        return deepMerge(result, x["advancedOverlay"].asObj())
+        val merged = deepMerge(result, x["advancedOverlay"].asObj())
+        val out = LinkedHashMap(merged)
+        out["outbounds"] = merged["outbounds"].asList().map { entry -> XrayCompat.flatOutbound(entry.asObj()) }
+        return out
     }
 
     private fun ruleToXray(rule: Map<String, Any?>): Map<String, Any?> {

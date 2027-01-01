@@ -116,7 +116,9 @@ object SubscriptionParser {
                 if (direct == null) skipped++ else nodes.add(direct)
                 continue
             }
-            val outbounds = profile["outbounds"].asList().map { it.asObj() }
+            val rawOutbounds = profile["outbounds"].asList().map { it.asObj() }
+            val outbounds = rawOutbounds.map { XrayCompat.nestedOutbound(it) }
+            val normalizedProfile = if (outbounds != rawOutbounds) profile + ("outbounds" to outbounds) else profile
             if (outbounds.any { "type" in it } && outbounds.none { "protocol" in it }) {
                 for (item in outbounds) {
                     if (item.str("type") in setOf("direct","block","dns","selector","urltest")) continue
@@ -142,7 +144,7 @@ object SubscriptionParser {
                 continue
             }
             val name = profile.str("remarks").ifEmpty { "$address:$port" }
-            nodes.add(ServerNode(nodeId(name, address, port), name, out.str("protocol"), address, port, out, profile))
+            nodes.add(ServerNode(nodeId(name, address, port), name, out.str("protocol"), address, port, out, normalizedProfile))
         }
         return ParsedSubscription(uniqueIds(nodes), skipped)
     }

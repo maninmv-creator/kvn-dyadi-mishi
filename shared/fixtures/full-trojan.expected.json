@@ -34,13 +34,9 @@
   {
    "protocol": "trojan",
    "settings": {
-    "servers": [
-     {
-      "address": "b.example.com",
-      "port": 443,
-      "password": "p"
-     }
-    ]
+    "address": "b.example.com",
+    "port": 443,
+    "password": "p"
    },
    "streamSettings": {
     "network": "ws",
