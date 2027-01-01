@@ -28,6 +28,7 @@ fun main(args: Array<String>) {
         {"ID":"n2","ServerStaticKeyB64":"fixture","Servers":[{"Type":"quic","Addr":"second.invalid:443"}]}]}"""
     check(VeilProfile.parse(link(multi)).map { it.nodeId } == listOf("n1", "n2"))
     val bridge = imported.bridgeOutbound("veil-local", 10808, "fixture-user", "fixture-password")
+    val flatBridge = XrayCompat.flatOutbound(bridge)
     val routes = listOf("direct", "block", "veil-local").mapIndexed { i, target ->
         mapOf("type" to "field", "port" to (8100 + i).toString(), "outboundTag" to target)
     }
@@ -36,7 +37,7 @@ fun main(args: Array<String>) {
         "xray" to mapOf("dns" to mapOf("servers" to listOf("1.1.1.1"))))
     fun verify(mode: String, built: Config) {
         val out = built.objects("outbounds")
-        check(out.first() == bridge && out.count { it["tag"] == "veil-local" } == 1)
+        check(out.first() == flatBridge && out.count { it["tag"] == "veil-local" } == 1)
         val protocols = out.associate { it["tag"] to it["protocol"] }
         check(protocols["direct"] == "freedom" && protocols["block"] == "blackhole" && protocols["dns-out"] == "dns")
         val rules = built["routing"].asObj().objects("rules")
@@ -62,7 +63,7 @@ fun main(args: Array<String>) {
         println("$platform $mode Veil bridge routing OK (Xray loopback test: ${binary != null})")
     }
     val ping = PingConfig.forDelay(config, bridge, profile)
-    check(ping.objects("outbounds").first() == bridge && "routing" !in ping)
+    check(ping.objects("outbounds").first() == flatBridge && "routing" !in ping)
     when (platform) {
         "Android" -> {
             check(AppRouting.resolve("all", emptyList(), listOf("app.excluded")) == ("exclude" to listOf("app.excluded")))
@@ -82,9 +83,9 @@ private fun exerciseRoutes(binary: File, built: Config) {
     listener().use { bridge -> listener().use { direct -> listener().use { blocked -> listener().use { target ->
         val http = port()
         val out = built.objects("outbounds").toMutableList()
-        val settings = out.first()["settings"].asObj()
-        val server = settings.objects("servers").single()
-        out[0] = out.first() + ("settings" to mapOf("servers" to listOf(server + ("port" to bridge.localPort))))
+        val first = out.first()
+        val settings = first["settings"].asObj()
+        out[0] = first + ("settings" to (settings + ("port" to bridge.localPort)))
         val routing = built["routing"].asObj()
         val ports = mapOf("8100" to direct.localPort, "8101" to blocked.localPort, "8102" to target.localPort)
         val rules = routing.objects("rules").map { rule ->
