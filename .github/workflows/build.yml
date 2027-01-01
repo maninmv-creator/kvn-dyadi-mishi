@@ -32,7 +32,7 @@ jobs:
       - name: Проверить конфиги настоящим ядром Xray
         run: |
           mkdir -p "$RUNNER_TEMP/xray"
-          curl -fsSL -o "$RUNNER_TEMP/xray.zip" https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip
+          curl -fsSL -o "$RUNNER_TEMP/xray.zip" https://github.com/XTLS/Xray-core/releases/download/v26.10.31/Xray-linux-64.zip
           unzip -q "$RUNNER_TEMP/xray.zip" -d "$RUNNER_TEMP/xray"
           # Те же базы, что попадают в приложение: в архиве Xray лежит урезанная версия.
           for name in geoip.dat geosite.dat; do
@@ -180,7 +180,7 @@ jobs:
         shell: pwsh
         run: |
           $target = "android/desktop/resources/windows"
-          $release = Invoke-RestMethod 'https://api.github.com/repos/XTLS/Xray-core/releases/tags/v26.12.31'
+          $release = Invoke-RestMethod 'https://api.github.com/repos/XTLS/Xray-core/releases/tags/v26.10.31'
           $asset = $release.assets | Where-Object name -eq 'Xray-windows-64.zip'
           Invoke-WebRequest $asset.browser_download_url -OutFile "$env:RUNNER_TEMP/xray.zip"
           Expand-Archive "$env:RUNNER_TEMP/xray.zip" -DestinationPath "$env:RUNNER_TEMP/xray"

@@ -8,10 +8,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 git clone https://github.com/2dust/AndroidLibXrayLite.git "$WORK/lib"
 cd "$WORK/lib"
-# Keep the audited v26.12.31 revision stable across application releases.
-REF="${XRAY_LIB_REF:-3cb2f5d29ed0d70e55749a41c2e5b4eedf4e8a75}"
+# Keep the audited v26.10.31 revision stable across application releases.
+REF="${XRAY_LIB_REF:-2ffe5f794a32ba15b122e177b5acffc6f11c4959}"
 git checkout "$REF"
-# Repair the affected versions bundled by AndroidLibXrayLite when upstream still pins them.
+# Repair the affected versions bundled by AndroidLibXrayLite v26.10.31.
 # Exact matching avoids downgrading dependencies in newer upstream releases.
 CORE_VERSION_BEFORE=$(go list -m -f '{{.Version}}' github.com/xtls/xray-core)
 while read -r module affected fixed; do
