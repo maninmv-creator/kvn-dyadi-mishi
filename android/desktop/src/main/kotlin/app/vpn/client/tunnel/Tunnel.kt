@@ -1,6 +1,7 @@
 package app.vpn.client.tunnel
 
 import app.vpn.client.data.SecureStore
+import app.vpn.client.platform.DesktopPlatform
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.DesktopXrayConfig
 import app.vpn.core.Json
@@ -9,14 +10,8 @@ import app.vpn.core.ServerNode
 import app.vpn.core.XrayMetrics
 import app.vpn.core.asObj
 import app.vpn.core.long
-import com.sun.jna.Native
-import com.sun.jna.Pointer
-import com.sun.jna.platform.win32.Advapi32Util
-import com.sun.jna.platform.win32.WinReg
-import com.sun.jna.win32.StdCallLibrary
 import java.io.File
 import java.net.ServerSocket
-import java.net.URI
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -38,64 +33,17 @@ import kotlinx.coroutines.sync.withLock
 sealed interface TunnelState {
     data object Disconnected : TunnelState
     data object Connecting : TunnelState
-    data class Connected(val serverName: String, val activeHost: String? = serverName) : TunnelState
+    data class Connected(val serverName: String, val activeHost: String? = serverName, val notice: String? = null) : TunnelState
     data class Failed(val message: String) : TunnelState
 }
 
 enum class TunnelMode { PROXY, TUN }
 
-private interface WinInet : StdCallLibrary {
-    fun InternetSetOptionW(handle: Pointer?, option: Int, buffer: Pointer?, length: Int): Boolean
-
-    companion object {
-        val INSTANCE: WinInet = Native.load("wininet", WinInet::class.java)
-    }
-}
-
-/** Системный прокси Windows. Прежние настройки запоминаются и возвращаются даже после сбоя приложения. */
-private class SystemProxy(private val store: SecureStore) {
-    private val path = "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
-    private val root = WinReg.HKEY_CURRENT_USER
-
-    private fun readInt(name: String) = if (Advapi32Util.registryValueExists(root, path, name)) Advapi32Util.registryGetIntValue(root, path, name) else 0
-    private fun readString(name: String) = if (Advapi32Util.registryValueExists(root, path, name)) Advapi32Util.registryGetStringValue(root, path, name) else ""
-
-    private fun apply(enabled: Int, server: String, override: String) {
-        Advapi32Util.registrySetIntValue(root, path, "ProxyEnable", enabled)
-        Advapi32Util.registrySetStringValue(root, path, "ProxyServer", server)
-        Advapi32Util.registrySetStringValue(root, path, "ProxyOverride", override)
-        WinInet.INSTANCE.InternetSetOptionW(null, 39, null, 0)
-        WinInet.INSTANCE.InternetSetOptionW(null, 37, null, 0)
-    }
-
-    fun enable(port: Int) {
-        if (store.get(KEY) == null) store.put(KEY, Json.write(listOf(readInt("ProxyEnable").toLong(), readString("ProxyServer"), readString("ProxyOverride"))))
-        store.put("owned_proxy", "127.0.0.1:$port")
-        apply(1, "127.0.0.1:$port", "<local>;localhost;127.*;10.*;192.168.*")
-    }
-
-    fun restore() {
-        val saved = store.get(KEY)?.let { runCatching { Json.parse(it) as List<*> }.getOrNull() } ?: return
-        val ours = store.get("owned_proxy")
-        if (ours == null || readString("ProxyServer") == ours) {
-            val current = readString("ProxyOverride")
-            val original = if (current == "<local>;localhost;127.*;10.*;192.168.*") saved[2] as String else current
-            apply(if (readInt("ProxyEnable") == 0) 0 else (saved[0] as Number).toInt(), saved[1] as String, original)
-        }
-        store.put("owned_proxy", null)
-        store.put(KEY, null)
-    }
-
-    private companion object {
-        const val KEY = "saved_system_proxy"
-    }
-}
-
 class Tunnel(private val store: SecureStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
     private val connectionRequest = AtomicLong()
-    private val proxy = SystemProxy(store)
+    private val proxy = createSystemProxy(store)
     private val _state = MutableStateFlow<TunnelState>(TunnelState.Disconnected)
     val state: StateFlow<TunnelState> = _state
     private var process: Process? = null
@@ -111,7 +59,24 @@ class Tunnel(private val store: SecureStore) {
     }
 
     private val resources: File get() = File(System.getProperty("compose.application.resources.dir") ?: error("Нет файлов ядра"))
-    private val xray: File get() = File(resources, "xray.exe")
+    /**
+     * На Linux/macOS установленный из .deb/.dmg Xray может лежать в системной папке без права
+     * на исполнение у пользователя. Тогда один раз копируем его в ~/.config/KVN/bin/xray с chmod +x.
+     */
+    private val xrayFile: File by lazy {
+        val source = File(resources, DesktopPlatform.xrayExecutable)
+        if (DesktopPlatform.isWindows) return@lazy source
+        if (source.canExecute()) return@lazy source
+        if (runCatching { source.setExecutable(true, false) }.getOrDefault(false) && source.canExecute()) return@lazy source
+        val folder = File(store.dir, "bin").apply { mkdirs() }
+        val copy = File(folder, "xray")
+        if (!copy.canExecute() || copy.length() != source.length()) {
+            source.inputStream().use { input -> copy.outputStream().use { output -> input.copyTo(output) } }
+            copy.setExecutable(true, true)
+        }
+        copy
+    }
+    private val xray: File get() = xrayFile
     private val configFile: File get() = File(store.dir, "xray-config.json")
     private val statusFile: File get() = File(store.dir, "tun.status")
     private val stopFile: File get() = File(store.dir, "tun.stop")
@@ -136,7 +101,10 @@ class Tunnel(private val store: SecureStore) {
                 bypassProcesses = selectedBypass
                 onlySelected = includeOnly && mode == TunnelMode.TUN
                 try {
-                    if (mode == TunnelMode.PROXY) startProxy(node, config, nodes) else startTun(node, config, nodes)
+                    val notice = if (mode == TunnelMode.PROXY) startProxy(node, config, nodes) else {
+                        startTun(node, config, nodes)
+                        null
+                    }
                     if (connectionRequest.get() != request) {
                         stopLocked()
                         return@withLock
@@ -145,7 +113,7 @@ class Tunnel(private val store: SecureStore) {
                         hostTargets.isNotEmpty() -> null
                         ActiveVpnHost.isAutomatic(node.name) -> ActiveVpnHost.nameFor(node.outbound, nodes) ?: "Название недоступно"
                         else -> node.name
-                    })
+                    }, notice)
                 } catch (e: Exception) {
                     stopLocked()
                     if (connectionRequest.get() == request) {
@@ -200,9 +168,11 @@ class Tunnel(private val store: SecureStore) {
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
-    private suspend fun startProxy(node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
+    /** Возвращает предупреждение, если системный прокси не удалось включить (локальный прокси при этом работает). */
+    private suspend fun startProxy(node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>): String? {
         val http = freePort()
-        writeConfig(DesktopXrayConfig.forProxy(config.raw, node.outbound, http, freePort(), node.profile), node, nodes)
+        val socks = freePort()
+        writeConfig(DesktopXrayConfig.forProxy(config.raw, node.outbound, http, socks, node.profile), node, nodes)
         val log = File(store.dir, "xray.log")
         val started = ProcessBuilder(xray.path, "run", "-c", configFile.path)
             .apply { environment()["XRAY_LOCATION_ASSET"] = resources.path }
@@ -210,26 +180,20 @@ class Tunnel(private val store: SecureStore) {
         process = started
         delay(1000)
         if (!started.isAlive) throw IllegalStateException("Ядро не запустилось. Подробности в файле ${log.path}")
-        proxy.enable(http)
+        val enabled = runCatching { proxy.enable(http, socks) }.getOrDefault(false)
+        val notice = if (enabled) null else proxy.unavailableMessage(http, socks)
         monitor = scope.launch {
             started.onExit().await()
             lostConnection("Ядро неожиданно остановилось.")
         }
+        return notice
     }
 
     private suspend fun startTun(node: ServerNode, config: RemoteConfig, nodes: List<ServerNode>) {
         writeConfig(DesktopXrayConfig.forTun(config.raw, node.outbound, node.profile), node, nodes)
         statusFile.delete()
         stopFile.delete()
-        val quote = { s: String -> "'" + s.replace("'", "''") + "'" }
-        val command = "\$ErrorActionPreference='Stop'; Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList @(" +
-            "'-NoProfile','-ExecutionPolicy','Bypass','-File'," +
-            quote("\"${File(resources, "tun-runner.ps1").path}\"") + ",'-ConfigPath'," + quote("\"${configFile.path}\"") +
-            ",'-StateDir'," + quote("\"${store.dir.path}\"") + ",'-ParentPid','${ProcessHandle.current().pid()}')"
-        val encoded = Base64.getEncoder().encodeToString(command.toByteArray(Charsets.UTF_16LE))
-        val launcher = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded).redirectErrorStream(true).start()
-        launcher.inputStream.readBytes()
-        if (launcher.waitFor() != 0) throw IllegalStateException("Для этого режима нужно разрешить запуск от имени администратора.")
+        if (DesktopPlatform.isWindows) launchWindowsTun() else launchUnixTun()
         repeat(60) {
             when (readStatus()) {
                 "running" -> {
@@ -245,6 +209,48 @@ class Tunnel(private val store: SecureStore) {
             delay(500)
         }
         throw IllegalStateException("Ядро не ответило вовремя. Попробуйте ещё раз.")
+    }
+
+    /** Windows: PowerShell RunAs запускает tun-runner.ps1, который поднимает xray.exe с wintun. */
+    private fun launchWindowsTun() {
+        val quote = { s: String -> "'" + s.replace("'", "''") + "'" }
+        val command = "\$ErrorActionPreference='Stop'; Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList @(" +
+            "'-NoProfile','-ExecutionPolicy','Bypass','-File'," +
+            quote("\"${File(resources, "tun-runner.ps1").path}\"") + ",'-ConfigPath'," + quote("\"${configFile.path}\"") +
+            ",'-StateDir'," + quote("\"${store.dir.path}\"") + ",'-ParentPid','${ProcessHandle.current().pid()}')"
+        val encoded = Base64.getEncoder().encodeToString(command.toByteArray(Charsets.UTF_16LE))
+        val launcher = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded).redirectErrorStream(true).start()
+        launcher.inputStream.readBytes()
+        if (launcher.waitFor() != 0) throw IllegalStateException("Для этого режима нужно разрешить запуск от имени администратора.")
+    }
+
+    /**
+     * Linux/macOS: root-помощник tun-runner.sh запускает xray с TUN-инбаундом.
+     * Linux — через pkexec (Polkit), macOS — через osascript с administrator privileges.
+     */
+    private fun launchUnixTun() {
+        val script = File(resources, "tun-runner.sh").also { it.setExecutable(true) }
+        val q = { s: String -> "'" + s.replace("'", "'\"'\"'") + "'" }
+        val shellCommand = "nohup /bin/bash ${q(script.path)} ${q(configFile.path)} ${q(store.dir.path)} " +
+            "${ProcessHandle.current().pid()} ${q(resources.path)} >/dev/null 2>&1 &"
+        val (launcher, errorHint, timeout) = if (DesktopPlatform.isMac) {
+            val apple = "do shell script \"" + shellCommand.replace("\\", "\\\\").replace("\"", "\\\"") + "\" with administrator privileges"
+            Triple(ProcessBuilder("osascript", "-e", apple), "Для этого режима нужно разрешить запуск от имени администратора macOS.", 60L)
+        } else {
+            Triple(ProcessBuilder("pkexec", "/bin/sh", "-c", shellCommand), "Для этого режима нужны права администратора (pkexec).", 60L)
+        }
+        val started = runCatching { launcher.redirectErrorStream(true).start() }.getOrNull()
+            ?: throw IllegalStateException(errorHint)
+        val output = runCatching { started.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+        if (!started.waitFor(timeout, TimeUnit.SECONDS)) {
+            started.destroyForcibly()
+            throw IllegalStateException("Не удалось запустить помощник TUN.")
+        }
+        if (started.exitValue() != 0) {
+            // Отмена пароля/Polkit или отсутствие прав — показываем понятное сообщение вместо кода возврата.
+            val detail = output.trim().takeIf { it.isNotEmpty() }?.lineSequence()?.lastOrNull()?.take(200)
+            throw IllegalStateException(if (detail.isNullOrBlank()) errorHint else "$errorHint ($detail)")
+        }
     }
 
     private fun readStatus() = runCatching { statusFile.takeIf { it.exists() }?.readText()?.trim() }.getOrNull()

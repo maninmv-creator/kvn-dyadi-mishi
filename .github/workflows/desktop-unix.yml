@@ -1,0 +1,163 @@
+name: desktop-unix
+on:
+  push:
+    branches:
+      - feature/desktop-linux-macos
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Номер выпуска, например 3.3.9 (пусто — автоматический)
+        required: false
+        type: string
+      config_url:
+        description: Адрес опубликованного конфига (https://…/v1/config)
+        required: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Проверить общее ядро и desktop-клиент
+        working-directory: android
+        run: bash ./gradlew --no-daemon -PwithDesktop=true :core:coreChecks :core:test :desktop:compileKotlin :desktop:rwChecks
+
+  linux:
+    runs-on: ubuntu-24.04
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Установить инструменты упаковки Deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fakeroot dpkg-dev unzip
+      - name: Скачать ядро Xray и базы для Linux amd64
+        run: |
+          target="android/desktop/resources/linux"
+          curl -fsSL -o "$RUNNER_TEMP/xray.zip" https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip
+          unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$target"
+          chmod +x "$target/xray" "$target/tun-runner.sh"
+          for name in geoip.dat geosite.dat; do
+            curl -fsSL --retry 3 -o "$target/$name" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$name"
+          done
+      - name: Собрать .deb и portable-каталог
+        working-directory: android
+        env:
+          CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
+        run: |
+          VERSION_NAME="${VERSION_NAME_INPUT:-2.0.$GITHUB_RUN_NUMBER}"
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Некорректный номер выпуска"; exit 1; }
+          PACKAGE_VERSION="$VERSION_NAME"
+          if [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then PACKAGE_VERSION="$PACKAGE_VERSION.0"; fi
+          echo "RELEASE_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) "-PVERSION_NAME=$PACKAGE_VERSION")
+          if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
+          bash ./gradlew --no-daemon --stacktrace :desktop:packageDeb :desktop:createDistributable "${ARGS[@]}"
+      - name: Упаковать portable tar.gz
+        run: |
+          mkdir -p dist
+          cp android/desktop/build/compose/binaries/main/deb/*.deb dist/KVNUncleMisha-Linux-amd64.deb
+          tar -C android/desktop/build/compose/binaries/main/app -czf dist/KVNUncleMisha-Linux-amd64.tar.gz "KVN by Uncle Misha"
+          ls -lh dist
+      - name: Проверить запуск упакованного клиента
+        run: |
+          APP=$(find android/desktop/build/compose/binaries/main/app -maxdepth 3 -type f -path '*/bin/*' | head -1)
+          test -n "$APP"
+          "$APP" --startup-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KVNUncleMisha-Desktop-Linux
+          path: dist/*
+          retention-days: 5
+
+  macos:
+    runs-on: macos-15
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Скачать ядро Xray и базы для macOS arm64
+        run: |
+          target="android/desktop/resources/macos"
+          curl -fsSL -o "$RUNNER_TEMP/xray.zip" https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-macos-arm64-v8a.zip
+          unzip -q "$RUNNER_TEMP/xray.zip" -d "$RUNNER_TEMP/xray"
+          XRAY=$(find "$RUNNER_TEMP/xray" -type f -name xray | head -1)
+          test -n "$XRAY"
+          cp "$XRAY" "$target/xray"
+          chmod +x "$target/xray" "$target/tun-runner.sh"
+          for name in geoip.dat geosite.dat; do
+            curl -fsSL --retry 3 -o "$target/$name" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$name"
+          done
+      - name: Собрать DMG
+        working-directory: android
+        env:
+          CONFIG_URL_INPUT: ${{ inputs.config_url || vars.CONFIG_URL }}
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
+        run: |
+          VERSION_NAME="${VERSION_NAME_INPUT:-2.0.$GITHUB_RUN_NUMBER}"
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Некорректный номер выпуска"; exit 1; }
+          PACKAGE_VERSION="$VERSION_NAME"
+          if [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then PACKAGE_VERSION="$PACKAGE_VERSION.0"; fi
+          echo "RELEASE_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          ARGS=(-PwithDesktop=true -PVERSION_CODE=$((GITHUB_RUN_NUMBER + 1)) "-PVERSION_NAME=$PACKAGE_VERSION")
+          if [ -n "$CONFIG_URL_INPUT" ]; then ARGS+=("-PCONFIG_URL=$CONFIG_URL_INPUT"); fi
+          bash ./gradlew --no-daemon --stacktrace :desktop:packageDmg "${ARGS[@]}"
+      - name: Собрать файлы для публикации
+        run: |
+          mkdir -p dist
+          cp android/desktop/build/compose/binaries/main/dmg/*.dmg dist/KVNUncleMisha-macOS-arm64.dmg
+          ls -lh dist
+      - name: Проверить запуск упакованного клиента
+        run: |
+          APP=$(find android/desktop/build/compose/binaries/main/app -maxdepth 4 -type f -path '*.app/Contents/MacOS/*' | head -1)
+          test -n "$APP"
+          "$APP" --startup-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KVNUncleMisha-Desktop-macOS
+          path: dist/*
+          retention-days: 5
+
+  draft-release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: KVNUncleMisha-Desktop-Linux
+          path: release/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: KVNUncleMisha-Desktop-macOS
+          path: release/macos
+      - name: Создать черновик релиза (без публикации)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
+        run: |
+          VERSION_NAME="${VERSION_NAME_INPUT:-2.0.$GITHUB_RUN_NUMBER}"
+          TAG="desktop-v${VERSION_NAME}"
+          mkdir -p release/files
+          cp release/linux/* release/files/
+          cp release/macos/* release/files/
+          (cd release/files && sha256sum KVNUncleMisha-Linux-amd64.deb KVNUncleMisha-Linux-amd64.tar.gz KVNUncleMisha-macOS-arm64.dmg > SHA256SUMS.txt)
+          NOTES="Черновик desktop-сборки для Linux (amd64) и macOS (arm64). TUN-режим требует подтверждения администратора (pkexec / osascript), proxy-режим настраивает системный прокси (gsettings / networksetup) или сообщает локальные HTTP/SOCKS-порты. Автообновление через MSI только в Windows; устанавливайте новую сборку поверх старой. Сборка не опубликована."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            IS_DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)
+            if [ "$IS_DRAFT" != "true" ]; then echo "::error::Релиз $TAG уже опубликован — черновик не трогаем"; exit 1; fi
+            gh release upload "$TAG" release/files/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+              --title "КВН ${VERSION_NAME} — desktop Linux/macOS (черновик)" --notes "$NOTES" \
+              release/files/KVNUncleMisha-Linux-amd64.deb release/files/KVNUncleMisha-Linux-amd64.tar.gz \
+              release/files/KVNUncleMisha-macOS-arm64.dmg release/files/SHA256SUMS.txt
+          fi

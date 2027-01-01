@@ -108,11 +108,22 @@ val androidSubscriptionTestSources by tasks.registering(Sync::class) {
 }
 kotlin.sourceSets["test"].kotlin.srcDir(androidSubscriptionTestSources.map { it.destinationDir })
 
+val currentOsName = System.getProperty("os.name").orEmpty().lowercase()
+val isWindowsHost = currentOsName.startsWith("windows")
+val isMacHost = currentOsName.startsWith("mac") || currentOsName.contains("darwin")
+val isLinuxHost = !isWindowsHost && !isMacHost
+
 compose.desktop {
     application {
         mainClass = "app.vpn.client.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Msi)
+            // Compose собирает только формат текущей ОС: MSI (Windows), Deb (Linux), Dmg (macOS).
+            // Portable tar.gz на Linux получается упаковкой каталога createDistributable в CI.
+            when {
+                isWindowsHost -> targetFormats(TargetFormat.Msi)
+                isMacHost -> targetFormats(TargetFormat.Dmg)
+                else -> targetFormats(TargetFormat.Deb)
+            }
             // ASCII installer identity avoids Windows jpackage argument-file encoding failures.
             packageName = "KVN by Uncle Misha"
             packageVersion = prop("VERSION_NAME")
@@ -126,6 +137,22 @@ compose.desktop {
                 perUserInstall = false
                 // Не меняйте: по этому номеру Windows понимает, что новая версия заменяет старую.
                 upgradeUuid = "c93297b6-fdec-46c2-abc2-75e3701271be"
+            }
+            if (isLinuxHost) {
+                linux {
+                    shortcut = true
+                    menuGroup = "Network"
+                    appCategory = "Network"
+                    debMaintainer = "Uncle Misha <support@unclemisha.ru>"
+                }
+            }
+            if (isMacHost) {
+                macOS {
+                    bundleID = "ru.unclemisha.kvn"
+                    dockName = "KVN"
+                    setDockNameSameAsPackageName = false
+                    appCategory = "public.app-category.utilities"
+                }
             }
         }
     }

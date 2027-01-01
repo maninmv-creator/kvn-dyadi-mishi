@@ -9,6 +9,10 @@ android/app/src/main/assets/*.dat
 android/desktop/resources/windows/*.exe
 android/desktop/resources/windows/*.dll
 android/desktop/resources/windows/*.dat
+android/desktop/resources/linux/xray
+android/desktop/resources/linux/*.dat
+android/desktop/resources/macos/xray
+android/desktop/resources/macos/*.dat
 
 # Секреты развёртывания
 .env

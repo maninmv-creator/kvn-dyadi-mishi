@@ -1,22 +1,21 @@
 package app.vpn.client.data
 
+import app.vpn.client.platform.DesktopPlatform
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef.HWND
 import com.sun.jna.platform.win32.WinUser
 import com.sun.jna.ptr.IntByReference
-import java.awt.Desktop
 import java.io.File
-import java.net.URI
 
 /**
- * Кабинет внутри окна приложения. В Windows нет встроенного браузера для такого приложения, поэтому
- * запускается Edge или Chrome без адресной строки, а его окно становится частью окна приложения.
- * Если встроить не получилось, кабинет откроется в браузере по умолчанию.
+ * Кабинет внутри окна приложения. В Windows запускается Edge или Chrome без адресной строки,
+ * и его окно становится частью окна приложения. На Linux/macOS встроенного окна нет — кабинет
+ * открывается в системном браузере. Если встроить не получилось, тоже открываем браузер.
  */
 class WebCabinetWindow(private val profileDir: File) {
-    private val user32 = User32.INSTANCE
+    private val user32 by lazy { User32.INSTANCE }
     private var process: Process? = null
     private var child: HWND? = null
     private var bounds: IntArray? = null
@@ -24,11 +23,15 @@ class WebCabinetWindow(private val profileDir: File) {
     private var attempt = 0
 
     val isRunning: Boolean
-        @Synchronized get() = process?.isAlive == true && child != null
+        @Synchronized get() = DesktopPlatform.isWindows && process?.isAlive == true && child != null
 
     @Synchronized
     fun open(url: String, parentHandle: Long, onClosed: () -> Unit) {
         closeLocked()
+        if (!DesktopPlatform.isWindows) {
+            browse(url)
+            return
+        }
         val browser = findBrowser()
         if (browser == null) {
             browse(url)
@@ -55,6 +58,7 @@ class WebCabinetWindow(private val profileDir: File) {
     }
 
     private fun attach(started: Process, parentHandle: Long, url: String, run: Int) {
+        if (!DesktopPlatform.isWindows) return
         val parent = HWND(Pointer(parentHandle))
         repeat(150) {
             val found = findWindow(started)
@@ -81,6 +85,7 @@ class WebCabinetWindow(private val profileDir: File) {
     }
 
     private fun findWindow(started: Process): HWND? {
+        if (!DesktopPlatform.isWindows) return null
         val pids = HashSet<Long>()
         pids.add(started.pid())
         started.descendants().forEach { pids.add(it.pid()) }
@@ -119,6 +124,7 @@ class WebCabinetWindow(private val profileDir: File) {
     }
 
     private fun applyLocked() {
+        if (!DesktopPlatform.isWindows) return
         val window = child ?: return
         val area = bounds
         if (area != null) user32.MoveWindow(window, area[0], area[1], area[2], area[3], true)
@@ -146,7 +152,7 @@ class WebCabinetWindow(private val profileDir: File) {
     }
 
     private fun browse(url: String) {
-        runCatching { Desktop.getDesktop().browse(URI(url)) }
+        DesktopPlatform.openUrl(url)
     }
 
     private fun findBrowser(): File? {

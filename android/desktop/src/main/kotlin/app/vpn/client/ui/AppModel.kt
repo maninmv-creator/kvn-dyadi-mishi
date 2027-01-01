@@ -247,6 +247,12 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
         }
         Runtime.getRuntime().addShutdownHook(Thread { cabinetWindow.close() })
         scope.launch {
+            tunnel.collect { value ->
+                val notice = (value as? TunnelState.Connected)?.notice
+                if (notice != null) show(notice)
+            }
+        }
+        scope.launch {
             val sampler = app.vpn.core.SpeedSampler()
             var previousSleep = windowsSleepMillis()
             var connectedBefore = false
@@ -549,7 +555,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
                 val request = Request.Builder().url(url)
                     .header("User-Agent", SubscriptionClient.userAgent(url, BuildInfo.VERSION_NAME, _config.value.subscriptionUserAgent, BuildInfo.SUBSCRIPTION_USER_AGENT))
                     .header("x-hwid", hwid)
-                    .header("x-device-os", "windows")
+                    .header("x-device-os", app.vpn.client.platform.DesktopPlatform.deviceOs)
                     .header("x-ver-os", System.getProperty("os.version").orEmpty().filter { it.code in 32..126 })
                     .header("x-device-model", "PC")
                     .build()
@@ -814,7 +820,7 @@ class AppModel(private val notify: (String, String) -> Unit, private val openLin
             if (saved) {
                 store.put("autostart_enabled", enabled.toString())
                 _state.update { it.copy(autoStartEnabled = enabled) }
-            } else show("Не удалось изменить автозапуск Windows.")
+            } else show("Не удалось изменить автозапуск приложения.")
         }
     }
 

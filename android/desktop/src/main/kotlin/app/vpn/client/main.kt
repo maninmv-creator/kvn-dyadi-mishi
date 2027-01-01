@@ -89,7 +89,7 @@ import kotlinx.coroutines.withContext
 private fun openExternal(url: String) {
     val uri = runCatching { URI(url) }.getOrNull() ?: return
     if (uri.scheme != "https" && uri.scheme != "tg") return
-    runCatching { Desktop.getDesktop().browse(uri) }
+    app.vpn.client.platform.DesktopPlatform.openUrl(url)
 }
 
 fun main(args: Array<String>) {
@@ -480,7 +480,9 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     versionName = BuildInfo.VERSION_NAME,
                                     onCheck = model::checkUpdate,
                                     onInstall = { model.installUpdate { exitApplication() } },
-                                    installHint = "Приложение закроется, Windows попросит подтвердить установку, затем новая версия откроется сама.",
+                                    installHint = if (app.vpn.client.platform.DesktopPlatform.isWindows)
+                                        "Приложение закроется, Windows попросит подтвердить установку, затем новая версия откроется сама."
+                                    else "Автоматическая установка обновлений доступна только в Windows. Скачайте новую версию с сайта и установите её поверх текущей.",
                                     download = updateDownload,
                                 )
                                 tab == 2 -> NewsScreen(

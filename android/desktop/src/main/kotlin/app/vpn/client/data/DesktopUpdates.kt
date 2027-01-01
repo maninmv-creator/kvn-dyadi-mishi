@@ -1,6 +1,7 @@
 package app.vpn.client.data
 
 import app.vpn.client.BuildInfo
+import app.vpn.client.platform.DesktopPlatform
 import app.vpn.core.AppUpdate
 import app.vpn.core.Json
 import java.io.File
@@ -14,13 +15,18 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** Проверяет, скачивает и запускает установщик новой версии с сервера редактора. */
+/**
+ * Проверяет, скачивает и запускает установщик новой версии с сервера редактора.
+ * Автообновление через MSI поддерживается только на Windows; на Linux/macOS обновление
+ * выполняется установкой новой сборки (.deb/.tar.gz/.dmg) поверх старой.
+ */
 class DesktopUpdates(private val http: OkHttpClient, private val dir: File) {
     private val downloader = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
     private fun resolve(path: String) = URI(BuildInfo.CONFIG_URL).resolve(path).toString()
 
     suspend fun fetch(): AppUpdate? = withContext(Dispatchers.IO) {
+        if (!DesktopPlatform.isWindows) return@withContext null
         try {
             http.newCall(Request.Builder().url(resolve("/v1/update?platform=windows")).build()).execute().use { r ->
                 when {
@@ -35,6 +41,7 @@ class DesktopUpdates(private val http: OkHttpClient, private val dir: File) {
     }
 
     suspend fun download(update: AppUpdate, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+        check(DesktopPlatform.isWindows) { "Автоматическая установка обновлений доступна только в Windows." }
         val folder = File(dir, "updates").apply { mkdirs() }
         val target = File(folder, "update-${update.versionCode}.msi")
         if (target.isFile && target.length() == update.size) {
@@ -91,6 +98,7 @@ class DesktopUpdates(private val http: OkHttpClient, private val dir: File) {
 
     /** Установщик не может заменить запущенное приложение, поэтому отдельный файл дождётся выхода и откроет новую версию. */
     fun launchInstaller(msi: File) {
+        check(DesktopPlatform.isWindows) { "Автоматическая установка обновлений доступна только в Windows." }
         val app = System.getProperty("jpackage.app-path").orEmpty()
         val script = File(msi.parentFile, "install.cmd")
         val restart = if (app.isNotEmpty()) "start \"\" \"$app\"\r\n" else ""
