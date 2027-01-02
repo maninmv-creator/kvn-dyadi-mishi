@@ -557,6 +557,10 @@ fun main(args: Array<String>) {
         interactive = false, quiet = true, powerSave = false, notificationsHidden = true,
         hasRust = false, hasReplies = true, confirming = false, failedProbes = 0, wasInteractive = false), 30 * 60_000L)
     eq("Кэш БС живёт 5 минут", RestrictionCache.SAME_NETWORK_TTL_NANOS, 300_000_000_000L)
+    eq("Масштаб UI на 412dp — 1.0", PhoneUiScale.factor(412), 1.0f)
+    eq("Масштаб UI на 360dp — 0.874", PhoneUiScale.factor(360), (360f / 412f))
+    eq("Масштаб UI на узком 320dp ограничен 0.8", PhoneUiScale.factor(320), 0.8f)
+    eq("Масштаб UI на широком 480dp ограничен 1.1", PhoneUiScale.factor(480), 1.1f)
 
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)

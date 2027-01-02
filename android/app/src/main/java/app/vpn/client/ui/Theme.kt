@@ -10,7 +10,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.vpn.core.PhoneUiScale
 import app.vpn.core.RemoteConfig
 
 fun parseColor(hex: String, fallback: Color = Color.Gray): Color =
@@ -68,5 +72,14 @@ fun BrandTheme(config: RemoteConfig, darkAppearance: Boolean = true, onToggleThe
         large = RoundedCornerShape(r),
         extraLarge = RoundedCornerShape(r),
     )
-    MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = { CompositionLocalProvider(LocalDarkAppearance provides darkAppearance, LocalThemeToggle provides onToggleTheme, LocalFestive provides festive, LocalFestiveChange provides changeFestive, content = content) })
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val television = (configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    val phone = !television && configuration.screenWidthDp < 600
+    val uiScale = if (phone) PhoneUiScale.factor(configuration.screenWidthDp) else 1f
+    val adaptedDensity = if (television) density else Density(density.density * uiScale, fontScale = if (phone) 1f else minOf(density.fontScale, 1f))
+    MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = {
+        CompositionLocalProvider(LocalDensity provides adaptedDensity, LocalDarkAppearance provides darkAppearance, LocalThemeToggle provides onToggleTheme, LocalFestive provides festive, LocalFestiveChange provides changeFestive, content = content)
+    })
 }
