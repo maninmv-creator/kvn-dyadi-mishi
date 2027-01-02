@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -24,6 +26,7 @@ import app.vpn.client.data.NetworkRestrictions
 import app.vpn.core.ActiveVpnHost
 import app.vpn.core.AdaptivePolling
 import app.vpn.core.Json
+import app.vpn.core.NetworkChangeGate
 import app.vpn.core.PingConfig
 import app.vpn.core.AppRouting
 import app.vpn.core.XrayConfigBuilder
@@ -142,6 +145,7 @@ class XrayVpnService : VpnService() {
     private var engineMonitor: Job? = null
     private var controller: CoreController? = null
     private var rust: XrayCore? = null
+    private var networkWatch: ConnectivityManager.NetworkCallback? = null
     private var rustDns = false
     private val screenChanges = MutableStateFlow(0)
     private val power by lazy { getSystemService(PowerManager::class.java) }
@@ -312,6 +316,7 @@ class XrayVpnService : VpnService() {
                     try {
                         candidate.start()
                         rust = candidate
+                        watchNetworkChanges(candidate)
                         return true
                     } catch (error: Exception) {
                         rustError = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
@@ -432,6 +437,7 @@ class XrayVpnService : VpnService() {
 
                 fun switchToGo(reason: String) {
                     goReason = reason
+                    stopNetworkWatch()
                     rust?.close()
                     rust = null
                     startGo()
@@ -602,9 +608,42 @@ class XrayVpnService : VpnService() {
             Libv2ray.stopWire()
             wireRunning = false
         }
+        stopNetworkWatch()
         runCatching { rust?.close() }
         rust = null
         runCatching { controller?.stopLoop() }
+    }
+
+    /** Смена сети (Wi-Fi ↔ мобильная): просим Rust-ядро перенести Hysteria/WireGuard на новую
+     *  сеть и сбросить пул соединений и DNS старой сети (xray-rust 0.13.0, ABI 1.20). Без этого
+     *  после переключения сети туннель мог не отвечать до перезапуска. */
+    private fun watchNetworkChanges(core: XrayCore) {
+        stopNetworkWatch()
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val gate = NetworkChangeGate()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (gate.onAvailable(network.networkHandle)) notifyNetworkChanged(core)
+            }
+
+            override fun onLost(network: Network) {
+                gate.onLost(network.networkHandle)
+            }
+        }
+        if (runCatching { manager.registerDefaultNetworkCallback(callback) }.isFailure) return
+        networkWatch = callback
+    }
+
+    private fun notifyNetworkChanged(core: XrayCore) {
+        if (destroyed || rust !== core) return
+        scope.launch { runCatching { core.networkChanged() } }
+    }
+
+    private fun stopNetworkWatch() {
+        networkWatch?.let { callback ->
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+        }
+        networkWatch = null
     }
 
     private fun teardown() {

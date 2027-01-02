@@ -558,6 +558,18 @@ fun main(args: Array<String>) {
         hasRust = false, hasReplies = true, confirming = false, failedProbes = 0, wasInteractive = false), 30 * 60_000L)
     eq("Кэш БС живёт 5 минут", RestrictionCache.SAME_NETWORK_TTL_NANOS, 300_000_000_000L)
 
+    val gate = NetworkChangeGate()
+    check("первая сеть — базовая, Rust не переносим", !gate.onAvailable(100L))
+    check("та же сеть — без переноса", !gate.onAvailable(100L))
+    check("Wi-Fi → мобильная — перенос Rust", gate.onAvailable(200L))
+    check("повтор новой сети — без переноса", !gate.onAvailable(200L))
+    gate.onLost(200L)
+    check("та же сеть после потери — перенос Rust", gate.onAvailable(200L))
+    gate.onLost(999L)
+    check("потеря чужой сети ничего не меняет", !gate.onAvailable(200L))
+    check("обратный переход на Wi-Fi — перенос Rust", gate.onAvailable(100L))
+    check("нулевой handle игнорируется", !NetworkChangeGate().onAvailable(0L))
+
     println("Пройдено: $passed, ошибок: $failed")
     if (failed > 0) exitProcess(1)
 }
