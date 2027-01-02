@@ -449,6 +449,7 @@ private fun desktopApplication(autoConnect: Boolean) = application {
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openExternal,
                                     onLogout = { model.logout(); tab = 0 }, onBack = { tab = 0 },
+                                    onShare = { url -> openExternal("https://t.me/share/url?url=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)) },
                                 )
                                 tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
                                     state, model::refreshCabinet, model::selectSubscription, model::buyExtraOption,

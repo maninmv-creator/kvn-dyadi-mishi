@@ -134,6 +134,7 @@ fun NativeProfileScreen(
     onOpenLink: (String) -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
+    onShare: (String) -> Unit,
     onConfirmAccount: (() -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
@@ -162,7 +163,7 @@ fun NativeProfileScreen(
     RwMiniProfile(
         state, api, onRefresh, onBack, onOpenPlans, onOpenBalance, onOpenFriends, onOpenSupport, onOpenLink,
         onPassword = { editPassword = true }, onTelegram = onLinkTelegram,
-        onLogout = { askLogout = true }, onConfirmAccount = onConfirmAccount,
+        onLogout = { askLogout = true }, onConfirmAccount = onConfirmAccount, onShare = onShare,
     )
 }
 
@@ -240,7 +241,7 @@ fun NativeReferralsScreen(
         confirmButton = { TextButton(onClick = { qrTitle = null }) { Text("Закрыть") } },
     )
     LaunchedEffect(Unit) { onLoad() }
-    NativeAccountPage("Рефералы", state.communityLoading, onBack, onLoad) {
+    NativeAccountPage("Подключить друзей", state.communityLoading, onBack, onLoad) {
         state.communityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val info = state.referralInfo
         if (info == null) Text(if (state.communityLoading) "Загружаем реферальную программу…" else "Данные пока недоступны. Нажмите «Обновить данные».", color = MaterialTheme.colorScheme.onSurface)

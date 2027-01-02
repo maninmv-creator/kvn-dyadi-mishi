@@ -187,8 +187,7 @@ fun HomeScreen(
                             }
                         }
                         "support" -> {
-                            ManualSetupCard(state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) || !state.subscriptionOnly }, onCopyConnection, onShareConnection)
-                            if (!state.subscriptionOnly) onOpenReferrals?.let { GradientButton("Рефералы", it) }
+                            if (!state.subscriptionOnly) onOpenReferrals?.let { GradientButton("Подключить друзей", it) }
                             val url = state.supportLink(config)
                             if (config.supportTickets && !state.subscriptionOnly) {
                                 BrandTextButton(onClick = onOpenSupport, modifier = Modifier.fillMaxWidth()) { Text(config.text("support")) }

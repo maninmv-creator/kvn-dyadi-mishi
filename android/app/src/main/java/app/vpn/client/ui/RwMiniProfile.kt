@@ -55,8 +55,10 @@ internal fun RwMiniProfile(
     onTelegram: () -> Unit,
     onLogout: () -> Unit,
     onConfirmAccount: (() -> Unit)?,
+    onShare: (String) -> Unit,
 ) {
     val imported = state.subscription?.id == "imported"
+    val shareUrl = state.subscription?.subscriptionUrl?.takeIf { it.startsWith("https://", ignoreCase = true) || !state.subscriptionOnly }
     val profile = state.profile
     val details = profile?.rwDetails
     val colors = MaterialTheme.colorScheme
@@ -192,6 +194,7 @@ internal fun RwMiniProfile(
                             }
                         }
                     }
+                    if (!shareUrl.isNullOrBlank()) GradientButton("Поделиться подпиской", { onShare(shareUrl) })
                     BrandTextButton(onClick = onRefresh, enabled = !state.profileLoading) { Text("Обновить данные") }
                 }
                 OutlinedButton(onClick = onLogout, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта", color = colors.error) }

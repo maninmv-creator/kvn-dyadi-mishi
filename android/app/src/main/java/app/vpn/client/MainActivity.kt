@@ -420,6 +420,10 @@ open class MainActivity : ComponentActivity() {
                                     onOpenSupport = { tab = 7 },
                                     onOpenLink = ::openExternal,
                                     onLogout = { vm.logout(); tab = 0 }, onBack = { tab = 0 },
+                                    onShare = { url ->
+                                        val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }
+                                        startActivity(Intent.createChooser(send, "Поделиться подпиской"))
+                                    },
                                 )
                                 tab == 8 -> app.vpn.client.ui.NativeOptionsScreen(
                                     state, vm::refreshCabinet, vm::selectSubscription, vm::buyExtraOption,
